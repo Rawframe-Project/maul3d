@@ -7,6 +7,13 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.4.1](https://github.com/Rawframe-Project/maul3d/compare/v1.4.0...v1.4.1) (2026-11-28)
+
+
+### Fixed
+
+* **snapshot:** restore refuses reverse gear with no reverse ratio ([#458](https://github.com/Rawframe-Project/maul3d/issues/458)) ([85c2e42](https://github.com/Rawframe-Project/maul3d/commit/85c2e42f9ba7fc037b28f39686728f20e50d440d)), closes [#456](https://github.com/Rawframe-Project/maul3d/issues/456)
+
 ## [1.4.0](https://github.com/Rawframe-Project/maul3d/compare/v1.3.0...v1.4.0) (2026-11-28)
 
 ### Changed
