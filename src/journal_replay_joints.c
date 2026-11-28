@@ -269,3 +269,16 @@ bool m3ReplayJointSetTarget(m3World* world, const m3ReplayRecord* r)
     m3JointSetTargetInternal(world, slot, record.scalar, record.q);
     return true;
 }
+
+bool m3ReplayGenericJointSetSpring(m3World* world, const m3ReplayRecord* r)
+{
+    m3OpGenericJointSetSpring record;
+    if (r->bytes != (int32_t)sizeof(record))
+    {
+        return false;
+    }
+    memcpy(&record, r->payload, sizeof(record));
+    int32_t slot = m3JointSlot(world, record.id);
+    // The internal setter checks the type, the axis and the spring.
+    return slot >= 0 && m3GenericJointSetSpringInternal(world, slot, record.axis, &record.spring);
+}

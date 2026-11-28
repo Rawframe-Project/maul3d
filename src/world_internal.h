@@ -780,6 +780,24 @@ typedef struct m3Contacts
     int32_t frozenDeadCount;
 } m3Contacts;
 
+// A generic joint's drive springs, one per axis: linear x, y, z then
+// angular x, y, z. An axis that cannot carry a spring keeps zeros.
+typedef struct m3GenericSprings
+{
+    float hertz[6];
+    float dampingRatio[6];
+    float target[6];
+} m3GenericSprings;
+
+// One axis's spring, as a setter and its journal record carry it.
+typedef struct m3GenericSpring
+{
+    int32_t enable;
+    float hertz;
+    float dampingRatio;
+    float target;
+} m3GenericSpring;
+
 // Joints: SoA arenas, all persistent snapshot state, and the per-body
 // joint lists that drive the jointed-pair filter, the destroy cascade
 // and island coupling.
@@ -794,6 +812,11 @@ typedef struct m3Joints
     m3Vec3* jointGenLinUpper;
     m3Vec3* jointGenAngLower;
     m3Vec3* jointGenAngUpper;
+    // Generic drive springs: which axes' springs are on (bits 0..5, in
+    // the springs' axis order) and their values. Zero on every other
+    // joint; folded into the hash only off that default.
+    uint8_t* jointGenSpringOn;
+    m3GenericSprings* jointGenSprings;
     // Pulley world anchors: fixed points the two rope
     // segments hang from, double like every world position. Folded
     // into the hash only for pulley-typed joints.

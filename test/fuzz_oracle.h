@@ -271,6 +271,31 @@ static inline bool FuzzJointValues(m3World* world, m3JointId joint)
 // setters take them all without a misuse, and the values they cannot take
 // meet the create's rule. The character id is the scene's; a world without
 // it skips it.
+// A generic joint's springs, axis by axis: each value goes back to its
+// setter and then the switch, on every axis that carries any. An axis
+// that cannot carry a spring holds zeros, which no setter is asked for.
+static inline void FuzzGenericSprings(m3World* world, m3JointId joint)
+{
+    if (m3Joint_GetType(world, joint) != m3_genericJoint)
+    {
+        return;
+    }
+    for (int32_t axis = 0; axis < 6; ++axis)
+    {
+        bool on = m3GenericJoint_IsSpringEnabled(world, joint, axis);
+        float hertz = m3GenericJoint_GetSpringHertz(world, joint, axis);
+        float damping = m3GenericJoint_GetSpringDampingRatio(world, joint, axis);
+        float target = m3GenericJoint_GetTarget(world, joint, axis);
+        if (on || hertz != 0.0f || damping != 0.0f || target != 0.0f)
+        {
+            m3GenericJoint_SetSpringHertz(world, joint, axis, hertz);
+            m3GenericJoint_SetSpringDampingRatio(world, joint, axis, damping);
+            m3GenericJoint_SetTarget(world, joint, axis, target);
+            m3GenericJoint_EnableSpring(world, joint, axis, on);
+        }
+    }
+}
+
 static inline bool FuzzValuesHold(m3World* world, m3CharacterId hero)
 {
     uint64_t misuse = FuzzMisuse(world);
@@ -287,6 +312,7 @@ static inline bool FuzzValuesHold(m3World* world, m3CharacterId hero)
     for (int32_t i = 0; i < jointCount && i < FUZZ_ORACLE_CAPACITY; ++i)
     {
         createRules = FuzzJointValues(world, joints[i]) && createRules;
+        FuzzGenericSprings(world, joints[i]);
     }
     if (m3Character_IsValid(world, hero))
     {

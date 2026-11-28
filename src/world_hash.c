@@ -62,13 +62,35 @@ enum
     M3_HASH_KEY_BODY_MOTION = 1,
     M3_HASH_KEY_JOINT_ROWS = 2,
     M3_HASH_KEY_MESH_PAINT = 3,
-    M3_HASH_KEY_POOL_IDS = 4
+    M3_HASH_KEY_POOL_IDS = 4,
+    M3_HASH_KEY_GENERIC_SPRINGS = 5
 };
 
 static uint64_t HashKey(uint64_t h, int32_t slot, uint8_t field)
 {
     h = m3Hash64(h, &slot, 4);
     return m3Hash64(h, &field, 1);
+}
+
+// A generic joint's drive springs fold off their default (all off and
+// zero), keyed by slot: the step reads them while they are on, and a
+// spring keeps its values while it is off.
+static uint64_t HashGenericSprings(const m3World* world, int32_t slot, uint64_t h)
+{
+    const m3GenericSprings* springs = &world->joints.jointGenSprings[slot];
+    bool set = world->joints.jointGenSpringOn[slot] != 0;
+    for (int32_t a = 0; a < 6 && !set; ++a)
+    {
+        set = springs->hertz[a] != 0.0f || springs->dampingRatio[a] != 0.0f ||
+              springs->target[a] != 0.0f;
+    }
+    if (!set)
+    {
+        return h;
+    }
+    h = HashKey(h, slot, M3_HASH_KEY_GENERIC_SPRINGS);
+    h = m3Hash64(h, &world->joints.jointGenSpringOn[slot], 1);
+    return m3Hash64(h, springs, (int64_t)sizeof(m3GenericSprings));
 }
 
 // A pool's identity: which slots live, their generations, the free ring
@@ -567,6 +589,7 @@ static uint64_t HashJoints(const m3World* world, uint64_t h)
             h = m3Hash64(h, &world->joints.jointGenLinUpper[i], (int64_t)sizeof(m3Vec3));
             h = m3Hash64(h, &world->joints.jointGenAngLower[i], (int64_t)sizeof(m3Vec3));
             h = m3Hash64(h, &world->joints.jointGenAngUpper[i], (int64_t)sizeof(m3Vec3));
+            h = HashGenericSprings(world, i, h);
         }
         if (world->joints.jointType[i] == (uint8_t)m3_pulleyJoint)
         {

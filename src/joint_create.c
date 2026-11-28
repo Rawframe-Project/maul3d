@@ -209,6 +209,14 @@ static void GenericFull(const m3GenericJointDef* def, m3JointDef* full)
         full->genericLinearUpper[k] = def->linearUpper[k];
         full->genericAngularLower[k] = def->angularLower[k];
         full->genericAngularUpper[k] = def->angularUpper[k];
+        full->genericSpring |= (uint8_t)((def->enableLinearSpring[k] ? 1u : 0u) << k);
+        full->genericSpring |= (uint8_t)((def->enableAngularSpring[k] ? 1u : 0u) << (3 + k));
+        full->genericSpringHertz[k] = def->linearSpringHertz[k];
+        full->genericSpringHertz[3 + k] = def->angularSpringHertz[k];
+        full->genericSpringDampingRatio[k] = def->linearSpringDampingRatio[k];
+        full->genericSpringDampingRatio[3 + k] = def->angularSpringDampingRatio[k];
+        full->genericTarget[k] = def->linearTarget[k];
+        full->genericTarget[3 + k] = def->angularTarget[k];
     }
     full->genericMotorAxis = def->motorAxis;
     full->enableMotor = def->enableMotor;

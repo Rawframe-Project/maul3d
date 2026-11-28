@@ -76,7 +76,7 @@ enum
 {
     FUZZ_BODIES = 12,
     FUZZ_SHAPES = 11,
-    FUZZ_JOINTS = 3,
+    FUZZ_JOINTS = 4,
     FUZZ_VEHICLES = 1,
     FUZZ_SOFT_BODIES = 2,
     FUZZ_CHARACTERS = 1,
@@ -207,6 +207,25 @@ static inline bool FuzzBuild(m3World* world, FuzzScene* scene)
     jdSpherical.upperTwist = 0.4f;
     scene->shoulder = NewJoint(world, &jdSpherical);
     FuzzCreated(scene, m3Joint_IsValid(world, scene->shoulder));
+    // The crate and the ball also share a generic joint whose free axes
+    // carry drive springs, so the seeds hold springs the targets can
+    // corrupt.
+    m3GenericJointDef jdGeneric = m3DefaultGenericJointDef();
+    jdGeneric.bodyIdA = scene->crate;
+    jdGeneric.bodyIdB = scene->ball;
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        jdGeneric.linearModes[k] = m3_axisFree;
+        jdGeneric.angularModes[k] = m3_axisFree;
+    }
+    jdGeneric.enableLinearSpring[0] = true;
+    jdGeneric.linearSpringHertz[0] = 1.0f;
+    jdGeneric.linearSpringDampingRatio[0] = 0.5f;
+    jdGeneric.linearTarget[0] = 0.25f;
+    jdGeneric.enableAngularSpring[2] = true;
+    jdGeneric.angularSpringHertz[2] = 0.5f;
+    jdGeneric.angularTarget[2] = 0.3f;
+    FuzzCreated(scene, m3Joint_IsValid(world, NewJoint(world, &jdGeneric)));
 
     m3BodyId chassis = FuzzBody(world, scene, m3_dynamicBody, 0.0, 1.0, -4.0);
     FuzzShape(world, scene, NewBoxShape(world, chassis, &sd, (m3Vec3){0.8f, 0.2f, 0.4f}));

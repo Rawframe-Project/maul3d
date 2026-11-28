@@ -267,13 +267,44 @@ M3_NODISCARD static bool UnitZ(m3Vec3 v)
     return v.x == 0.0f && v.y == 0.0f && v.z == 1.0f;
 }
 
+// Generic joint modes pack two bits per axis: linear in bits 0..5,
+// angular in bits 6..11, the motor axis in bits 12..15.
+static uint16_t GenericModes(const m3JointDef* def)
+{
+    uint16_t packed = 0;
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        packed |= (uint16_t)(def->genericLinear[k] & 3) << (2 * k);
+        packed |= (uint16_t)(def->genericAngular[k] & 3) << (6 + 2 * k);
+    }
+    packed |= (uint16_t)(def->genericMotorAxis == 255 ? 15 : def->genericMotorAxis) << 12;
+    return packed;
+}
+
+static m3GenericSprings GenericSprings(const m3JointDef* def)
+{
+    m3GenericSprings springs;
+    memcpy(springs.hertz, def->genericSpringHertz, sizeof(springs.hertz));
+    memcpy(springs.dampingRatio, def->genericSpringDampingRatio, sizeof(springs.dampingRatio));
+    memcpy(springs.target, def->genericTarget, sizeof(springs.target));
+    return springs;
+}
+
 // Whether the generic joint's fields keep their defaults: locked axes, no
-// ranges and no motor axis.
+// ranges, no springs and no motor axis.
 M3_NODISCARD static bool GenericFieldsDefault(const m3JointDef* def)
 {
-    if (def->genericMotorAxis != 255)
+    if (def->genericMotorAxis != 255 || def->genericSpring != 0)
     {
         return false;
+    }
+    for (int32_t a = 0; a < 6; ++a)
+    {
+        if (def->genericSpringHertz[a] != 0.0f || def->genericSpringDampingRatio[a] != 0.0f ||
+            def->genericTarget[a] != 0.0f)
+        {
+            return false;
+        }
     }
     for (int32_t k = 0; k < 3; ++k)
     {
@@ -330,6 +361,7 @@ static m3Result JointDefCheck(const m3JointDef* def)
         return m3_errorInvalid;
     }
     bool typeValid = JointDefFieldsFit(def);
+    m3Result springs = m3_success;
     switch (def->type)
     {
     case m3_revoluteJoint:
@@ -340,6 +372,11 @@ static m3Result JointDefCheck(const m3JointDef* def)
         break;
     case m3_genericJoint:
         typeValid = typeValid && GenericDefValid(def);
+        if (typeValid)
+        {
+            m3GenericSprings values = GenericSprings(def);
+            springs = m3GenericSpringsCheck(GenericModes(def), def->genericSpring, &values);
+        }
         break;
     case m3_distanceJoint:
         typeValid = typeValid && DistanceDefValid(def);
@@ -375,7 +412,7 @@ static m3Result JointDefCheck(const m3JointDef* def)
         result =
             m3BothChecks(result, m3JointLimitsCheck(def->type, 0, def->maxForce, def->maxTorque));
     }
-    return result;
+    return m3BothChecks(result, springs);
 }
 
 // The type whitelist and the geometry walls live here, not only in the
@@ -505,19 +542,12 @@ static void InitJointSlots(m3World* world, int32_t index, const m3JointDef* def,
     }
 }
 
-// Generic joint modes pack two bits per axis: linear in bits 0..5,
-// angular in bits 6..11, the motor axis in bits 12..15.
 static void InitGenericJoint(m3World* world, int32_t index, const m3JointDef* def)
 {
     m3Joints* j = &world->joints;
-    uint16_t packed = 0;
-    for (int32_t k = 0; k < 3; ++k)
-    {
-        packed |= (uint16_t)(def->genericLinear[k] & 3) << (2 * k);
-        packed |= (uint16_t)(def->genericAngular[k] & 3) << (6 + 2 * k);
-    }
-    packed |= (uint16_t)(def->genericMotorAxis == 255 ? 15 : def->genericMotorAxis) << 12;
-    j->jointGenericModes[index] = packed;
+    j->jointGenericModes[index] = GenericModes(def);
+    j->jointGenSpringOn[index] = def->genericSpring;
+    j->jointGenSprings[index] = GenericSprings(def);
     j->jointGenLinLower[index] = (m3Vec3){def->genericLinearLower[0], def->genericLinearLower[1],
                                           def->genericLinearLower[2]};
     j->jointGenLinUpper[index] = (m3Vec3){def->genericLinearUpper[0], def->genericLinearUpper[1],
@@ -584,6 +614,8 @@ int32_t m3CreateJointInternal(m3World* world, const m3JointDef* def, int32_t bod
     j->jointTargetQ[index] = (m3Quat){0.0f, 0.0f, 0.0f, 1.0f};
     j->jointSpringImpulse[index] = zero;
     j->jointGenericModes[index] = 0;
+    j->jointGenSpringOn[index] = 0;
+    memset(&j->jointGenSprings[index], 0, sizeof(m3GenericSprings));
     j->jointGenLinLower[index] = zero;
     j->jointGenLinUpper[index] = zero;
     j->jointGenAngLower[index] = zero;
@@ -663,6 +695,8 @@ void m3DestroyJointInternal(m3World* world, int32_t index)
     world->joints.jointSpringImpulse[index] = (m3Vec3){0.0f, 0.0f, 0.0f};
     world->joints.jointLimits[index] = (m3Vec3){0.0f, 0.0f, 0.0f};
     world->joints.jointGenericModes[index] = 0;
+    world->joints.jointGenSpringOn[index] = 0;
+    memset(&world->joints.jointGenSprings[index], 0, sizeof(m3GenericSprings));
     world->joints.jointGenLinLower[index] = (m3Vec3){0.0f, 0.0f, 0.0f};
     world->joints.jointGenLinUpper[index] = (m3Vec3){0.0f, 0.0f, 0.0f};
     world->joints.jointGenAngLower[index] = (m3Vec3){0.0f, 0.0f, 0.0f};
