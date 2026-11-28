@@ -299,8 +299,9 @@ M3_NODISCARD static bool CharactersValid(const m3Incoming* inc)
 // chassis's destroy takes its vehicle with it), has the wheel count its
 // create accepted and wheel flags that are the steer and drive bits. Its
 // drivetrain, when set, has the curve and gear counts its setter
-// accepted, a gear between reverse and the top one and a clutch inside
-// its steps; a vehicle without one holds the zeros the reset wrote.
+// accepted, a gear between reverse and the top one, reverse only with a
+// reverse ratio, as SetGear takes it, and a clutch inside its steps; a
+// vehicle without one holds the zeros the reset wrote.
 M3_NODISCARD static bool VehiclesValid(const m3Incoming* inc)
 {
     const uint8_t* alive = m3InField(inc, offsetof(m3World, vehicles.vehPool.alive));
@@ -313,6 +314,7 @@ M3_NODISCARD static bool VehiclesValid(const m3Incoming* inc)
     const uint8_t* clutchSteps = m3InField(inc, offsetof(m3World, vehicles.vehDtClutchSteps));
     const uint8_t* clutch = m3InField(inc, offsetof(m3World, vehicles.vehDtClutch));
     const uint8_t* gears = m3InField(inc, offsetof(m3World, vehicles.vehDtGear));
+    const uint8_t* reverse = m3InField(inc, offsetof(m3World, vehicles.vehDtReverse));
     const uint8_t* chassis = m3InField(inc, offsetof(m3World, vehicles.vehChassis));
     const uint8_t* chassisGen = m3InField(inc, offsetof(m3World, vehicles.vehChassisGen));
     const uint8_t* bodyAlive = m3InField(inc, offsetof(m3World, bodies.bodyPool.alive));
@@ -353,7 +355,7 @@ M3_NODISCARD static bool VehiclesValid(const m3Incoming* inc)
             m3InI32(differentialMode, v) < m3_differentialOpen ||
             m3InI32(differentialMode, v) > m3_differentialLocked || steps < 0 || steps > 600 ||
             m3InI32(clutch, v) < 0 || m3InI32(clutch, v) > steps || gear < -1 ||
-            gear > m3InI32(gearCount, v))
+            gear > m3InI32(gearCount, v) || (gear == -1 && m3InF32(reverse, v) == 0.0f))
         {
             return false;
         }
