@@ -7,6 +7,13 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.3.0](https://github.com/Rawframe-Project/maul3d/compare/v1.2.1...v1.3.0) (2026-11-28)
+
+
+### Added
+
+* **joint:** a drive spring on each axis of the generic joint ([#453](https://github.com/Rawframe-Project/maul3d/issues/453)) ([90d60d4](https://github.com/Rawframe-Project/maul3d/commit/90d60d48f9975dbe9802c581526a3d726cbb9542)), closes [#450](https://github.com/Rawframe-Project/maul3d/issues/450)
+
 ## [1.2.1](https://github.com/Rawframe-Project/maul3d/compare/v1.2.0...v1.2.1) (2026-11-28)
 
 ### Fixed
