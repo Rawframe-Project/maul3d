@@ -7,6 +7,13 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.4.0](https://github.com/Rawframe-Project/maul3d/compare/v1.3.0...v1.4.0) (2026-11-28)
+
+
+### Added
+
+* **body:** contact dominance ([#455](https://github.com/Rawframe-Project/maul3d/issues/455)) ([88c15df](https://github.com/Rawframe-Project/maul3d/commit/88c15df5f50185f4e7b2f4a924ebabad9bd8a984)), closes [#452](https://github.com/Rawframe-Project/maul3d/issues/452)
+
 ## [1.3.0](https://github.com/Rawframe-Project/maul3d/compare/v1.2.1...v1.3.0) (2026-11-28)
 
 ### Changed
