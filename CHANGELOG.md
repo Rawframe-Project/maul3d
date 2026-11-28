@@ -7,6 +7,13 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.2.1](https://github.com/Rawframe-Project/maul3d/compare/v1.2.0...v1.2.1) (2026-11-28)
+
+
+### Fixed
+
+* **snapshot:** restore and replay refuse a capsule whose points meet ([#449](https://github.com/Rawframe-Project/maul3d/issues/449)) ([0670f84](https://github.com/Rawframe-Project/maul3d/commit/0670f846416c50ad20fed161658b9e442f7f3d5f)), closes [#448](https://github.com/Rawframe-Project/maul3d/issues/448)
+
 ## [1.2.0](https://github.com/Rawframe-Project/maul3d/compare/v1.1.1...v1.2.0) (2026-11-28)
 
 ### Added
