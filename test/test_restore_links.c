@@ -339,6 +339,37 @@ static void CharacterOnStaticBody(const Scene* scene, uint8_t* snap)
     PutI32(I32_AT(characters.charBody, slot), scene->ground);
 }
 
+// The capsule a character's stance wrote, with one value changed.
+static uint8_t* CharacterCapsule(const Scene* scene, uint8_t* snap)
+{
+    const m3World* world = scene->world;
+    int32_t slot = LiveSlot(world->characters.charPool.alive, world->characters.charPool.capacity);
+    int32_t capsule = world->bodies.bodyShapeHead[world->characters.charBody[slot]];
+    return At(world, snap, FIELD(shapes.shapeGeom), sizeof(m3ShapeGeom), capsule);
+}
+
+static void CharacterCapsuleWider(const Scene* scene, uint8_t* snap)
+{
+    uint8_t* geom = CharacterCapsule(scene, snap);
+    float radius;
+    memcpy(&radius, geom + offsetof(m3ShapeGeom, s), sizeof(radius));
+    PutF32(geom + offsetof(m3ShapeGeom, s), 2.0f * radius);
+}
+
+static void CharacterCapsuleTilted(const Scene* scene, uint8_t* snap)
+{
+    PutF32(CharacterCapsule(scene, snap) + offsetof(m3ShapeGeom, v), 0.25f);
+}
+
+static void CharacterCapsuleTaller(const Scene* scene, uint8_t* snap)
+{
+    uint8_t* geom = CharacterCapsule(scene, snap);
+    m3Vec3 top;
+    memcpy(&top, geom + offsetof(m3ShapeGeom, v), sizeof(top));
+    PutF32(geom + offsetof(m3ShapeGeom, v) + offsetof(m3Vec3, y), top.y + 0.5f);
+    PutF32(geom + offsetof(m3ShapeGeom, v2) + offsetof(m3Vec3, y), -(top.y + 0.5f));
+}
+
 static void GearWithoutDrivetrain(const Scene* scene, uint8_t* snap)
 {
     const m3World* world = scene->world;
@@ -636,6 +667,9 @@ static const Case s_cases[] = {
     {"a joint frame twice unit length", JointFrameLong},
     {"a live character with no body slot", CharacterWithoutBody},
     {"a character on a static body", CharacterOnStaticBody},
+    {"a character capsule wider than its stance", CharacterCapsuleWider},
+    {"a character capsule that leans", CharacterCapsuleTilted},
+    {"a character capsule taller than its stance", CharacterCapsuleTaller},
     {"a gear with no drivetrain", GearWithoutDrivetrain},
     {"a vehicle with no chassis", VehicleWithoutChassis},
     {"a vehicle on a dead chassis", VehicleOnDeadChassis},
