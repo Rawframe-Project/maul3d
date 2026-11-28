@@ -9,10 +9,36 @@ API, and an entry says what each changed result changes.
 
 ## [1.3.0](https://github.com/Rawframe-Project/maul3d/compare/v1.2.1...v1.3.0) (2026-11-28)
 
+### Changed
+
+- **1.3.0 refuses snapshots, tapes and containers from 1.2.x.** The
+  snapshot moves to format 7 and the journal tape to format 8, since
+  they now carry the generic joint's springs, and all three formats
+  carry `M3_ABI_VERSION`, which now names 1.3. 1.3.0 refuses a
+  snapshot, tape or container that 1.2.x wrote with `m3_errorVersion`,
+  and `m3CreateWorld` refuses a def from 1.2 headers the same way:
+  rebuild against the 1.3 headers. The shared library's `SOVERSION` is
+  `1.3`. No result of a world built by the API changes.
 
 ### Added
 
-* **joint:** a drive spring on each axis of the generic joint ([#453](https://github.com/Rawframe-Project/maul3d/issues/453)) ([90d60d4](https://github.com/Rawframe-Project/maul3d/commit/90d60d48f9975dbe9802c581526a3d726cbb9542)), closes [#450](https://github.com/Rawframe-Project/maul3d/issues/450)
+- **A drive spring on each axis of the generic joint.** The generic
+  joint could lock, free or limit each of its six axes and drive one
+  with its motor, but had no spring, so a torsion spring, a springy
+  slider or a soft limit took a second joint. Each free or limited axis
+  can now carry a spring that pulls it toward a target, with the axis
+  numbered as `motorAxis` is (0 to 2 linear, 3 to 5 angular):
+  `m3GenericJoint_EnableSpring`, `m3GenericJoint_SetSpringHertz`,
+  `m3GenericJoint_SetSpringDampingRatio` and `m3GenericJoint_SetTarget`
+  (meters along a linear axis, radians in [-pi, pi] about an angular
+  one), each read back by its `Get` or `Is` twin, and the same values
+  as arrays at the end of `m3GenericJointDef`, off by default. Any
+  linear axis may carry a spring; at most one angular axis may, under
+  the rule a limited angular axis follows. A locked axis refuses one,
+  and a spring on the motor's axis shares the motor's budget while the
+  motor is on. Restore and replay hold the springs to the setters'
+  rules. A generic joint without a spring steps exactly as before.
+  ([#453](https://github.com/Rawframe-Project/maul3d/pull/453))
 
 ## [1.2.1](https://github.com/Rawframe-Project/maul3d/compare/v1.2.0...v1.2.1) (2026-11-28)
 
