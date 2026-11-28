@@ -7,6 +7,23 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.2.1](https://github.com/Rawframe-Project/maul3d/compare/v1.2.0...v1.2.1) (2026-11-28)
+
+### Fixed
+
+- **Restore and replay refuse a capsule whose points meet.** A capsule
+  whose two points meet is a sphere, and `m3CreateCapsuleShape` and
+  `m3Shape_SetCapsule` refuse one with `m3_errorInvalid`; only a
+  character's own capsule may have zero height, as its stance. Replay
+  took such a capsule in a journal's shape create, and
+  `m3World_Restore` took one on any body, so a restored or replayed
+  world could hold a capsule that reading back and setting again
+  refuses. Replay now refuses such a journal and restore such a
+  snapshot with `m3_errorFormat`, leaving the world as it was, unless
+  the capsule is a live character's. No snapshot or journal the library
+  writes is refused, and no result changes.
+  ([#449](https://github.com/Rawframe-Project/maul3d/pull/449))
+
 ## [1.2.0](https://github.com/Rawframe-Project/maul3d/compare/v1.1.1...v1.2.0) (2026-11-28)
 
 ### Added
