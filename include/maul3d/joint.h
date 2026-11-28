@@ -191,14 +191,6 @@ extern "C"
         float linearUpper[3];
         float angularLower[3];
         float angularUpper[3];
-        bool enableLinearSpring[3];
-        bool enableAngularSpring[3];
-        float linearSpringHertz[3];
-        float angularSpringHertz[3];
-        float linearSpringDampingRatio[3];
-        float angularSpringDampingRatio[3];
-        float linearTarget[3];  // meters along each linear axis
-        float angularTarget[3]; // radians about each angular axis
 
         /// 0 to 2 for a linear axis, 3 to 5 for an angular one, or
         /// M3_GENERIC_NO_MOTOR, the default.
@@ -208,6 +200,14 @@ extern "C"
         float maxMotorEffort; // the motor's force or torque budget
         bool enableConnectedCollision;
         int32_t internalValue; // the cookie m3DefaultGenericJointDef sets
+        bool enableLinearSpring[3];
+        bool enableAngularSpring[3];
+        float linearSpringHertz[3];
+        float angularSpringHertz[3];
+        float linearSpringDampingRatio[3];
+        float angularSpringDampingRatio[3];
+        float linearTarget[3];  // meters along each linear axis
+        float angularTarget[3]; // radians about each angular axis
     } m3GenericJointDef;
 
     /// The wheel joint, the OPTIONAL rigid-wheel path for vehicles (the

@@ -276,6 +276,12 @@ namespace Maul3D
         public float LinearUpper0, LinearUpper1, LinearUpper2;
         public float AngularLower0, AngularLower1, AngularLower2;
         public float AngularUpper0, AngularUpper1, AngularUpper2;
+        public byte MotorAxis;
+        public byte EnableMotor;
+        public float MotorSpeed;
+        public float MaxMotorEffort;
+        public byte EnableConnectedCollision;
+        public int InternalValue;
         public byte EnableLinearSpring0, EnableLinearSpring1, EnableLinearSpring2;
         public byte EnableAngularSpring0, EnableAngularSpring1, EnableAngularSpring2;
         public float LinearSpringHertz0, LinearSpringHertz1, LinearSpringHertz2;
@@ -284,12 +290,6 @@ namespace Maul3D
         public float AngularSpringDampingRatio0, AngularSpringDampingRatio1, AngularSpringDampingRatio2;
         public float LinearTarget0, LinearTarget1, LinearTarget2;
         public float AngularTarget0, AngularTarget1, AngularTarget2;
-        public byte MotorAxis;
-        public byte EnableMotor;
-        public float MotorSpeed;
-        public float MaxMotorEffort;
-        public byte EnableConnectedCollision;
-        public int InternalValue;
     }
 
     [StructLayout(LayoutKind.Sequential)]
