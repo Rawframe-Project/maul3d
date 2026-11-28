@@ -174,7 +174,7 @@ static void TestRollbackAndReplay(void)
     int64_t size = m3World_GetSnapshotSize(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)size);
     CHECK(snap != NULL && Snapshot(world, snap, size) == size, "snapshot taken");
-    m3Body_SetDominance(world, still, 4);
+    m3Body_SetDominance(world, still, -4);
     StepFor(world, 40);
     int64_t bytes = StopJournal(world);
     uint64_t hash = m3World_Hash(world);
@@ -196,17 +196,17 @@ static void TestRollbackAndReplay(void)
     CHECK(set >= 0 && count == 1, "only the set that changed the dominance is on the tape");
     if (set >= 0)
     {
-        int32_t wide = 200;
+        int32_t wide = 256;
         memcpy(tape + set + offsetof(m3OpBodyByte, value), &wide, sizeof(wide));
         m3World* refused = QuietWorld();
         CHECK(m3World_ReplayJournal(refused, tape, bytes) == m3_errorFormat,
-              "a dominance past an int8_t is refused");
+              "a dominance past one byte is refused");
         m3DestroyWorld(refused);
     }
     if (snap != NULL)
     {
         CHECK(Restore(world, snap, size), "the snapshot restores");
-        m3Body_SetDominance(world, still, 4);
+        m3Body_SetDominance(world, still, -4);
         StepFor(world, 40);
         CHECK(m3World_Hash(world) == hash, "and continues as the original");
         free(snap);

@@ -339,11 +339,11 @@ M3_NODISCARD static bool ApplyBodyByte(m3World* world, const m3ReplayRecord* r)
     }
     else if (op == m3_opSetDominance)
     {
-        if (record.value < INT8_MIN || record.value > INT8_MAX)
+        if (record.value < 0 || record.value > UINT8_MAX)
         {
-            return false; // the call takes an int8_t
+            return false; // the call records one byte
         }
-        m3SetDominanceInternal(world, index, (int8_t)record.value);
+        m3SetDominanceInternal(world, index, (int8_t)(uint8_t)record.value);
     }
     else
     {

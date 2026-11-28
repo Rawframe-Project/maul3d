@@ -640,7 +640,7 @@ static M3_NOINLINE void BodySetDominanceWorker(m3World* world, m3BodyId body, in
         m3OpBodyByte record;
         memset(&record, 0, sizeof(record));
         record.id = body;
-        record.value = dominance;
+        record.value = (uint8_t)dominance; // its byte, as maul2d records it
         m3JournalRecord(world, m3_opSetDominance, &record, (int32_t)sizeof(record));
     }
     m3SetDominanceInternal(world, index, dominance);
