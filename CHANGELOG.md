@@ -7,6 +7,34 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.4.0](https://github.com/Rawframe-Project/maul3d/compare/v1.3.0...v1.4.0) (2026-11-28)
+
+### Changed
+
+- **1.4.0 refuses snapshots, tapes and containers from 1.3.x.** The
+  snapshot moves to format 8 and the journal tape to format 9, since
+  they now carry each body's dominance, and all three formats carry
+  `M3_ABI_VERSION`, which now names 1.4. 1.4.0 refuses a snapshot,
+  tape or container that 1.3.x wrote with `m3_errorVersion`, and
+  `m3CreateWorld` refuses a def from 1.3 headers the same way: rebuild
+  against the 1.4 headers. The shared library's `SOVERSION` is `1.4`.
+  No result of a world built by the API changes.
+
+### Added
+
+- **Contact dominance.** In a contact between two dynamic bodies both
+  were pushed by their masses, so a game could not make a body that a
+  crowd of lighter ones never shoves without changing how it falls,
+  jumps and swings on joints. `m3Body_SetDominance` and
+  `m3Body_GetDominance`, and `m3BodyDef.dominance` (an `int8_t` at the
+  end of the def, 0 by default), give each body a rank: in a contact
+  between two dynamic bodies of different dominance, the higher side
+  acts as if it were static toward the lower one, and static and
+  kinematic bodies outrank every dynamic body. Joints, sensors and
+  queries are unaffected, and bodies of equal dominance push each other
+  exactly as before. maul2d has the same contract.
+  ([#455](https://github.com/Rawframe-Project/maul3d/pull/455))
+
 ## [1.3.0](https://github.com/Rawframe-Project/maul3d/compare/v1.2.1...v1.3.0) (2026-11-28)
 
 ### Changed

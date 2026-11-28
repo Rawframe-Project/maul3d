@@ -409,7 +409,7 @@ namespace Maul3D
         public const uint VersionMajor = 1;
         // x-release-please-end
         // x-release-please-start-minor
-        public const uint VersionMinor = 3;
+        public const uint VersionMinor = 4;
         // x-release-please-end
         // x-release-please-start-patch
         public const uint VersionPatch = 0;
