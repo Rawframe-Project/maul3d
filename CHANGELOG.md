@@ -9,10 +9,17 @@ API, and an entry says what each changed result changes.
 
 ## [1.4.1](https://github.com/Rawframe-Project/maul3d/compare/v1.4.0...v1.4.1) (2026-11-28)
 
-
 ### Fixed
 
-* **snapshot:** restore refuses reverse gear with no reverse ratio ([#458](https://github.com/Rawframe-Project/maul3d/issues/458)) ([85c2e42](https://github.com/Rawframe-Project/maul3d/commit/85c2e42f9ba7fc037b28f39686728f20e50d440d)), closes [#456](https://github.com/Rawframe-Project/maul3d/issues/456)
+- **Restore refuses reverse gear on a drivetrain with no reverse ratio.**
+  `m3Vehicle_SetGear` refuses reverse (-1) while the drivetrain's
+  `reverseRatio` is 0, and replay holds the same rule, but
+  `m3World_Restore` took a snapshot of such a vehicle in reverse, so a
+  restored world could hold a gear that reading back and setting again
+  refuses. Restore now refuses such a snapshot with `m3_errorFormat`
+  and leaves the world as it was. No snapshot the library writes is
+  refused, and no result changes.
+  ([#458](https://github.com/Rawframe-Project/maul3d/pull/458))
 
 ## [1.4.0](https://github.com/Rawframe-Project/maul3d/compare/v1.3.0...v1.4.0) (2026-11-28)
 
