@@ -137,7 +137,7 @@ typedef enum GenericSpringPart
 } GenericSpringPart;
 
 static M3_NOINLINE void GenericJointSetSpring(m3World* world, m3JointId joint, int32_t axis,
-                                              GenericSpringPart part, float value)
+                                              GenericSpringPart part, bool enable, float value)
 {
     if (m3WorldBusy(world))
     {
@@ -150,7 +150,7 @@ static M3_NOINLINE void GenericJointSetSpring(m3World* world, m3JointId joint, i
     {
         return;
     }
-    spring.enable = part == PART_SWITCH ? (value != 0.0f ? 1 : 0) : spring.enable;
+    spring.enable = part == PART_SWITCH ? (enable ? 1 : 0) : spring.enable;
     spring.hertz = part == PART_HERTZ ? value : spring.hertz;
     spring.dampingRatio = part == PART_DAMPING ? value : spring.dampingRatio;
     spring.target = part == PART_TARGET ? value : spring.target;
@@ -173,14 +173,14 @@ static M3_NOINLINE void GenericJointSetSpring(m3World* world, m3JointId joint, i
 void m3GenericJoint_EnableSpring(m3World* world, m3JointId joint, int32_t axis, bool enable)
 {
     uint64_t env = m3FloatEnvEnter();
-    GenericJointSetSpring(world, joint, axis, PART_SWITCH, enable ? 1.0f : 0.0f);
+    GenericJointSetSpring(world, joint, axis, PART_SWITCH, enable, 0.0f);
     m3FloatEnvLeave(env);
 }
 
 void m3GenericJoint_SetSpringHertz(m3World* world, m3JointId joint, int32_t axis, float hertz)
 {
     uint64_t env = m3FloatEnvEnter();
-    GenericJointSetSpring(world, joint, axis, PART_HERTZ, hertz);
+    GenericJointSetSpring(world, joint, axis, PART_HERTZ, false, hertz);
     m3FloatEnvLeave(env);
 }
 
@@ -188,14 +188,14 @@ void m3GenericJoint_SetSpringDampingRatio(m3World* world, m3JointId joint, int32
                                           float dampingRatio)
 {
     uint64_t env = m3FloatEnvEnter();
-    GenericJointSetSpring(world, joint, axis, PART_DAMPING, dampingRatio);
+    GenericJointSetSpring(world, joint, axis, PART_DAMPING, false, dampingRatio);
     m3FloatEnvLeave(env);
 }
 
 void m3GenericJoint_SetTarget(m3World* world, m3JointId joint, int32_t axis, float target)
 {
     uint64_t env = m3FloatEnvEnter();
-    GenericJointSetSpring(world, joint, axis, PART_TARGET, target);
+    GenericJointSetSpring(world, joint, axis, PART_TARGET, false, target);
     m3FloatEnvLeave(env);
 }
 
