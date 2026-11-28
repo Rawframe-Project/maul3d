@@ -58,8 +58,9 @@ m3Result m3GenericSpringsCheck(uint16_t modes, uint32_t on, const m3GenericSprin
         result = m3BothChecks(result, m3CheckValid(m3GenericSpringAxisFits(modes, a)));
         result = m3BothChecks(
             result, m3JointSpringCheck(enable, springs->hertz[a], springs->dampingRatio[a]));
-        result = m3BothChecks(result, m3CheckValid(m3FiniteF(target) &&
-                                                   (a < 3 || (target >= -M3_PI && target <= M3_PI))));
+        result =
+            m3BothChecks(result, m3CheckValid(m3FiniteF(target) &&
+                                              (a < 3 || (target >= -M3_PI && target <= M3_PI))));
     }
     return m3BothChecks(result, m3CheckValid(angular <= 1));
 }

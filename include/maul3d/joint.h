@@ -1521,10 +1521,9 @@ extern "C"
     /// Switches a generic joint's drive spring on one axis. Journaled.
     /// A null world does nothing. A stale or null id, a joint that is not a
     /// generic joint, an axis past 5 or one that cannot carry a spring (see
-    /// m3GenericJointDef), switching the spring on while its frequency is zero, or a call from host code the world is
-    /// running changes nothing, is not journaled and counts one misuse.
-    /// Both bodies wake, and the stored impulse of the spring's row is
-    /// zeroed.
+    /// m3GenericJointDef), switching the spring on while its frequency is zero, or a call from host
+    /// code the world is running changes nothing, is not journaled and counts one misuse. Both
+    /// bodies wake, and the stored impulse of the spring's row is zeroed.
     ///
     /// @param world  The world.
     /// @param joint  The joint.
@@ -1546,8 +1545,7 @@ extern "C"
     /// @par Thread safety
     /// Safe from any thread; a world is used by one thread at a time, or by
     /// several readers at once.
-    M3_API bool m3GenericJoint_IsSpringEnabled(const m3World* world, m3JointId joint,
-                                               int32_t axis);
+    M3_API bool m3GenericJoint_IsSpringEnabled(const m3World* world, m3JointId joint, int32_t axis);
 
     /// Sets the frequency of a generic joint's spring on one axis. The spring
     /// keeps its values while it is off. Journaled.
@@ -1579,16 +1577,14 @@ extern "C"
     /// @par Thread safety
     /// Safe from any thread; a world is used by one thread at a time, or by
     /// several readers at once.
-    M3_API float m3GenericJoint_GetSpringHertz(const m3World* world, m3JointId joint,
-                                               int32_t axis);
+    M3_API float m3GenericJoint_GetSpringHertz(const m3World* world, m3JointId joint, int32_t axis);
 
     /// Sets the damping ratio of a generic joint's spring on one axis. Journaled.
     /// A null world does nothing. A stale or null id, a joint that is not a
     /// generic joint, an axis past 5 or one that cannot carry a spring (see
-    /// m3GenericJointDef), a ratio that is negative, NaN or past 1e4, or a call from host code the world is
-    /// running changes nothing, is not journaled and counts one misuse.
-    /// Both bodies wake, and the stored impulse of the spring's row is
-    /// zeroed.
+    /// m3GenericJointDef), a ratio that is negative, NaN or past 1e4, or a call from host code the
+    /// world is running changes nothing, is not journaled and counts one misuse. Both bodies wake,
+    /// and the stored impulse of the spring's row is zeroed.
     ///
     /// @param world  The world.
     /// @param joint  The joint.
@@ -1596,8 +1592,8 @@ extern "C"
     /// @param dampingRatio  The ratio, in [0, 1e4].
     /// @par Thread safety
     /// Safe from any thread; a world is used by one thread at a time.
-    M3_API void m3GenericJoint_SetSpringDampingRatio(m3World* world, m3JointId joint,
-                                                     int32_t axis, float dampingRatio);
+    M3_API void m3GenericJoint_SetSpringDampingRatio(m3World* world, m3JointId joint, int32_t axis,
+                                                     float dampingRatio);
 
     /// Returns the damping ratio of a generic joint's spring on one axis.
     ///
@@ -1617,10 +1613,9 @@ extern "C"
     /// a linear axis or radians about an angular one, from the joint frame. Journaled.
     /// A null world does nothing. A stale or null id, a joint that is not a
     /// generic joint, an axis past 5 or one that cannot carry a spring (see
-    /// m3GenericJointDef), a target that is not finite or an angular one outside [-pi, pi], or a call from host code the world is
-    /// running changes nothing, is not journaled and counts one misuse.
-    /// Both bodies wake, and the stored impulse of the spring's row is
-    /// zeroed.
+    /// m3GenericJointDef), a target that is not finite or an angular one outside [-pi, pi], or a
+    /// call from host code the world is running changes nothing, is not journaled and counts one
+    /// misuse. Both bodies wake, and the stored impulse of the spring's row is zeroed.
     ///
     /// @param world  The world.
     /// @param joint  The joint.

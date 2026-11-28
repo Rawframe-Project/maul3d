@@ -155,9 +155,11 @@ void m3JointReactionMagnitudes(const m3World* world, int32_t j, float invH, floa
         // The slot map: linear uppers ride perp x, y; the
         // angular upper and the motor ride lim.x, lim.y. The motor
         // may be either kind: fold it into BOTH sums, conservative
-        // by construction, documented.
-        force += sqrtf(perp.x * perp.x + perp.y * perp.y) + fabsf(lim.x) + fabsf(lim.y);
-        torque = m3Length3(ang) + fabsf(lim.x) + fabsf(lim.y);
+        // by construction, documented. The linear drive springs ride
+        // springImpulse and the angular one lim.z.
+        force += sqrtf(perp.x * perp.x + perp.y * perp.y) + fabsf(lim.x) + fabsf(lim.y) +
+                 m3Length3(world->joints.jointSpringImpulse[j]);
+        torque = m3Length3(ang) + fabsf(lim.x) + fabsf(lim.y) + fabsf(lim.z);
         break;
     case (uint8_t)m3_wheelJoint:
         // The composed split: lin carries the two point-to-

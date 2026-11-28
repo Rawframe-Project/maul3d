@@ -246,6 +246,27 @@ M3_NODISCARD static bool GenericRangesFit(uint32_t modes, int32_t shift, m3Vec3 
     return true;
 }
 
+// A generic joint's drive springs as its create and spring calls keep
+// them, by the check both run; every other joint keeps them off and zero.
+M3_NODISCARD static bool GenericSpringsFit(const m3Incoming* inc, int32_t j, uint8_t type,
+                                           uint16_t modes)
+{
+    uint8_t on = M3_IN(joints.jointGenSpringOn)[j];
+    m3GenericSprings springs;
+    memcpy(&springs, M3_IN(joints.jointGenSprings) + (size_t)j * sizeof(springs), sizeof(springs));
+    if (type == (uint8_t)m3_genericJoint)
+    {
+        return m3GenericSpringsCheck(modes, on, &springs) == m3_success;
+    }
+    bool zero = on == 0;
+    for (int32_t a = 0; a < 6 && zero; ++a)
+    {
+        zero = springs.hertz[a] == 0.0f && springs.dampingRatio[a] == 0.0f &&
+               springs.target[a] == 0.0f;
+    }
+    return zero;
+}
+
 // A joint's limits as its create and SetLimits keep them: ordered while
 // the limit is on, a spherical cone as its create and cone calls keep it,
 // and a pulley's rope constant, a sum of lengths, not negative. A
@@ -344,7 +365,8 @@ M3_NODISCARD static bool JointsValid(const m3Incoming* inc)
             !GenericRangesFit(m3InU16(modes, j), 0, InV3(linLower, j), InV3(linUpper, j)) ||
             !GenericRangesFit(m3InU16(modes, j), 6, InV3(angLower, j), InV3(angUpper, j)) ||
             !JointLimitsFit(f.types[j], f.flags[j], InV3(f.limits, j)) || !JointDriveValid(&f, j) ||
-            !JointUnusedSlotsClear(&f, j, ranges))
+            !JointUnusedSlotsClear(&f, j, ranges) ||
+            !GenericSpringsFit(inc, j, f.types[j], m3InU16(modes, j)))
         {
             return false;
         }

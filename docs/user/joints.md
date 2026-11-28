@@ -37,7 +37,7 @@ m3Result result = m3CreateRevoluteJoint(world, &def, &hinge);
 | Prismatic | One translation axis, a slider. | Limit, motor, spring toward a target translation. |
 | Weld | Everything, at the pose the bodies had when it was created. | |
 | Distance | The anchors' distance within `[minLength, maxLength]`: a rod when the two are equal, a rope when they differ. | A spring toward `length`, which the range still bounds. |
-| Generic | Each of six axes of the joint frame locked, free or limited. | One motor on a free or limited axis. At most one angular axis may be limited, and the other two must then be both locked or both free. |
+| Generic | Each of six axes of the joint frame locked, free or limited. | One motor on a free or limited axis, and a spring toward a target on each free or limited axis. At most one angular axis may be limited or carry a spring, and the other two must then be both locked or both free. |
 | Wheel | Body B slides along a suspension axis of A and spins freely about its own axle. | Suspension limit and spring, a motor on the spin, and steering. |
 | Filter | Nothing; it only stops its two bodies colliding. | |
 | Parallel | An axis of A parallel to an axis of B; translations and the twist about the axis stay free. | |
@@ -76,6 +76,17 @@ it returns 0. Changing a part wakes both bodies.
   and a torque budget of their own.
 - `m3SphericalJoint_EnableCone` and `m3SphericalJoint_SetConeAngle`
   shape a ball joint's swing.
+- The generic joint's springs are set per axis, numbered as its
+  `motorAxis` is (0 to 2 linear, 3 to 5 angular):
+  `m3GenericJoint_EnableSpring`, `m3GenericJoint_SetSpringHertz`,
+  `m3GenericJoint_SetSpringDampingRatio` and `m3GenericJoint_SetTarget`,
+  meters along a linear axis or radians in [-pi, pi] about an angular
+  one, each read back by its `Get` or `Is` twin. The def's
+  `enableLinearSpring`, `linearSpringHertz` and the other spring arrays
+  set them at create. A torsion spring is an angular axis left free
+  with a spring on it; a springy slider is a free linear axis. A
+  locked axis refuses a spring, and a spring on the motor's axis shares
+  the motor's budget while the motor is on.
 
 `m3Joint_GetAngle` and `m3Joint_GetTranslation` read a joint's current
 angle and slide, the spin and the suspension travel for a wheel joint.

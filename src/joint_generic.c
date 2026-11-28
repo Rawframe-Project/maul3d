@@ -63,7 +63,8 @@ static uint32_t MotorAxis(const m3JointConstraint* c)
 // A drive spring's row on one axis and its coordinate: meters along a
 // linear axis, or the angle 2 atan2 of an angular axis's part of the
 // relative rotation.
-static m3JointRow SpringRow(const m3JointPose* pose, const m3JointFrames* f, int32_t a, float* value)
+static m3JointRow SpringRow(const m3JointPose* pose, const m3JointFrames* f, int32_t a,
+                            float* value)
 {
     if (a < 3)
     {

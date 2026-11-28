@@ -276,6 +276,14 @@ namespace Maul3D
         public float LinearUpper0, LinearUpper1, LinearUpper2;
         public float AngularLower0, AngularLower1, AngularLower2;
         public float AngularUpper0, AngularUpper1, AngularUpper2;
+        public byte EnableLinearSpring0, EnableLinearSpring1, EnableLinearSpring2;
+        public byte EnableAngularSpring0, EnableAngularSpring1, EnableAngularSpring2;
+        public float LinearSpringHertz0, LinearSpringHertz1, LinearSpringHertz2;
+        public float AngularSpringHertz0, AngularSpringHertz1, AngularSpringHertz2;
+        public float LinearSpringDampingRatio0, LinearSpringDampingRatio1, LinearSpringDampingRatio2;
+        public float AngularSpringDampingRatio0, AngularSpringDampingRatio1, AngularSpringDampingRatio2;
+        public float LinearTarget0, LinearTarget1, LinearTarget2;
+        public float AngularTarget0, AngularTarget1, AngularTarget2;
         public byte MotorAxis;
         public byte EnableMotor;
         public float MotorSpeed;
@@ -573,7 +581,7 @@ namespace Maul3D
             Check<PrismaticJointDef>(108);
             Check<WeldJointDef>(48);
             Check<DistanceJointDef>(72);
-            Check<GenericJointDef>(156);
+            Check<GenericJointDef>(236);
             Check<WheelJointDef>(108);
             Check<FilterJointDef>(20);
             Check<ParallelJointDef>(72);
