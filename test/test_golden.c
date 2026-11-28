@@ -966,6 +966,12 @@ static void TourJointsAndSoft(const Tour* t)
     m3Joint_EnableSpring(t->world, t->spare, true);
     m3Joint_SetMotorSpeed(t->world, t->ghost, 0.5f);
     m3Joint_SetMaxMotorEffort(t->world, t->ghost, 2.0f);
+    m3GenericJoint_SetSpringHertz(t->world, t->ghost, 1, 2.0f);
+    m3GenericJoint_SetSpringDampingRatio(t->world, t->ghost, 1, 0.7f);
+    m3GenericJoint_SetTarget(t->world, t->ghost, 1, 0.5f);
+    m3GenericJoint_EnableSpring(t->world, t->ghost, 1, true);
+    m3GenericJoint_SetSpringHertz(t->world, t->ghost, 5, 1.0f);
+    m3GenericJoint_EnableSpring(t->world, t->ghost, 5, true);
     m3SphericalJoint_EnableCone(t->world, t->shoulder, false);
     m3SphericalJoint_SetConeAngle(t->world, t->shoulder, 0.6f);
     m3SphericalJoint_EnableCone(t->world, t->shoulder, true);

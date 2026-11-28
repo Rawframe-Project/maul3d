@@ -84,6 +84,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/dynamic_tree.c
     src/format_layout.c
     src/fpenv.c
+    src/generic_joint_params.c
     src/hash.c
     src/hull.c
     src/island.c

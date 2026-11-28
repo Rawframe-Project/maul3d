@@ -58,6 +58,9 @@ typedef struct m3JointConstraint
     float steerTarget;
     float steerBudget; // 0 = unbudgeted
     uint16_t genModes; // generic: packed axis modes and the motor axis
+    uint8_t genSprings; // generic: the drive springs on, bits 0..5 by axis
+    m3Softness genSpringSoft[6];
+    float genTarget[6];
     m3Vec3 genLinLower;
     m3Vec3 genLinUpper;
     m3Vec3 genAngLower;

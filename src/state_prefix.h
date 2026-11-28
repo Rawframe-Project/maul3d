@@ -16,10 +16,10 @@
 // is its name's four letters in file order, so a hex dump reads the name:
 // the little-endian uint32_t of "M3SN" is 0x4E53334D.
 #define M3_SNAPSHOT_MAGIC        0x4E53334Du // "M3SN"
-#define M3_SNAPSHOT_VERSION      6u          // 6: the pair capacity in the header
+#define M3_SNAPSHOT_VERSION      7u          // 7: the generic joint's drive springs
 #define M3_SNAPSHOT_HEADER_BYTES 60
 #define M3_JOURNAL_MAGIC         0x4E4A334Du // "M3JN"
-#define M3_JOURNAL_VERSION       7u          // 7: the generic joint modes as m3AxisMode
+#define M3_JOURNAL_VERSION       8u          // 8: the generic joint's drive springs
 #define M3_JOURNAL_HEADER_BYTES  16
 #define M3_REPLAY_MAGIC          0x5052334Du // "M3RP"
 #define M3_REPLAY_VERSION        4u          // 4: 64-bit sizes and counts

@@ -35,10 +35,14 @@ typedef struct m3JointDef
     m3AxisMode genericLinear[3];
     m3AxisMode genericAngular[3];
     uint8_t genericMotorAxis;
+    uint8_t genericSpring; // bits 0..5: the spring on each axis, linear x, y, z then angular
     float genericLinearLower[3];
     float genericLinearUpper[3];
     float genericAngularLower[3];
     float genericAngularUpper[3];
+    float genericSpringHertz[6];
+    float genericSpringDampingRatio[6];
+    float genericTarget[6];
     float ratio;
     m3Pos3 groundAnchorA;
     m3Pos3 groundAnchorB;
@@ -147,6 +151,7 @@ typedef enum m3Op
     m3_opSetShapeUserData = 84,       // shape + user data
     m3_opDistanceJointSetLength = 85, // joint + spring rest length
     m3_opSphericalJointSetCone = 86,  // joint + cone switch and angle
+    m3_opGenericJointSetSpring = 87,  // joint + axis + that axis's whole spring
     m3_opCount
 } m3Op;
 
@@ -309,6 +314,15 @@ typedef struct m3OpSphericalJointSetCone
     int32_t enable;
     float angle;
 } m3OpSphericalJointSetCone;
+
+// A generic joint's spring call records the axis's whole spring: the part
+// it sets and the rest as the joint holds it.
+typedef struct m3OpGenericJointSetSpring
+{
+    m3JointId id;
+    int32_t axis;
+    m3GenericSpring spring;
+} m3OpGenericJointSetSpring;
 
 typedef struct m3OpJointVector
 {

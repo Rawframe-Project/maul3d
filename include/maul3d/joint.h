@@ -166,6 +166,15 @@ extern "C"
     /// At most ONE angular axis may be limited, and the other two must be
     /// BOTH locked (a hinge with range) or BOTH free (a twist-limited
     /// ball); anything else refuses loudly.
+    /// A free or limited axis may carry a drive spring that pulls it toward
+    /// its target, meters or radians from the joint frame, while the
+    /// spring's switch is on. Any linear axis may carry one. At most one
+    /// angular axis may, under the rule a limited angular axis follows, and
+    /// when an angular axis is limited only that axis may. The frequency
+    /// is in [0, 1e5] Hz and positive while the spring is on, the damping
+    /// ratio in [0, 1e4], an angular target in [-pi, pi]; an axis that
+    /// cannot carry a spring keeps all three at zero. A spring on the
+    /// motor's axis shares the motor's budget while the motor is on.
     typedef struct m3GenericJointDef
     {
         m3BodyId bodyIdA;
@@ -182,6 +191,14 @@ extern "C"
         float linearUpper[3];
         float angularLower[3];
         float angularUpper[3];
+        bool enableLinearSpring[3];
+        bool enableAngularSpring[3];
+        float linearSpringHertz[3];
+        float angularSpringHertz[3];
+        float linearSpringDampingRatio[3];
+        float angularSpringDampingRatio[3];
+        float linearTarget[3];  // meters along each linear axis
+        float angularTarget[3]; // radians about each angular axis
 
         /// 0 to 2 for a linear axis, 3 to 5 for an angular one, or
         /// M3_GENERIC_NO_MOTOR, the default.
@@ -360,8 +377,9 @@ extern "C"
     M3_API m3DistanceJointDef m3DefaultDistanceJointDef(void);
 
     /// Returns a generic joint def with the defaults: zero anchors, unit z
-    /// axes, every axis locked with zero limits, and no motor axis
-    /// (M3_GENERIC_NO_MOTOR), with the cookie m3CreateGenericJoint checks.
+    /// axes, every axis locked with zero limits, no spring, and no motor
+    /// axis (M3_GENERIC_NO_MOTOR), with the cookie m3CreateGenericJoint
+    /// checks.
     ///
     /// @return The def.
     /// @par Thread safety
@@ -580,9 +598,14 @@ extern "C"
     ///         one whose other two are not both locked or both free, a motor
     ///         axis past 5 that is not M3_GENERIC_NO_MOTOR, a motor on a locked
     ///         axis, a NaN motor speed or a motor effort that is negative or
-    ///         NaN (checked with the motor off too); m3_errorStale for a stale
-    ///         body; m3_errorLimit for an anchor past M3_LOCAL_LIMIT, a motor
-    ///         speed past 1e5 or an effort past 1e20, infinities included;
+    ///         NaN (checked with the motor off too), a spring value on an axis
+    ///         that cannot carry a spring, a spring frequency or damping ratio
+    ///         that is negative or NaN, a spring switched on at zero frequency,
+    ///         a target that is not finite or an angular one outside [-pi, pi];
+    ///         m3_errorStale for a stale body; m3_errorLimit for an anchor past
+    ///         M3_LOCAL_LIMIT, a motor speed past 1e5, an effort past 1e20, a
+    ///         spring frequency past 1e5 or a damping ratio past 1e4,
+    ///         infinities included;
     ///         m3_errorCapacity for a full joint pool; m3_errorBusy from host
     ///         code the world is running. Every refusal but a full pool's and a
     ///         null world's counts one misuse.
@@ -1494,6 +1517,132 @@ extern "C"
     /// Safe from any thread; a world is used by one thread at a time, or by
     /// several readers at once.
     M3_API float m3Joint_GetSpringDampingRatio(const m3World* world, m3JointId joint);
+
+    /// Switches a generic joint's drive spring on one axis. Journaled.
+    /// A null world does nothing. A stale or null id, a joint that is not a
+    /// generic joint, an axis past 5 or one that cannot carry a spring (see
+    /// m3GenericJointDef), switching the spring on while its frequency is zero, or a call from host code the world is
+    /// running changes nothing, is not journaled and counts one misuse.
+    /// Both bodies wake, and the stored impulse of the spring's row is
+    /// zeroed.
+    ///
+    /// @param world  The world.
+    /// @param joint  The joint.
+    /// @param axis   0 to 2 for a linear axis, 3 to 5 for an angular one.
+    /// @param enable Whether the spring pulls.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time.
+    M3_API void m3GenericJoint_EnableSpring(m3World* world, m3JointId joint, int32_t axis,
+                                            bool enable);
+
+    /// Returns whether a generic joint's spring on one axis is on.
+    ///
+    /// @param world  The world.
+    /// @param joint  The joint.
+    /// @param axis   0 to 2 for a linear axis, 3 to 5 for an angular one.
+    /// @return Whether it is on; false, for a joint that is not a generic joint, an
+    ///         axis past 5 and a stale or null id, which count one misuse, and
+    ///         for a null world, which counts none.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time, or by
+    /// several readers at once.
+    M3_API bool m3GenericJoint_IsSpringEnabled(const m3World* world, m3JointId joint,
+                                               int32_t axis);
+
+    /// Sets the frequency of a generic joint's spring on one axis. The spring
+    /// keeps its values while it is off. Journaled.
+    /// A null world does nothing. A stale or null id, a joint that is not a
+    /// generic joint, an axis past 5 or one that cannot carry a spring (see
+    /// m3GenericJointDef), a frequency that is negative, NaN or past 1e5, a zero frequency while
+    /// the spring is on, or a call from host code the world is
+    /// running changes nothing, is not journaled and counts one misuse.
+    /// Both bodies wake, and the stored impulse of the spring's row is
+    /// zeroed.
+    ///
+    /// @param world  The world.
+    /// @param joint  The joint.
+    /// @param axis   0 to 2 for a linear axis, 3 to 5 for an angular one.
+    /// @param hertz  The frequency, in [0, 1e5] Hz.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time.
+    M3_API void m3GenericJoint_SetSpringHertz(m3World* world, m3JointId joint, int32_t axis,
+                                              float hertz);
+
+    /// Returns the frequency of a generic joint's spring on one axis.
+    ///
+    /// @param world  The world.
+    /// @param joint  The joint.
+    /// @param axis   0 to 2 for a linear axis, 3 to 5 for an angular one.
+    /// @return The frequency; 0, for a joint that is not a generic joint, an
+    ///         axis past 5 and a stale or null id, which count one misuse, and
+    ///         for a null world, which counts none.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time, or by
+    /// several readers at once.
+    M3_API float m3GenericJoint_GetSpringHertz(const m3World* world, m3JointId joint,
+                                               int32_t axis);
+
+    /// Sets the damping ratio of a generic joint's spring on one axis. Journaled.
+    /// A null world does nothing. A stale or null id, a joint that is not a
+    /// generic joint, an axis past 5 or one that cannot carry a spring (see
+    /// m3GenericJointDef), a ratio that is negative, NaN or past 1e4, or a call from host code the world is
+    /// running changes nothing, is not journaled and counts one misuse.
+    /// Both bodies wake, and the stored impulse of the spring's row is
+    /// zeroed.
+    ///
+    /// @param world  The world.
+    /// @param joint  The joint.
+    /// @param axis   0 to 2 for a linear axis, 3 to 5 for an angular one.
+    /// @param dampingRatio  The ratio, in [0, 1e4].
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time.
+    M3_API void m3GenericJoint_SetSpringDampingRatio(m3World* world, m3JointId joint,
+                                                     int32_t axis, float dampingRatio);
+
+    /// Returns the damping ratio of a generic joint's spring on one axis.
+    ///
+    /// @param world  The world.
+    /// @param joint  The joint.
+    /// @param axis   0 to 2 for a linear axis, 3 to 5 for an angular one.
+    /// @return The ratio; 0, for a joint that is not a generic joint, an
+    ///         axis past 5 and a stale or null id, which count one misuse, and
+    ///         for a null world, which counts none.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time, or by
+    /// several readers at once.
+    M3_API float m3GenericJoint_GetSpringDampingRatio(const m3World* world, m3JointId joint,
+                                                      int32_t axis);
+
+    /// Sets the target of a generic joint's spring on one axis: meters along
+    /// a linear axis or radians about an angular one, from the joint frame. Journaled.
+    /// A null world does nothing. A stale or null id, a joint that is not a
+    /// generic joint, an axis past 5 or one that cannot carry a spring (see
+    /// m3GenericJointDef), a target that is not finite or an angular one outside [-pi, pi], or a call from host code the world is
+    /// running changes nothing, is not journaled and counts one misuse.
+    /// Both bodies wake, and the stored impulse of the spring's row is
+    /// zeroed.
+    ///
+    /// @param world  The world.
+    /// @param joint  The joint.
+    /// @param axis   0 to 2 for a linear axis, 3 to 5 for an angular one.
+    /// @param target The target, meters or radians.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time.
+    M3_API void m3GenericJoint_SetTarget(m3World* world, m3JointId joint, int32_t axis,
+                                         float target);
+
+    /// Returns the target of a generic joint's spring on one axis.
+    ///
+    /// @param world  The world.
+    /// @param joint  The joint.
+    /// @param axis   0 to 2 for a linear axis, 3 to 5 for an angular one.
+    /// @return The target; 0, for a joint that is not a generic joint, an
+    ///         axis past 5 and a stale or null id, which count one misuse, and
+    ///         for a null world, which counts none.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time, or by
+    /// several readers at once.
+    M3_API float m3GenericJoint_GetTarget(const m3World* world, m3JointId joint, int32_t axis);
 
     /// Sets the revolute spring's target angle. Journaled.
     /// A null world does nothing. A stale or null id, a joint that is not a

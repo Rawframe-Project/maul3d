@@ -20,6 +20,20 @@
 // M3_LOCAL_LIMIT.
 m3Result m3JointMotorCheck(float speed, float maxEffort);
 m3Result m3JointSpringCheck(int32_t enable, float hertz, float dampingRatio);
+// Whether one axis of a generic joint (0 to 2 linear, 3 to 5 angular)
+// may carry a drive spring under its packed modes.
+M3_NODISCARD bool m3GenericSpringAxisFits(uint16_t modes, int32_t axis);
+// A generic joint's springs as its create and setters keep them: the
+// switches in bits 0..5, each axis that carries a value able to carry a
+// spring, each spring's values in the setters' domains, and at most one
+// angular axis carrying one.
+m3Result m3GenericSpringsCheck(uint16_t modes, uint32_t on, const m3GenericSprings* springs);
+// Sets one axis's spring of a generic joint when the joint's springs with
+// it pass m3GenericSpringsCheck, zeroing its row's stored impulse and
+// waking both bodies; false, changing nothing, for another type of
+// joint, an axis past 5 or a spring the check refuses.
+M3_NODISCARD bool m3GenericJointSetSpringInternal(m3World* world, int32_t j, int32_t axis,
+                                                  const m3GenericSpring* spring);
 // The types whose motor slot is a motor: the gear and the motor joint keep
 // their own values there.
 M3_NODISCARD bool m3JointHasMotor(uint8_t type);

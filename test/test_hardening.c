@@ -951,25 +951,25 @@ static void TestUntrustedDataCountsNoMisuse(void)
     snap[0] ^= 0xFFu;
     CHECK(m3World_Restore(world, snap, size) == m3_errorFormat, "a damaged magic is refused");
     snap[0] ^= 0xFFu;
-    // Format 5 had no pair capacity in its header; its snapshots are
-    // refused by version, not by layout.
+    // Format 6 had no generic joint springs; its snapshots are refused by
+    // version, not by layout.
     uint32_t format = 0;
     memcpy(&format, snap + 8, 4);
-    CHECK(format == 6u, "a snapshot is written in format 6");
-    format = 5u;
-    memcpy(snap + 8, &format, 4);
-    CHECK(m3World_Restore(world, snap, size) == m3_errorVersion, "a format 5 snapshot is refused");
+    CHECK(format == 7u, "a snapshot is written in format 7");
     format = 6u;
     memcpy(snap + 8, &format, 4);
-    // Format 6 stored the generic joint's modes in single bytes; its tapes
-    // are refused by version too.
+    CHECK(m3World_Restore(world, snap, size) == m3_errorVersion, "a format 6 snapshot is refused");
+    format = 7u;
+    memcpy(snap + 8, &format, 4);
+    // Format 7's joint creates had no generic joint springs; its tapes are
+    // refused by version too.
     memcpy(&format, tape + 8, 4);
-    CHECK(format == 7u, "a tape is written in format 7");
-    format = 6u;
+    CHECK(format == 8u, "a tape is written in format 8");
+    format = 7u;
     memcpy(tape + 8, &format, 4);
     CHECK(m3World_ReplayJournal(world, tape, tapeBytes) == m3_errorVersion,
-          "a format 6 tape is refused");
-    format = 7u;
+          "a format 7 tape is refused");
+    format = 8u;
     memcpy(tape + 8, &format, 4);
     CHECK(m3World_ReplayJournal(world, tape, tapeBytes - 1) == m3_errorFormat,
           "a tape one byte short is refused");

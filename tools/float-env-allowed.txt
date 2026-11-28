@@ -52,6 +52,7 @@ ids, types, flags, names and user data, read or stored as they are:
     m3Character_GetGroundBody
     m3Character_IsGrounded
     m3Character_IsValid
+    m3GenericJoint_IsSpringEnabled
     m3Joint_GetBodyA
     m3Joint_GetBodyB
     m3Joint_IsConnectedCollisionEnabled
@@ -96,6 +97,9 @@ stored floats read back as they are, with no arithmetic:
     m3Character_GetStance
     m3DistanceJoint_GetLength
     m3DistanceJoint_GetLengthRange
+    m3GenericJoint_GetSpringDampingRatio
+    m3GenericJoint_GetSpringHertz
+    m3GenericJoint_GetTarget
     m3HeightFieldShape_GetHeights
     m3HullShape_GetVertices
     m3Joint_GetBreakLimits

@@ -23,6 +23,7 @@ draw: broad_phase fpenv manifold misuse shape_state world_internal
 dynamic_tree: allocator
 format_layout: journal world_internal
 fpenv:
+generic_joint_params: body_state fpenv joint journal misuse world_internal
 hash:
 hull: world_internal
 integrate: body_state rigid_flow solver_math water world_internal

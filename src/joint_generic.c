@@ -12,7 +12,9 @@
 // Slots: a linear axis's locked or lower row (impulse) and upper row
 // (perpImpulse); an angular axis's locked or lower row
 // (angularImpulse); the one angular upper row (limitImpulse.x, one
-// angular axis at most is limited); the motor (limitImpulse.y).
+// angular axis at most is limited); the motor (limitImpulse.y); a linear
+// axis's drive spring (springImpulse); the one angular drive spring
+// (limitImpulse.z, one angular axis at most carries a spring).
 
 #include "joint_solver.h"
 #include "world_internal.h"
@@ -31,6 +33,16 @@ static void PrepareGeneric(m3World* world, m3JointConstraint* c, const m3JointFr
     c->genLinUpper = world->joints.jointGenLinUpper[j];
     c->genAngLower = world->joints.jointGenAngLower[j];
     c->genAngUpper = world->joints.jointGenAngUpper[j];
+    c->genSprings = world->joints.jointGenSpringOn[j];
+    const m3GenericSprings* springs = &world->joints.jointGenSprings[j];
+    for (int32_t a = 0; a < 6; ++a)
+    {
+        if (((c->genSprings >> a) & 1u) != 0)
+        {
+            c->genSpringSoft[a] = m3MakeSoft(springs->hertz[a], springs->dampingRatio[a], f->h);
+            c->genTarget[a] = springs->target[a];
+        }
+    }
 }
 
 static uint32_t LinearMode(const m3JointConstraint* c, int32_t k)
@@ -46,6 +58,28 @@ static uint32_t AngularMode(const m3JointConstraint* c, int32_t k)
 static uint32_t MotorAxis(const m3JointConstraint* c)
 {
     return (uint32_t)(c->genModes >> 12) & 15u;
+}
+
+// A drive spring's row on one axis and its coordinate: meters along a
+// linear axis, or the angle 2 atan2 of an angular axis's part of the
+// relative rotation.
+static m3JointRow SpringRow(const m3JointPose* pose, const m3JointFrames* f, int32_t a, float* value)
+{
+    if (a < 3)
+    {
+        m3Vec3 axis = m3FrameAxis(f->a, a);
+        *value = m3Dot3(axis, pose->gap);
+        return m3SlideRow(pose, axis);
+    }
+    m3Vec3 part = {f->rel.x, f->rel.y, f->rel.z};
+    *value = 2.0f * m3Atan2(*m3Component(&part, a - 3), f->rel.w);
+    return m3TurnRow(m3FrameAxis(f->a, a - 3));
+}
+
+// The slot of a drive spring's row.
+static float* SpringSlot(m3JointConstraint* c, int32_t a)
+{
+    return a < 3 ? m3Component(&c->springImpulse, a) : &c->limitImpulse.z;
 }
 
 // The motor's row, when the joint has a motor axis and its motor is on.
@@ -89,6 +123,40 @@ static void WarmStartGeneric(const m3JointConstraint* c, const m3JointPose* pose
     if (MotorRow(c, pose, &f, &motor))
     {
         m3PushRow(&motor, b, c->limitImpulse.y);
+    }
+    for (int32_t a = 0; a < 6; ++a)
+    {
+        if (((c->genSprings >> a) & 1u) != 0)
+        {
+            float value;
+            m3JointRow row = SpringRow(pose, &f, a, &value);
+            m3Vec3 springs = c->springImpulse;
+            m3PushRow(&row, b, a < 3 ? *m3Component(&springs, a) : c->limitImpulse.z);
+        }
+    }
+}
+
+// The drive springs, each pulling its axis toward its target. On the
+// motor's axis while the motor is on, a spring takes only what the
+// motor's budget leaves, as m3SolveDrive shares it on the other joints.
+static void SolveSprings(m3JointConstraint* c, const m3JointPose* pose, const m3JointFrames* f,
+                         m3JointBodies* b, const m3JointPass* pass)
+{
+    uint32_t motorAxis = (c->flags & M3_JOINT_MOTOR) != 0 ? MotorAxis(c) : 15u;
+    float budget = c->maxMotorEffort * pass->h;
+    for (int32_t a = 0; a < 6; ++a)
+    {
+        if (((c->genSprings >> a) & 1u) == 0)
+        {
+            continue;
+        }
+        float value;
+        m3JointRow row = SpringRow(pose, f, a, &value);
+        float* slot = SpringSlot(c, a);
+        float room = (uint32_t)a == motorAxis ? m3MaxF(budget - m3AbsF(c->limitImpulse.y), 0.0f)
+                                              : M3_ROW_FREE;
+        m3SolveRow(&row, b, m3SpringDrive(c->genSpringSoft[a], value - c->genTarget[a]), slot,
+                   -room, room);
     }
 }
 
@@ -186,6 +254,7 @@ static void SolveGeneric(m3JointConstraint* c, const m3JointPose* pose, m3JointB
                          const m3JointPass* pass)
 {
     m3JointFrames f = m3PoseFrames(c, pose);
+    SolveSprings(c, pose, &f, b, pass);
     SolveLockedAxes(c, pose, &f, b, pass);
     SolveLinearLimits(c, pose, &f, b, pass);
     SolveAngularLimits(c, &f, b, pass);
