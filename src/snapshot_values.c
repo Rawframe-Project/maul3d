@@ -254,9 +254,34 @@ M3_NODISCARD static bool RotationsValid(const m3Incoming* inc)
 
 // --- Characters and vehicles ---------------------------------------------
 
+// Whether a character's capsule is the one its create and stance write:
+// upright on the body's center, with no offset or turn of its own, from
+// the character's half height and radius.
+M3_NODISCARD static bool CapsuleMatchesStance(const m3Incoming* inc, int32_t c, int32_t capsule)
+{
+    const m3Vec3 centered = {0.0f, 0.0f, 0.0f};
+    const m3Quat unturned = {0.0f, 0.0f, 0.0f, 1.0f};
+    const uint8_t* offsets = m3InField(inc, offsetof(m3World, shapes.shapeLocalPos));
+    const uint8_t* turns = m3InField(inc, offsetof(m3World, shapes.shapeLocalRot));
+    if (memcmp(offsets + (size_t)capsule * sizeof(m3Vec3), &centered, sizeof(centered)) != 0 ||
+        memcmp(turns + (size_t)capsule * sizeof(m3Quat), &unturned, sizeof(unturned)) != 0)
+    {
+        return false;
+    }
+    const uint8_t* geoms = m3InField(inc, offsetof(m3World, shapes.shapeGeom));
+    float halfHeight = m3InF32(m3InField(inc, offsetof(m3World, characters.charHalfHeight)), c);
+    m3ShapeGeom want;
+    memset(&want, 0, sizeof(want));
+    want.v = (m3Vec3){0.0f, halfHeight, 0.0f};
+    want.v2 = (m3Vec3){0.0f, -halfHeight, 0.0f};
+    want.s = m3InF32(m3InField(inc, offsetof(m3World, characters.charRadius)), c);
+    return memcmp(geoms + (size_t)capsule * sizeof(m3ShapeGeom), &want, sizeof(want)) == 0;
+}
+
 // A live character owns a live kinematic body whose only shape is its
 // capsule (no call may destroy, retype, reshape or add to them on their
-// own), keeps the skin, snap and step its create accepted, and stands on
+// own), that capsule upright on the body with the character's half height
+// and radius, keeps the skin, snap and step its create accepted, and stands on
 // nothing or on a live body (a body's destroy clears the characters
 // standing on it). Its capsule and mass are bounded in snapshot_bounds.c.
 M3_NODISCARD static bool CharactersValid(const m3Incoming* inc)
@@ -283,7 +308,8 @@ M3_NODISCARD static bool CharactersValid(const m3Incoming* inc)
         int32_t capsule = b < 0 ? -1 : m3InI32(shapeHead, b);
         if (b < 0 || bodyAlive[b] == 0 || bodyTypes[b] != (uint8_t)m3_kinematicBody ||
             capsule < 0 || shapeType[capsule] != (uint8_t)m3_capsuleShape ||
-            m3InI32(shapeNext, capsule) != -1 || (under != -1 && bodyAlive[under] == 0))
+            m3InI32(shapeNext, capsule) != -1 || !CapsuleMatchesStance(inc, c, capsule) ||
+            (under != -1 && bodyAlive[under] == 0))
         {
             return false;
         }

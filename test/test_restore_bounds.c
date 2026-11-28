@@ -352,6 +352,21 @@ static void Put(const Scene* s, uint8_t* snap, const Value* v, double x)
     {
         PutF32(at, (float)x);
     }
+    // A character's radius and half height are also its capsule's, which
+    // restore holds to them, so the capsule takes the same value.
+    const m3World* w = s->world;
+    int32_t capsule = w->bodies.bodyShapeHead[w->characters.charBody[s->hero]];
+    uint8_t* geom = snap + HEADER_BYTES + m3StateFieldAt(w, F(shapes.shapeGeom)) +
+                    sizeof(m3ShapeGeom) * (size_t)capsule;
+    if (v->field == F(characters.charRadius) && v->which == which_hero)
+    {
+        PutF32(geom + offsetof(m3ShapeGeom, s), (float)x);
+    }
+    if (v->field == F(characters.charHalfHeight) && v->which == which_hero)
+    {
+        PutF32(geom + offsetof(m3ShapeGeom, v) + offsetof(m3Vec3, y), (float)x);
+        PutF32(geom + offsetof(m3ShapeGeom, v2) + offsetof(m3Vec3, y), -(float)x);
+    }
 }
 
 // The scene: a ball, a crate on a hinge, a gear, a pulley, a servo, a

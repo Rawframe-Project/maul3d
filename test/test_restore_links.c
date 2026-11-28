@@ -370,6 +370,16 @@ static void CharacterCapsuleTaller(const Scene* scene, uint8_t* snap)
     PutF32(geom + offsetof(m3ShapeGeom, v2) + offsetof(m3Vec3, y), -(top.y + 0.5f));
 }
 
+static void CharacterCapsuleOffset(const Scene* scene, uint8_t* snap)
+{
+    const m3World* world = scene->world;
+    int32_t slot = LiveSlot(world->characters.charPool.alive, world->characters.charPool.capacity);
+    int32_t capsule = world->bodies.bodyShapeHead[world->characters.charBody[slot]];
+    PutF32(At(world, snap, FIELD(shapes.shapeLocalPos), sizeof(m3Vec3), capsule) +
+               offsetof(m3Vec3, y),
+           0.5f);
+}
+
 static void GearWithoutDrivetrain(const Scene* scene, uint8_t* snap)
 {
     const m3World* world = scene->world;
@@ -670,6 +680,7 @@ static const Case s_cases[] = {
     {"a character capsule wider than its stance", CharacterCapsuleWider},
     {"a character capsule that leans", CharacterCapsuleTilted},
     {"a character capsule taller than its stance", CharacterCapsuleTaller},
+    {"a character capsule set off its body's center", CharacterCapsuleOffset},
     {"a gear with no drivetrain", GearWithoutDrivetrain},
     {"a vehicle with no chassis", VehicleWithoutChassis},
     {"a vehicle on a dead chassis", VehicleOnDeadChassis},
