@@ -35,7 +35,7 @@ env:
 jobs:
   # Whether anything beyond documentation changed; the builds skip when not.
   changes:
-    uses: Rawframe-Project/.github/.github/workflows/changes.yml@d02f104259abbd73f71b287bac35655bdc168cdf # v0.0.60
+    uses: Rawframe-Project/.github/.github/workflows/changes.yml@b090f5b6b307640831c01b49e1521d5d2f00e30e # v0.0.61
     permissions:
       pull-requests: read
 
@@ -49,10 +49,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: Rawframe-Project/.github/.github/actions/docs-check@d02f104259abbd73f71b287bac35655bdc168cdf # v0.0.60
+      - uses: Rawframe-Project/.github/.github/actions/docs-check@b090f5b6b307640831c01b49e1521d5d2f00e30e # v0.0.61
 
   zizmor:
-    uses: Rawframe-Project/.github/.github/workflows/zizmor.yml@d02f104259abbd73f71b287bac35655bdc168cdf # v0.0.60
+    uses: Rawframe-Project/.github/.github/workflows/zizmor.yml@b090f5b6b307640831c01b49e1521d5d2f00e30e # v0.0.61
     permissions:
       contents: read
 
@@ -148,7 +148,7 @@ jobs:
           - { preset: macos-clang, runner: macos-15 }
           - { preset: windows-clang-cl, runner: windows-2025 }
           - { preset: windows-arm64-clang-cl, runner: windows-11-arm }
-    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@d02f104259abbd73f71b287bac35655bdc168cdf # v0.0.60
+    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@b090f5b6b307640831c01b49e1521d5d2f00e30e # v0.0.61
     permissions:
       contents: read
     with:
@@ -174,7 +174,7 @@ jobs:
           - { preset: macos-clang-bench, runner: macos-15 }
           - { preset: windows-clang-cl-bench, runner: windows-2025 }
           - { preset: windows-arm64-clang-cl-bench, runner: windows-11-arm }
-    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@d02f104259abbd73f71b287bac35655bdc168cdf # v0.0.60
+    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@b090f5b6b307640831c01b49e1521d5d2f00e30e # v0.0.61
     permissions:
       contents: read
     with:
@@ -365,6 +365,16 @@ jobs:
             status=$?
           cat out/fuzz-reports/*.txt 2>/dev/null || true
           exit "$status"
+      - name: Sealed findings
+        # tools/fuzz_target.sh seals a finding to the maintainers' key; only
+        # they can open it.
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-sealed
+          path: out/fuzz-sealed/
+          retention-days: 7
+          if-no-files-found: ignore
 
   # The fuzz targets, one per test/fuzz_*.c but the seed writer, for
   # fuzz-nightly's matrix.
@@ -479,6 +489,15 @@ jobs:
         with:
           path: out/corpus/${{ matrix.target }}
           key: corpus-${{ matrix.target }}-${{ github.run_id }}
+      - name: Sealed findings
+        # A finding of the fuzz or the merge, sealed to the maintainers' key.
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-sealed-${{ matrix.target }}
+          path: out/fuzz-sealed/
+          retention-days: 7
+          if-no-files-found: ignore
 
   # The interactive testbed builds against raylib, which it fetches; only on
   # main and at night, since the library cells already compile every source
@@ -523,7 +542,7 @@ jobs:
   prune-caches:
     needs: [build, bench, web, fuzz, fuzz-nightly, testbed]
     if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    uses: Rawframe-Project/.github/.github/workflows/cache-prune.yml@d02f104259abbd73f71b287bac35655bdc168cdf # v0.0.60
+    uses: Rawframe-Project/.github/.github/workflows/cache-prune.yml@b090f5b6b307640831c01b49e1521d5d2f00e30e # v0.0.61
     permissions:
       actions: write
 
