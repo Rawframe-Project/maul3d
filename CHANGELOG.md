@@ -7,6 +7,20 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.4.1](https://github.com/Rawframe-Project/maul3d/compare/v1.4.0...v1.4.1) (2026-11-28)
+
+### Fixed
+
+- **Restore refuses reverse gear on a drivetrain with no reverse ratio.**
+  `m3Vehicle_SetGear` refuses reverse (-1) while the drivetrain's
+  `reverseRatio` is 0, and replay holds the same rule, but
+  `m3World_Restore` took a snapshot of such a vehicle in reverse, so a
+  restored world could hold a gear that reading back and setting again
+  refuses. Restore now refuses such a snapshot with `m3_errorFormat`
+  and leaves the world as it was. No snapshot the library writes is
+  refused, and no result changes.
+  ([#458](https://github.com/Rawframe-Project/maul3d/pull/458))
+
 ## [1.4.0](https://github.com/Rawframe-Project/maul3d/compare/v1.3.0...v1.4.0) (2026-11-28)
 
 ### Changed
