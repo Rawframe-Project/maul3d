@@ -35,6 +35,7 @@ the build, the CPU, result names and the integer hash:
     m3GetResultName
 
 ids, types, flags, names and user data, read or stored as they are:
+    m3Body_GetDominance
     m3Body_GetJoints
     m3Body_GetMotionLocks
     m3Body_GetName

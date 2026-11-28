@@ -57,6 +57,9 @@ extern "C"
         bool enable;             // false = created outside simulation and queries
         bool enableFastRotation; // may spin past the world's angular cap, up to 1e5 rad/s
         int32_t internalValue;
+        /// In a contact between two dynamic bodies, the side with the higher
+        /// dominance cannot be pushed by the lower; 0 is the default.
+        int8_t dominance;
     } m3BodyDef;
 
     /// Returns a def with pinned defaults (identity rotation, gravity
@@ -415,6 +418,34 @@ extern "C"
     /// @par Thread safety
     /// Safe from any thread; a world is used by one thread at a time.
     M3_API void m3Body_EnableBullet(m3World* world, m3BodyId body, bool flag);
+
+    /// Sets a body's contact dominance; see m3BodyDef.dominance. In a
+    /// contact between two dynamic bodies of different dominance, the
+    /// higher side acts as if it were static toward the lower one; static
+    /// and kinematic bodies outrank every dynamic one. Joints, sensors and
+    /// queries are unaffected. A dynamic body wakes. Journaled unless the
+    /// value is the one the body holds.
+    /// A null world does nothing. A stale or null id, or a call from host
+    /// code the world is running, changes nothing, is not journaled and
+    /// counts one misuse.
+    ///
+    /// @param world      The world.
+    /// @param body       The body.
+    /// @param dominance  The dominance; 0 is the default.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time.
+    M3_API void m3Body_SetDominance(m3World* world, m3BodyId body, int8_t dominance);
+
+    /// Returns a body's contact dominance.
+    ///
+    /// @param world  The world.
+    /// @param body   The body.
+    /// @return The dominance; 0 for a null world, and for a stale or null
+    ///         id, which counts one misuse.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time, or by
+    /// several readers at once.
+    M3_API int8_t m3Body_GetDominance(const m3World* world, m3BodyId body);
 
     /// Sets the host's value, carried unchanged. Journaled.
     /// A stale or null id, a refused value, or a call from host code the

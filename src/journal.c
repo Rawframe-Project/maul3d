@@ -76,6 +76,7 @@ void m3JournalBodyDef(m3BodyDef* out, const m3BodyDef* def)
     out->enable = def->enable;
     out->enableFastRotation = def->enableFastRotation;
     out->internalValue = def->internalValue;
+    out->dominance = def->dominance;
 }
 
 void m3JournalCharacterDef(m3CharacterDef* out, const m3CharacterDef* def)

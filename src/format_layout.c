@@ -350,6 +350,7 @@ M3_PIN_AT(m3BodyDef, sleepThreshold, 104);
 M3_PIN_AT(m3BodyDef, enable, 108);
 M3_PIN_AT(m3BodyDef, enableFastRotation, 109);
 M3_PIN_AT(m3BodyDef, internalValue, 112);
+M3_PIN_AT(m3BodyDef, dominance, 116);
 
 M3_PIN_SIZE(m3CharacterDef, 72);
 M3_PIN_AT(m3CharacterDef, position, 0);

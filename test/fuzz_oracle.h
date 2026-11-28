@@ -118,6 +118,7 @@ static inline void FuzzBodyValues(m3World* world, m3BodyId body, m3CharacterId h
     m3Body_EnableBullet(world, body, m3Body_IsBulletEnabled(world, body));
     m3Body_EnableSleep(world, body, m3Body_IsSleepEnabled(world, body));
     m3Body_EnableFastRotation(world, body, m3Body_IsFastRotationEnabled(world, body));
+    m3Body_SetDominance(world, body, m3Body_GetDominance(world, body));
     // Only a dynamic body sleeps or wakes.
     if (m3Body_GetType(world, body) == m3_dynamicBody)
     {

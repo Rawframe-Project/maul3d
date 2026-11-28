@@ -130,6 +130,9 @@ static inline bool FuzzBuild(m3World* world, FuzzScene* scene)
     scene->crate = FuzzBody(world, scene, m3_dynamicBody, 0.0, 1.0, 0.0);
     FuzzShape(world, scene, NewBoxShape(world, scene->crate, &sd, (m3Vec3){0.3f, 0.3f, 0.3f}));
     scene->ball = FuzzBody(world, scene, m3_dynamicBody, 1.0, 1.5, 0.0);
+    // The ball outranks the crate in their contacts, so the seeds hold a
+    // dominance the targets can corrupt.
+    m3Body_SetDominance(world, scene->ball, 1);
     m3Sphere ball = {{0.0f, 0.0f, 0.0f}, 0.3f};
     FuzzShape(world, scene, NewSphereShape(world, scene->ball, &sd, &ball));
     m3Capsule rod = {{-0.3f, 0.0f, 0.0f}, {0.3f, 0.0f, 0.0f}, 0.15f};

@@ -152,6 +152,7 @@ typedef enum m3Op
     m3_opDistanceJointSetLength = 85, // joint + spring rest length
     m3_opSphericalJointSetCone = 86,  // joint + cone switch and angle
     m3_opGenericJointSetSpring = 87,  // joint + axis + that axis's whole spring
+    m3_opSetDominance = 88,           // body + contact dominance
     m3_opCount
 } m3Op;
 

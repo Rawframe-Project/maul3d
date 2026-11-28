@@ -84,5 +84,7 @@ void m3SetAngularVelocityInternal(m3World* world, int32_t index, m3Vec3 velocity
 // data: the paths the setters and replay share.
 void m3SetBodyParamInternal(m3World* world, int32_t index, int32_t param, float value);
 void m3SetBulletInternal(m3World* world, int32_t index, int bullet);
+// Sets a body's contact dominance and wakes it when it is dynamic.
+void m3SetDominanceInternal(m3World* world, int32_t index, int8_t dominance);
 
 #endif // MAUL3D_SRC_BODY_H

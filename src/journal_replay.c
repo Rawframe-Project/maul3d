@@ -337,6 +337,14 @@ M3_NODISCARD static bool ApplyBodyByte(m3World* world, const m3ReplayRecord* r)
     {
         m3SetBulletInternal(world, index, record.value);
     }
+    else if (op == m3_opSetDominance)
+    {
+        if (record.value < 0 || record.value > UINT8_MAX)
+        {
+            return false; // the call records one byte
+        }
+        m3SetDominanceInternal(world, index, (int8_t)(uint8_t)record.value);
+    }
     else
     {
         if (world->bodies.types[index] != (uint8_t)m3_dynamicBody)
@@ -684,6 +692,7 @@ static const ReplayCommand s_commands[m3_opCount] = {
     [m3_opSetFilter] = {m3ReplaySetFilter},
     [m3_opSetBodyParam] = {ApplyBodyParam},
     [m3_opSetBullet] = {ApplyBodyByte},
+    [m3_opSetDominance] = {ApplyBodyByte},
     [m3_opSetBodyUserData] = {ApplyUserData},
     [m3_opSetShapeUserData] = {ApplyUserData},
     [m3_opDistanceJointSetLength] = {m3ReplayDistanceJointSetLength},
