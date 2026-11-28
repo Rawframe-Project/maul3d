@@ -138,6 +138,7 @@ static const m3StateArray s_state[] = {
     M3_STATE_CHECKED(bodies.awake, uint8_t, body, M3_STATE_SNAPSHOT, bool, one),
     M3_STATE_CHECKED(bodies.sleepTimes, float, body, M3_STATE_SNAPSHOT, finite32, one),
     M3_STATE_CHECKED(bodies.bulletFlags, uint8_t, body, M3_STATE_SNAPSHOT, bool, one),
+    M3_STATE_ARRAY(bodies.dominance, int8_t, body, M3_STATE_SNAPSHOT),
     M3_STATE_ARRAY(bodies.userData, uint64_t, body, M3_STATE_SNAPSHOT),
     M3_STATE_CHECKED(bodies.bodyNames, char, bodyName, M3_STATE_SNAPSHOT, bodyName, one),
     M3_STATE_CHECKED(bodies.bodyForce, m3Vec3, body, M3_STATE_SNAPSHOT, finite32, one),

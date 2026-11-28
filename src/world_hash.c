@@ -63,7 +63,8 @@ enum
     M3_HASH_KEY_JOINT_ROWS = 2,
     M3_HASH_KEY_MESH_PAINT = 3,
     M3_HASH_KEY_POOL_IDS = 4,
-    M3_HASH_KEY_GENERIC_SPRINGS = 5
+    M3_HASH_KEY_GENERIC_SPRINGS = 5,
+    M3_HASH_KEY_DOMINANCE = 6
 };
 
 static uint64_t HashKey(uint64_t h, int32_t slot, uint8_t field)
@@ -175,6 +176,13 @@ static uint64_t HashBodies(const m3World* world, uint64_t h)
         h = m3Hash64(h, &world->bodies.localCenters[i], (int64_t)sizeof(m3Vec3));
         h = m3Hash64(h, &world->bodies.types[i], 1);
         h = m3Hash64(h, &world->bodies.bulletFlags[i], 1);
+        if (world->bodies.dominance[i] != 0)
+        {
+            // Dominance folds off its default, keyed by slot: the
+            // contact solver reads it.
+            h = HashKey(h, i, M3_HASH_KEY_DOMINANCE);
+            h = m3Hash64(h, &world->bodies.dominance[i], 1);
+        }
         h = m3Hash64(h, &world->bodies.awake[i], 1);
         h = m3Hash64(h, &world->bodies.sleepTimes[i], 4);
     }

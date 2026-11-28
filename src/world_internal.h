@@ -573,6 +573,7 @@ typedef struct m3Bodies
     uint8_t* awake;       // 0 = sleeping (dynamic bodies only), frozen solid
     float* sleepTimes;    // seconds below the sleep threshold
     uint8_t* bulletFlags; // 1 = full continuous vs dynamics
+    int8_t* dominance;    // contact dominance; 0 is the default
     float* minExtents;    // per body: thinnest shape measure (CCD trigger)
     float* maxExtents;    // per body: farthest point from the COM (CCD arc bound)
     uint64_t* userData;

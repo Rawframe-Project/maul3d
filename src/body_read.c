@@ -276,6 +276,12 @@ bool m3Body_IsBulletEnabled(const m3World* world, m3BodyId body)
     return m3ResolveBody(world, body, &index) && world->bodies.bulletFlags[index] != 0;
 }
 
+int8_t m3Body_GetDominance(const m3World* world, m3BodyId body)
+{
+    int32_t index;
+    return m3ResolveBody(world, body, &index) ? world->bodies.dominance[index] : (int8_t)0;
+}
+
 static M3_NOINLINE m3WorldAabb BodyComputeAabbWorker(const m3World* world, m3BodyId body)
 {
     int32_t index;

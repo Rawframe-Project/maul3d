@@ -609,3 +609,46 @@ void m3Body_EnableBullet(m3World* world, m3BodyId body, bool flag)
     BodySetBulletWorker(world, body, flag);
     m3FloatEnvLeave(env);
 }
+
+void m3SetDominanceInternal(m3World* world, int32_t index, int8_t dominance)
+{
+    world->bodies.dominance[index] = dominance;
+    if (world->bodies.types[index] == (uint8_t)m3_dynamicBody)
+    {
+        m3SetAwakeInternal(world, index, 1);
+    }
+}
+
+static M3_NOINLINE void BodySetDominanceWorker(m3World* world, m3BodyId body, int8_t dominance)
+{
+    if (m3WorldBusy(world))
+    {
+        m3Refuse(world, m3_errorBusy);
+        return;
+    }
+    int32_t index;
+    if (!m3ResolveBody(world, body, &index))
+    {
+        return;
+    }
+    if (world->bodies.dominance[index] == dominance)
+    {
+        return; // a call that changes nothing records nothing
+    }
+    if (world->recorder.journalActive != 0)
+    {
+        m3OpBodyByte record;
+        memset(&record, 0, sizeof(record));
+        record.id = body;
+        record.value = dominance;
+        m3JournalRecord(world, m3_opSetDominance, &record, (int32_t)sizeof(record));
+    }
+    m3SetDominanceInternal(world, index, dominance);
+}
+
+void m3Body_SetDominance(m3World* world, m3BodyId body, int8_t dominance)
+{
+    uint64_t env = m3FloatEnvEnter();
+    BodySetDominanceWorker(world, body, dominance);
+    m3FloatEnvLeave(env);
+}

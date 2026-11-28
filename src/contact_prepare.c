@@ -313,10 +313,17 @@ static void PrepareConstraint(const m3World* world, m3ContactConstraint* c, int3
     m3MakeTangentBasis(c->normal, &c->t1, &c->t2);
     bool dynamicA = world->bodies.types[c->bodyA] == (uint8_t)m3_dynamicBody;
     bool dynamicB = world->bodies.types[c->bodyB] == (uint8_t)m3_dynamicBody;
-    c->invMassA = dynamicA ? world->bodies.invMass[c->bodyA] : 0.0f;
-    c->invMassB = dynamicB ? world->bodies.invMass[c->bodyB] : 0.0f;
-    c->invIA = m3WorldInvInertia(world, c->bodyA);
-    c->invIB = m3WorldInvInertia(world, c->bodyB);
+    // Between dynamic bodies of different dominance the higher side acts
+    // as if it were static toward the lower one; static and kinematic
+    // bodies are immovable already.
+    int8_t rankA = world->bodies.dominance[c->bodyA];
+    int8_t rankB = world->bodies.dominance[c->bodyB];
+    bool keepA = dynamicA && !(dynamicB && rankA > rankB);
+    bool keepB = dynamicB && !(dynamicA && rankB > rankA);
+    c->invMassA = keepA ? world->bodies.invMass[c->bodyA] : 0.0f;
+    c->invMassB = keepB ? world->bodies.invMass[c->bodyB] : 0.0f;
+    c->invIA = keepA ? m3WorldInvInertia(world, c->bodyA) : m3MakeZeroMat3();
+    c->invIB = keepB ? m3WorldInvInertia(world, c->bodyB) : m3MakeZeroMat3();
     // A contact against something immovable is stiffer: a soft ground row
     // stores energy under a tall stack.
     c->softness = soft[c->invMassA == 0.0f || c->invMassB == 0.0f ? 1 : 0];

@@ -138,6 +138,7 @@ namespace Maul3D
         public byte Enable;
         public byte EnableFastRotation;
         public int InternalValue;
+        public sbyte Dominance;
     }
 
     [StructLayout(LayoutKind.Sequential)]

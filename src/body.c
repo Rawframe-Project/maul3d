@@ -82,6 +82,7 @@ int32_t m3CreateBodyInternal(m3World* world, const m3BodyDef* def)
     world->bodies.angularDamping[index] = def->angularDamping;
     world->bodies.types[index] = (uint8_t)def->type;
     world->bodies.bulletFlags[index] = def->enableBullet ? 1 : 0;
+    world->bodies.dominance[index] = def->dominance;
     world->bodies.userData[index] = def->userData;
     world->bodies.bodyEnabled[index] = def->enable ? 1 : 0;
     world->bodies.bodyLocks[index] =
@@ -124,6 +125,7 @@ void m3DestroyBodyInternal(m3World* world, int32_t index)
     world->bodies.invInertiaLocal[index] = m3MakeZeroMat3();
     world->bodies.inertiaLocal[index] = m3MakeZeroMat3();
     world->bodies.bulletFlags[index] = 0;
+    world->bodies.dominance[index] = 0;
     world->bodies.awake[index] = 1;
     world->bodies.sleepTimes[index] = 0.0f;
     world->bodies.minExtents[index] = 1.0e30f;

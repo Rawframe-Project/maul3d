@@ -48,6 +48,7 @@ is a static body at the origin.
 | `enable` | true | False creates the body outside simulation and queries. |
 | `enableFastRotation` | false | Lets the body spin past the world's angular speed cap. |
 | `userData` | 0 | The host's own value. |
+| `dominance` | 0 | In a contact with another dynamic body, the higher side cannot be pushed by the lower ([dominance](#dominance)). |
 
 A dynamic body's mass, centre of mass and inertia come from its
 shapes, each weighted by its density: `m3Body_GetMass`,
@@ -55,6 +56,17 @@ shapes, each weighted by its density: `m3Body_GetMass`,
 call sets them directly. A dynamic body with no shape weighs 1 kg.
 `m3Body_SetName` gives a body a UTF-8 name of up to
 `M3_MAX_BODY_NAME_BYTES` (31) bytes, for tools and logs.
+
+### Dominance
+
+A dynamic body with a higher dominance (`m3Body_SetDominance`, read
+back by `m3Body_GetDominance`) cannot be pushed by a dynamic body with a
+lower one: in their contact, the higher side acts as if it were static,
+and static and kinematic bodies outrank every dynamic body. Enemies stop
+shoving the player, and a boss stands firm in an avalanche of crates,
+while each body keeps its own mass for falling, jumping and its joints.
+Dominance changes contacts only; joints, sensors and queries are
+unaffected, and bodies of equal dominance push each other as before.
 
 ## Shapes
 
