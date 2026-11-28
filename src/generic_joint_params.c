@@ -170,10 +170,16 @@ static M3_NOINLINE void GenericJointSetSpring(m3World* world, m3JointId joint, i
     }
 }
 
+static M3_NOINLINE void GenericJointEnableSpring(m3World* world, m3JointId joint, int32_t axis,
+                                                 bool enable)
+{
+    GenericJointSetSpring(world, joint, axis, PART_SWITCH, enable, 0.0f);
+}
+
 void m3GenericJoint_EnableSpring(m3World* world, m3JointId joint, int32_t axis, bool enable)
 {
     uint64_t env = m3FloatEnvEnter();
-    GenericJointSetSpring(world, joint, axis, PART_SWITCH, enable, 0.0f);
+    GenericJointEnableSpring(world, joint, axis, enable);
     m3FloatEnvLeave(env);
 }
 
