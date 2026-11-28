@@ -985,6 +985,41 @@ static void TestBodyMassLimit(void)
     m3DestroyWorld(world);
 }
 
+// Reverse needs a reverse ratio: SetGear refuses -1 while the ratio is 0,
+// and no other call selects reverse. A snapshot with the gear byte set to
+// -1 restores only while the drivetrain has a reverse ratio.
+static m3Result RestoreInReverse(m3World* world, int32_t vehicle, float reverseRatio, bool* kept)
+{
+    m3VehicleId car = {(uint32_t)vehicle + 1u, world->vehicles.vehPool.generations[vehicle]};
+    m3DrivetrainDef dd = m3DefaultDrivetrainDef();
+    dd.reverseRatio = reverseRatio;
+    m3Vehicle_SetDrivetrain(world, car, &dd);
+    int64_t size = m3World_GetSnapshotSize(world);
+    uint8_t* snap = (uint8_t*)malloc((size_t)size);
+    CHECK(snap != NULL && Snapshot(world, snap, size) == size, "snapshot taken");
+    if (snap == NULL)
+    {
+        return m3_errorFormat;
+    }
+    uint64_t hash = m3World_Hash(world);
+    snap[HEADER_BYTES + m3StateFieldAt(world, F(vehicles.vehDtGear)) + vehicle] = 0xFFu;
+    m3Result result = m3World_Restore(world, snap, size);
+    *kept = m3World_Hash(world) == hash;
+    free(snap);
+    return result;
+}
+
+static void TestReverseNeedsARatio(void)
+{
+    Scene s = Build();
+    bool kept = false;
+    CHECK(RestoreInReverse(s.world, s.vehicle, 3.2f, &kept) == m3_success,
+          "reverse restores on a drivetrain with a reverse ratio");
+    CHECK(RestoreInReverse(s.world, s.vehicle, 0.0f, &kept) == m3_errorFormat && kept,
+          "reverse with no reverse ratio is refused, and the world is left as it was");
+    m3DestroyWorld(s.world);
+}
+
 // A body turned kinematic has no mass, as one created kinematic, and its
 // snapshot restores to the same state.
 static void TestTypeChangeMass(void)
@@ -1016,6 +1051,7 @@ int main(void)
     TestTargetReach();
     TestBodyMassLimit();
     TestTypeChangeMass();
+    TestReverseNeedsARatio();
     TestGearDriftWrapsAnyAngle();
     TestRopeRangeOnRestore();
     if (s_failures == 0)
