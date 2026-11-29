@@ -490,6 +490,9 @@ static m3LeverBody MassWith(const m3World* world, int32_t body, uint8_t type,
 
 void m3RecomputeMass(m3World* world, int32_t bodyIndex)
 {
+    // The shapes or the center changed: the body's pairs rebuild their
+    // manifolds until it has sat still again (narrowphase.c).
+    world->bodies.stillPasses[bodyIndex] = 0;
     m3Mat3 inertia;
     bool massive;
     m3LeverBody next =

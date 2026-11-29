@@ -570,8 +570,14 @@ typedef struct m3Bodies
     float* linearDamping;
     float* angularDamping;
     uint8_t* types;
-    uint8_t* awake;       // 0 = sleeping (dynamic bodies only), frozen solid
-    float* sleepTimes;    // seconds below the sleep threshold
+    uint8_t* awake;    // 0 = sleeping (dynamic bodies only), frozen solid
+    float* sleepTimes; // seconds below the sleep threshold
+    // Derived, not state: how many narrowphase passes in a row found the
+    // body still (static, or asleep) at the pose kept here, up to 2. A
+    // pair of two bodies at 2 keeps its manifold (narrowphase.c); a
+    // change to a body's shapes or center restarts its count.
+    uint8_t* stillPasses;
+    m3Transform* stillPose;
     uint8_t* bulletFlags; // 1 = full continuous vs dynamics
     int8_t* dominance;    // contact dominance; 0 is the default
     float* minExtents;    // per body: thinnest shape measure (CCD trigger)

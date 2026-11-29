@@ -446,6 +446,8 @@ static const m3StateArray s_state[] = {
     // Owned but not snapshot state: derived data, per-slot content with
     // its own walk, event buffers and step scratch.
     M3_STATE_ARRAY(bodies.bodyIsland, int32_t, body, 0),
+    M3_STATE_ARRAY(bodies.stillPasses, uint8_t, body, 0),
+    M3_STATE_ARRAY(bodies.stillPose, m3Transform, body, 0),
     M3_STATE_ARRAY(bodies.invMass, float, body, 0),
     M3_STATE_ARRAY(bodies.invInertiaLocal, m3Mat3, body, 0),
     M3_STATE_ARRAY(bodies.inertiaLocal, m3Mat3, body, 0),
