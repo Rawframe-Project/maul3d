@@ -7,6 +7,13 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.4.3](https://github.com/Rawframe-Project/maul3d/compare/v1.4.2...v1.4.3) (2026-11-29)
+
+
+### Changed
+
+* **solver:** the substeps run as one task on the host's workers ([#475](https://github.com/Rawframe-Project/maul3d/issues/475)) ([0662617](https://github.com/Rawframe-Project/maul3d/commit/066261751ea249d917de0aa17ab3ad38fec7b296)), closes [#469](https://github.com/Rawframe-Project/maul3d/issues/469)
+
 ## [1.4.2](https://github.com/Rawframe-Project/maul3d/compare/v1.4.1...v1.4.2) (2026-11-29)
 
 ### Fixed
