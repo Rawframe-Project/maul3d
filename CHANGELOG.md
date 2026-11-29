@@ -7,6 +7,46 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.4.2](https://github.com/Rawframe-Project/maul3d/compare/v1.4.1...v1.4.2) (2026-11-29)
+
+### Fixed
+
+- **A restored world keeps the pairs of resting bodies that the world it
+  was taken of has.** A pair of two shapes on static or sleeping bodies
+  is found when a body falls asleep, and a restore finds such pairs
+  afresh. A shape created on a static body, a static shape's new
+  filter, a static body moved, enabled or disabled, and a body turned
+  static made or broke such pairs without waking the sleeping bodies or
+  recording the pairs, so a restored world's pairs could differ from
+  those of the world it was taken of, and the two went on differently.
+  Each of these now wakes every sleeping body the static shapes overlap
+  (every sleeping body, for a plane), as `m3Body_SetTransform` and the
+  other writers already promised for the bodies around them. A shape
+  created on a sleeping body records its pairs at once and leaves the
+  body asleep. No golden value moves.
+  ([#473](https://github.com/Rawframe-Project/maul3d/pull/473))
+- **Restore holds a character's capsule to its stance.** A character's
+  capsule is written only by its create and by `m3Character_SetStance`:
+  upright on the body's center, not a sensor, from its half height and
+  radius. `m3World_Restore` took a snapshot whose capsule was a sensor
+  or differed from those values, a world no call could build. Restore
+  now refuses such a snapshot with `m3_errorFormat` and leaves the
+  world as it was. No snapshot the library writes is refused, and no
+  result changes.
+  ([#462](https://github.com/Rawframe-Project/maul3d/pull/462))
+
+### Changed
+
+- **Resting pairs keep their contacts instead of rebuilding them.** A
+  pair whose two bodies have sat still, static or asleep at the same
+  pose, through two narrowphase passes keeps its manifold, since a
+  rebuild would give the same bits. A field of 10,000 settling boxes
+  takes 136 million instructions a step instead of 237 million (Jolt
+  Physics takes 30 million). Results do not change: no golden value
+  moves, and the snapshot, tape and container formats stay as they
+  were.
+  ([#471](https://github.com/Rawframe-Project/maul3d/pull/471))
+
 ## [1.4.1](https://github.com/Rawframe-Project/maul3d/compare/v1.4.0...v1.4.1) (2026-11-28)
 
 ### Fixed
