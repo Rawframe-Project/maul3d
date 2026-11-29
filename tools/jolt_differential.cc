@@ -48,6 +48,7 @@
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/Collision/GroupFilterTable.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
@@ -793,6 +794,17 @@ class JoltSide
 
     void AddDoll(const Doll& doll, const DollSpot& at)
     {
+        // Maul3D's joints keep their two bodies from colliding (their
+        // enableConnectedCollision is off); Jolt's constraints do not, so
+        // each doll's jointed pairs are kept apart by a group filter.
+        JPH::Ref<JPH::GroupFilterTable> pairs =
+            new JPH::GroupFilterTable((JPH::uint)doll.parts.size());
+        for (const Socket& j : doll.joints)
+        {
+            pairs->DisableCollision((JPH::CollisionGroup::SubGroupID)j.a,
+                                    (JPH::CollisionGroup::SubGroupID)j.b);
+        }
+        JPH::CollisionGroup::GroupID group = dolls_++;
         std::vector<JPH::Body*> parts;
         for (const Part& part : doll.parts)
         {
@@ -802,6 +814,8 @@ class JoltSide
             JPH::BodyCreationSettings s(shape, JPH::RVec3(at.x + part.x, at.y + part.y, at.z),
                                         JPH::Quat::sIdentity(), JPH::EMotionType::Dynamic,
                                         Layers::moving);
+            s.mCollisionGroup =
+                JPH::CollisionGroup(pairs, group, (JPH::CollisionGroup::SubGroupID)parts.size());
             JPH::BodyID id = AddBody(s);
             JPH::BodyLockWrite lock(system_.GetBodyLockInterfaceNoLock(), id);
             parts.push_back(&lock.GetBody());
@@ -955,6 +969,7 @@ class JoltSide
         new JPH::VehicleCollisionTesterRay(Layers::moving);
     std::vector<JPH::BodyID> bodies_;
     std::vector<JPH::VehicleConstraint*> vehicles_;
+    JPH::CollisionGroup::GroupID dolls_ = 0;
 };
 
 // --- The scenes, each on either side ----------------------------------------
