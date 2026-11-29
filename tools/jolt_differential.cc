@@ -7,11 +7,11 @@
 // settings: Maul3D at four substeps a step, Jolt at one collision step
 // with its ten velocity and two position iterations. Both use the same
 // shapes, sizes, densities, friction and gravity. With workers each
-// runs on the pool its tasks suit: Jolt on its JobSystemThreadPool, and
-// Maul3D, which hands its host a few hundred short tasks a step through
-// its task hooks, on a pool of spinning workers (SpinPool below).
+// runs on its own kind of pool: Jolt on its JobSystemThreadPool, and
+// Maul3D, which hands its host two tasks a step through its task hooks,
+// on a pool of spinning workers (SpinPool below).
 //
-//   jolt_differential [threads] [repeats] [scene]
+//   jolt_differential [threads] [repeats] [scene] [steps]
 //
 // threads is how many threads step a world: 1 runs Maul3D serially and
 // Jolt's pool with no workers, so each step runs on the calling thread
@@ -19,8 +19,10 @@
 // times on each side and reports its best run. On Linux each run also counts the user instructions
 // the calling thread retires in the timed part, from the kernel's counter, which the machine's load
 // does not change; with workers the count misses the workers' share, so only the single-threaded
-// count is a measure of work. The last argument runs one scene alone: stack, ragdolls, sleep,
-// vehicles or queries.
+// count is a measure of work. The third argument runs one scene alone: stack, ragdolls, sleep,
+// vehicles or queries; a fourth sets the steps the stepped scenes run, for a short profile.
+// With M3_POOL=jolt in the environment, Maul3D's tasks run on a JobSystemThreadPool like Jolt's
+// instead (JoltHooks below), each task cut into as many jobs as the pool has threads.
 //
 // The scenes:
 //   stack     Jolt's own PyramidScene: 1,240 boxes of 2 m in a pyramid
@@ -366,10 +368,8 @@ void Must(m3Result r, const char* what)
     }
 }
 
-// Maul3D's host pool. Maul3D hands its host short tasks one at a time,
-// one a color and stage of each substep, a few hundred a step, so the
-// pool that suits it keeps its workers spinning instead of waking them
-// for each task, as Box2D's samples run its tasks on enkiTS. A task is
+// Maul3D's host pool, which keeps its workers spinning instead of waking
+// them for each task, as Box2D's samples run its tasks on enkiTS. A task is
 // split into ranges, a few per thread, which the workers and the
 // calling thread claim in turn. Each claim names the task's generation,
 // so a worker late from one task never takes a range of the next.
@@ -500,12 +500,67 @@ void M3Finish(void* userTask, void* userContext)
     static_cast<SpinPool*>(userTask)->Finish();
 }
 
+// Maul3D's task hooks on a JobSystemThreadPool, a pool that wakes a
+// sleeping thread for each job: each task is cut into at most one range
+// per thread, each range a job behind the task's barrier, and the calling
+// thread runs the barrier's jobs while it waits. Tasks run one at a time,
+// so one barrier serves them all.
+class JoltHooks
+{
+  public:
+    explicit JoltHooks(int threads)
+        : pool_(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, threads - 1), threads_(threads)
+    {
+        barrier_ = pool_.CreateBarrier();
+    }
+    ~JoltHooks()
+    {
+        pool_.DestroyBarrier(barrier_);
+    }
+    JoltHooks(const JoltHooks&) = delete;
+    JoltHooks& operator=(const JoltHooks&) = delete;
+
+    static void* Enqueue(m3TaskFunction* fn, int32_t count, int32_t minRange, void* context,
+                         void* user)
+    {
+        auto* self = static_cast<JoltHooks*>(user);
+        int32_t grain = std::max<int32_t>(minRange, 1);
+        int32_t ranges = std::min<int32_t>((count + grain - 1) / grain, self->threads_);
+        for (int32_t r = 0; r < ranges; ++r)
+        {
+            int32_t start = (int32_t)((int64_t)count * r / ranges);
+            int32_t end = (int32_t)((int64_t)count * (r + 1) / ranges);
+            JPH::JobHandle job = self->pool_.CreateJob(
+                "m3", JPH::Color::sGreen, [fn, start, end, context]() { fn(start, end, context); });
+            self->barrier_->AddJob(job);
+        }
+        return self;
+    }
+
+    static void Finish(void* task, void* user)
+    {
+        (void)user;
+        auto* self = static_cast<JoltHooks*>(task);
+        self->pool_.WaitForJobs(self->barrier_);
+    }
+
+  private:
+    JPH::JobSystemThreadPool pool_;
+    JPH::JobSystem::Barrier* barrier_ = nullptr;
+    int32_t threads_;
+};
+
 class M3Side
 {
   public:
     M3Side(int threads, int capacity)
     {
-        if (threads > 1)
+        const char* pool = std::getenv("M3_POOL");
+        if (threads > 1 && pool != nullptr && std::strcmp(pool, "jolt") == 0)
+        {
+            jolt_ = std::make_unique<JoltHooks>(threads);
+        }
+        else if (threads > 1)
         {
             pool_ = std::make_unique<SpinPool>(threads - 1);
         }
@@ -520,6 +575,12 @@ class M3Side
             def.enqueueTask = M3Enqueue;
             def.finishTask = M3Finish;
             def.userTaskContext = pool_.get();
+        }
+        if (jolt_ != nullptr)
+        {
+            def.enqueueTask = JoltHooks::Enqueue;
+            def.finishTask = JoltHooks::Finish;
+            def.userTaskContext = jolt_.get();
         }
         Must(m3CreateWorld(&def, &world_), "m3CreateWorld");
     }
@@ -705,7 +766,8 @@ class M3Side
         return sd;
     }
 
-    std::unique_ptr<SpinPool> pool_; // outlives the world, destroyed first
+    std::unique_ptr<SpinPool> pool_;  // outlives the world, destroyed first
+    std::unique_ptr<JoltHooks> jolt_; // or this one
     m3World* world_ = nullptr;
     std::vector<m3BodyId> bodies_;
 };
@@ -974,8 +1036,13 @@ class JoltSide
 
 // --- The scenes, each on either side ----------------------------------------
 
+// The steps a scene runs when the fourth argument overrides them; 0
+// keeps each scene's own.
+int g_steps = 0;
+
 template <class Side> Measure Steps(Side& side, int steps)
 {
+    steps = g_steps > 0 ? g_steps : steps;
     Measure m;
     Timer t;
     t.Start();
@@ -1236,6 +1303,7 @@ int main(int argc, char** argv)
     int threads = argc > 1 ? std::atoi(argv[1]) : 1;
     int repeats = argc > 2 ? std::atoi(argv[2]) : 3;
     const char* only = argc > 3 ? argv[3] : nullptr;
+    g_steps = argc > 4 ? std::atoi(argv[4]) : 0;
     if (threads < 1 || repeats < 1)
     {
         std::fprintf(stderr, "usage: jolt_differential [threads] [repeats] [scene]\n");

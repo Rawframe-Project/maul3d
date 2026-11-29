@@ -10,6 +10,7 @@
 #define MAUL3D_SRC_CONTACT_SOLVER_H
 
 #include "contact_constraint.h"
+#include "parallel.h"
 #include "solver_math.h"
 #include "world_internal.h"
 
@@ -19,5 +20,19 @@ int32_t m3PrepareContacts(m3World* world, m3ContactConstraint* constraints, floa
 M3_NODISCARD bool m3ColorContacts(m3World* world, m3ContactPlan* plan);
 
 void m3RunContactStage(m3World* world, const m3ContactPlan* plan, m3ContactStage stage);
+
+// One color of a warm start, solve or relax stage, as a stage of a staged
+// run (src/parallel.h). The colors run in order; a color's constraints
+// share no moving body, so its blocks may run on any thread. The overflow
+// color, and a color too small to be worth splitting, is one block.
+typedef struct m3ContactColorTask
+{
+    m3World* world;
+    const m3ContactPlan* plan;
+    int32_t color; // 0 .. M3_GRAPH_COLORS, the last the overflow
+    m3ContactStage stage;
+} m3ContactColorTask;
+
+void m3DescribeContactColor(m3ContactColorTask* task, m3Stage* out);
 
 #endif // MAUL3D_SRC_CONTACT_SOLVER_H

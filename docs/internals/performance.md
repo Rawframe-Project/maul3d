@@ -25,7 +25,7 @@ With workers, each engine runs on the pool its tasks suit:
 - Jolt runs on its own `JobSystemThreadPool`.
 - Maul3D runs on a pool of spinning workers behind its task hooks.
 
-Maul3D hands its host a few hundred short tasks a step. On Jolt's pool, which wakes a sleeping thread for each job, those tasks made the step slower with workers than without them. That is a target of its own ([#469](https://github.com/Rawframe-Project/maul3d/issues/469)).
+Maul3D hands its host two tasks a step: the narrow phase, and the solver's substeps as one task whose pieces work through its stages together. It once handed over a few hundred, one a color and stage of each substep. On Jolt's pool, which wakes a sleeping thread for each job, those made a step slower with workers than without them. With `M3_POOL=jolt`, Maul3D on Jolt's pool at eight threads now takes 4.8 ms a `stack` step, 9.1 ms a `ragdolls` step and 6.9 ms a `sleep` step, against 31.7, 27.5 and 15.7 ms with the many tasks, about what it takes on the spinning pool.
 
 ## Where the targets stand
 

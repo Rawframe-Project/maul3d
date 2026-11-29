@@ -25,6 +25,7 @@
 #include "journal.h"
 #include "misuse.h"
 #include "narrowphase.h"
+#include "parallel.h"
 #include "softbody.h"
 #include "vehicle.h"
 #include "water.h"
@@ -255,26 +256,112 @@ M3_NODISCARD static bool PrepareSolve(m3World* world, m3StepScratch* s, float dt
     return true;
 }
 
-// The substeps: forces in; warm start, held within the speed limit, then
-// the biased pass pushing overlap and joint error out (joints first, so
-// contacts see the joints' result); positions move; then the relax pass,
-// unbiased, removes the velocity the push added.
+// The serial steps of a substep, each one block of the staged run.
+typedef enum SubstepSerial
+{
+    k_integrateVelocities,
+    k_warmStartJoints,
+    k_capSpeeds,
+    k_pushJoints,
+    k_integratePositions,
+    k_relaxJoints,
+    k_serialCount
+} SubstepSerial;
+
+typedef struct SubstepRun SubstepRun;
+
+typedef struct SerialTask
+{
+    SubstepRun* run;
+    SubstepSerial step;
+} SerialTask;
+
+// A substep is k_substepStages stages: six serial steps and the colors of
+// the warm start, the push and the relax.
+enum
+{
+    k_colorStages = M3_GRAPH_COLORS + 1,
+    k_substepStages = k_serialCount + 3 * k_colorStages
+};
+
+struct SubstepRun
+{
+    m3World* world;
+    m3StepScratch* s;
+    SerialTask serial[k_serialCount];
+    m3ContactColorTask colors[3][k_colorStages]; // warm start, push, relax
+};
+
+static void SerialRange(int32_t begin, int32_t end, void* context)
+{
+    (void)begin;
+    (void)end;
+    const SerialTask* task = (const SerialTask*)context;
+    m3World* world = task->run->world;
+    m3StepScratch* s = task->run->s;
+    switch (task->step)
+    {
+    case k_integrateVelocities:
+        m3IntegrateVelocities(world, s->movers, s->moverCount, &s->buoy, s->h);
+        break;
+    case k_warmStartJoints:
+        m3WarmStartJoints(world, s->joints, s->jointCount, s->deltaPos, s->deltaRot);
+        break;
+    case k_capSpeeds:
+        m3CapMoverSpeeds(world, s->movers, s->moverCount);
+        break;
+    case k_pushJoints:
+    case k_relaxJoints:
+        m3SolveJoints(world, s->joints, s->jointCount, s->deltaPos, s->deltaRot, s->h, s->invH,
+                      task->step == k_pushJoints);
+        break;
+    case k_integratePositions:
+        m3IntegratePositions(world, s->movers, s->moverCount, s->deltaPos, s->deltaRot, s->h);
+        break;
+    case k_serialCount:
+        break;
+    }
+}
+
+// Stage k of a substep, in the substep's order: forces in; warm start,
+// held within the speed limit, then the biased pass pushing overlap and
+// joint error out (joints first, so contacts see the joints' result);
+// positions move; then the relax pass, unbiased, removes the velocity the
+// push added.
+static void DescribeSubstep(int32_t index, void* context, m3Stage* out)
+{
+    SubstepRun* run = (SubstepRun*)context;
+    int32_t k = index % k_substepStages;
+    int32_t pass = k / (2 + k_colorStages); // two serial steps, then a pass's colors
+    int32_t at = k % (2 + k_colorStages);
+    if (at < 2)
+    {
+        *out = (m3Stage){SerialRange, &run->serial[2 * pass + at], 1, 1};
+        return;
+    }
+    m3DescribeContactColor(&run->colors[pass][at - 2], out);
+}
+
+// The substeps, as one staged run: one task for the host's workers
+// however many substeps and colors there are.
 static void SolveSubsteps(m3World* world, m3StepScratch* s, int32_t substeps)
 {
-    for (int32_t sub = 0; sub < substeps; ++sub)
+    static const m3ContactStage passes[3] = {m3_contactWarmStart, m3_contactSolve, m3_contactRelax};
+    SubstepRun run;
+    run.world = world;
+    run.s = s;
+    for (int32_t i = 0; i < k_serialCount; ++i)
     {
-        m3IntegrateVelocities(world, s->movers, s->moverCount, &s->buoy, s->h);
-        m3WarmStartJoints(world, s->joints, s->jointCount, s->deltaPos, s->deltaRot);
-        m3RunContactStage(world, &s->contacts, m3_contactWarmStart);
-        m3CapMoverSpeeds(world, s->movers, s->moverCount);
-        m3SolveJoints(world, s->joints, s->jointCount, s->deltaPos, s->deltaRot, s->h, s->invH,
-                      true);
-        m3RunContactStage(world, &s->contacts, m3_contactSolve);
-        m3IntegratePositions(world, s->movers, s->moverCount, s->deltaPos, s->deltaRot, s->h);
-        m3SolveJoints(world, s->joints, s->jointCount, s->deltaPos, s->deltaRot, s->h, s->invH,
-                      false);
-        m3RunContactStage(world, &s->contacts, m3_contactRelax);
+        run.serial[i] = (SerialTask){&run, (SubstepSerial)i};
     }
+    for (int32_t p = 0; p < 3; ++p)
+    {
+        for (int32_t c = 0; c < k_colorStages; ++c)
+        {
+            run.colors[p][c] = (m3ContactColorTask){world, &s->contacts, c, passes[p]};
+        }
+    }
+    m3RunStages(world, substeps * k_substepStages, DescribeSubstep, &run);
 }
 
 // After the substeps: host forces are consumed (a force lives for one
