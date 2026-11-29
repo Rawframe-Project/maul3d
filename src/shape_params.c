@@ -502,6 +502,10 @@ void m3SetFilterInternal(m3World* world, int32_t slot, uint64_t categoryBits, ui
     {
         m3SetAwakeInternal(world, body, 1);
     }
+    else if (world->bodies.types[body] == (uint8_t)m3_staticBody)
+    {
+        m3WakeAroundShape(world, slot); // its pairs with sleeping bodies are cold
+    }
     world->shapes.shapeCategory[slot] = categoryBits;
     world->shapes.shapeMask[slot] = maskBits;
     world->shapes.shapeGroup[slot] = groupIndex;

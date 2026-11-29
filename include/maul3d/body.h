@@ -511,7 +511,8 @@ extern "C"
     /// Runtime control, all journaled. SetTransform is the
     /// teleport: the pose lands instantly, velocities stay, and
     /// bodies around BOTH the old and new locations wake so
-    /// nothing keeps sleeping under or inside a teleported crate. The
+    /// nothing keeps sleeping under or inside a teleported crate; for a
+    /// static body, every sleeping body its shapes overlap there. The
     /// position must lie within 1e15 m of the origin on every axis.
     /// A stale or null id, a refused value, or a call from host code the
     /// world is running changes nothing, is not journaled and counts one
@@ -551,7 +552,8 @@ extern "C"
     /// Switch dynamic, kinematic, static at runtime. Mass rebuilds
     /// from shapes when turning dynamic; velocities zero when
     /// turning static; a pending force and torque drop when turning
-    /// static or kinematic; the neighborhood wakes. Journaled. Returns
+    /// static or kinematic; the neighborhood wakes, and a body turned
+    /// static wakes every sleeping body its shapes overlap. Journaled. Returns
     /// m3_success; m3_errorLimit when a joint on the body would pass
     /// its lever ratio at the new type's mass, when the body would turn
     /// dynamic with a shape below the mass floors or a total mass past
@@ -573,7 +575,8 @@ extern "C"
 
     /// A disabled body vanishes from simulation AND queries without
     /// being destroyed, and drops a pending force and torque; enabling
-    /// wakes its neighborhood. Journaled.
+    /// wakes its neighborhood, and enabling or disabling a static body
+    /// wakes every sleeping body its shapes overlap. Journaled.
     /// A stale or null id, a refused value, or a call from host code the
     /// world is running changes nothing, is not journaled and counts one
     /// misuse.

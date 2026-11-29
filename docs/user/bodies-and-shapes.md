@@ -88,7 +88,10 @@ offsets.
 | `m3CreatePlaneShape` | plane | Static bodies only; an infinite half-space. |
 | `m3CreateVoxelChunkShape` | voxel chunk | Static bodies only ([destruction](destruction.md)). |
 
-Hulls and meshes with the same content are stored once and shared.
+Hulls and meshes with the same content are stored once and shared. A
+shape created on a static body wakes every sleeping body it overlaps,
+and a plane every sleeping body. A shape created on a sleeping body
+leaves it asleep.
 `m3Shape_SetSphere` and `m3Shape_SetCapsule` change a sphere or capsule
 shape's geometry in place, one into the other included; the body's
 mass follows, and everything around the old and the new bounds wakes.
@@ -134,17 +137,20 @@ rad/s is refused.
 
 - `m3Body_SetTransform` teleports a body: the pose lands at once,
   velocities stay, and bodies around both the old and the new place
-  wake.
+  wake. A static body wakes every sleeping body its shapes overlap at
+  either place.
 - `m3Body_SetTargetTransform` drives a kinematic body to a pose: the
   next step gives it the velocities that land it exactly there, then
   the target clears. It is how to move elevators, doors and platforms.
   A target more than 1e6 m away is refused with `m3_errorLimit`.
 - `m3Body_SetType` turns a body static, kinematic or dynamic. Turning
   dynamic rebuilds its mass from its shapes, turning static zeroes its
-  velocities, and the bodies around it wake. A body with a plane,
+  velocities, and the bodies around it wake, every sleeping body its
+  shapes overlap included when it turns static. A body with a plane,
   mesh, height field or voxel chunk stays static.
 - `m3Body_Enable` with false takes a body out of the simulation and
-  out of every query without destroying it.
+  out of every query without destroying it. Enabling or disabling a
+  static body wakes every sleeping body its shapes overlap.
 - `m3Body_SetMotionLocks` holds any of the six axes still, for 2.5D
   games and upright enemies.
 
@@ -179,7 +185,8 @@ Each shape has `categoryBits` (default 1), `maskBits` (default all bits)
 and `groupIndex` (default 0). Two shapes collide when each one's
 category shares a bit with the other's mask. A shared non-zero group
 overrides that: positive always collides, negative never does.
-`m3Shape_SetFilter` changes the three while the game runs. Every ray,
+`m3Shape_SetFilter` changes the three while the game runs, and wakes
+the shape's body, or every sleeping body a static shape overlaps. Every ray,
 cast and overlap takes an `m3QueryFilter` the same way;
 `m3DefaultQueryFilter` sees everything.
 
