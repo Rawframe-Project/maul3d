@@ -200,6 +200,26 @@ jobs:
           cmake -S cmake/HeaderCheck -B out/headers
           cmake --build out/headers --config Release
 
+  # The Jolt differential compiles on every change, so it cannot rot
+  # between the times someone measures with it
+  # (docs/internals/performance.md); it fetches Jolt at its pinned commit.
+  differential:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container: ghcr.io/rawframe-project/ci-cpp:2026.11.28@sha256:520083ea5bca308d4a29af7af7d14231d666b1bebbecec307086b548251ce61a
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          cmake --preset linux-differential
+          cmake --build --preset linux-differential -j 4 --target jolt_differential
+
   # The library and its tests under Emscripten with threads, run by Node: the
   # golden scenes hold there too. The CI image has no Emscripten, so this
   # job uses the runner and the emsdk action.
@@ -551,7 +571,7 @@ jobs:
   # renaming a job never touches the ruleset.
   required:
     if: always()
-    needs: [changes, docs, zizmor, checks, build, bench, msvc-headers, web, fuzz, fuzz-targets, fuzz-nightly, testbed, prune-caches]
+    needs: [changes, docs, zizmor, checks, build, bench, msvc-headers, differential, web, fuzz, fuzz-targets, fuzz-nightly, testbed, prune-caches]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions: {}

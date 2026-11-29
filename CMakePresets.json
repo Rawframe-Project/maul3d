@@ -89,6 +89,22 @@
       }
     },
     {
+      "name": "linux-differential",
+      "displayName": "Clang 20, Release, the differential against Jolt Physics",
+      "inherits": [
+        "linux",
+        "clang"
+      ],
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "MAUL3D_DIFFERENTIAL": "ON",
+        "MAUL3D_BUILD_TESTS": "OFF",
+        "MAUL3D_BUILD_SAMPLES": "OFF",
+        "MAUL3D_BUILD_BENCH": "OFF",
+        "MAUL3D_BUILD_TOOLS": "OFF"
+      }
+    },
+    {
       "name": "linux-shared",
       "displayName": "Clang 20, shared library, installed and used by samples/minimal",
       "inherits": [
@@ -233,6 +249,10 @@
     {
       "name": "linux-shared",
       "configurePreset": "linux-shared"
+    },
+    {
+      "name": "linux-differential",
+      "configurePreset": "linux-differential"
     },
     {
       "name": "linux-i686-gcc-14",
