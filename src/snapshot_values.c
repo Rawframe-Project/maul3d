@@ -254,6 +254,24 @@ M3_NODISCARD static bool RotationsValid(const m3Incoming* inc)
 
 // --- Characters and vehicles ---------------------------------------------
 
+// Whether the count floats at `at` hold the bits of want, a negative zero
+// told from a positive one.
+M3_NODISCARD static bool FloatsAre(const uint8_t* at, const float* want, int32_t count)
+{
+    for (int32_t i = 0; i < count; ++i)
+    {
+        uint32_t have;
+        uint32_t bits;
+        memcpy(&have, at + 4 * (size_t)i, sizeof(have));
+        memcpy(&bits, &want[i], sizeof(bits));
+        if (have != bits)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Whether a character's capsule is the one its create and stance write:
 // no sensor (no setter changes the flag), upright on the body's center
 // with no offset or turn of its own, from the character's half height and
@@ -264,31 +282,26 @@ M3_NODISCARD static bool CapsuleMatchesStance(const m3Incoming* inc, int32_t c, 
     {
         return false;
     }
-    const m3Vec3 centered = {0.0f, 0.0f, 0.0f};
-    const m3Quat unturned = {0.0f, 0.0f, 0.0f, 1.0f};
+    float h = m3InF32(m3InField(inc, offsetof(m3World, characters.charHalfHeight)), c);
+    float r = m3InF32(m3InField(inc, offsetof(m3World, characters.charRadius)), c);
+    // m3ShapeGeom's v, s, v2 and s2; m3Vec3's x, y, z; m3Quat's x, y, z, w.
+    const float geom[8] = {0.0f, h, 0.0f, r, 0.0f, -h, 0.0f, 0.0f};
+    const float centered[3] = {0.0f, 0.0f, 0.0f};
+    const float unturned[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    const uint8_t* geoms = m3InField(inc, offsetof(m3World, shapes.shapeGeom));
     const uint8_t* offsets = m3InField(inc, offsetof(m3World, shapes.shapeLocalPos));
     const uint8_t* turns = m3InField(inc, offsetof(m3World, shapes.shapeLocalRot));
-    if (memcmp(offsets + (size_t)capsule * sizeof(m3Vec3), &centered, sizeof(centered)) != 0 ||
-        memcmp(turns + (size_t)capsule * sizeof(m3Quat), &unturned, sizeof(unturned)) != 0)
-    {
-        return false;
-    }
-    const uint8_t* geoms = m3InField(inc, offsetof(m3World, shapes.shapeGeom));
-    float halfHeight = m3InF32(m3InField(inc, offsetof(m3World, characters.charHalfHeight)), c);
-    m3ShapeGeom want;
-    memset(&want, 0, sizeof(want));
-    want.v = (m3Vec3){0.0f, halfHeight, 0.0f};
-    want.v2 = (m3Vec3){0.0f, -halfHeight, 0.0f};
-    want.s = m3InF32(m3InField(inc, offsetof(m3World, characters.charRadius)), c);
-    return memcmp(geoms + (size_t)capsule * sizeof(m3ShapeGeom), &want, sizeof(want)) == 0;
+    return FloatsAre(geoms + (size_t)capsule * sizeof(m3ShapeGeom), geom, 8) &&
+           FloatsAre(offsets + (size_t)capsule * sizeof(m3Vec3), centered, 3) &&
+           FloatsAre(turns + (size_t)capsule * sizeof(m3Quat), unturned, 4);
 }
 
 // A live character owns a live kinematic body whose only shape is its
 // capsule (no call may destroy, retype, reshape or add to them on their
-// own), that capsule upright on the body with the character's half height
-// and radius, keeps the skin, snap and step its create accepted, and stands on
-// nothing or on a live body (a body's destroy clears the characters
-// standing on it). Its capsule and mass are bounded in snapshot_bounds.c.
+// own), that capsule the one its create and stance write, keeps the skin,
+// snap and step its create accepted, and stands on nothing or on a live
+// body (a body's destroy clears the characters standing on it). Its
+// capsule and mass are bounded in snapshot_bounds.c.
 M3_NODISCARD static bool CharactersValid(const m3Incoming* inc)
 {
     const uint8_t* alive = m3InField(inc, offsetof(m3World, characters.charPool.alive));
