@@ -380,6 +380,14 @@ static void CharacterCapsuleOffset(const Scene* scene, uint8_t* snap)
            0.5f);
 }
 
+static void CharacterCapsuleSensor(const Scene* scene, uint8_t* snap)
+{
+    const m3World* world = scene->world;
+    int32_t slot = LiveSlot(world->characters.charPool.alive, world->characters.charPool.capacity);
+    int32_t capsule = world->bodies.bodyShapeHead[world->characters.charBody[slot]];
+    *At(world, snap, FIELD(shapes.shapeSensor), 1, capsule) = 1;
+}
+
 static void GearWithoutDrivetrain(const Scene* scene, uint8_t* snap)
 {
     const m3World* world = scene->world;
@@ -681,6 +689,7 @@ static const Case s_cases[] = {
     {"a character capsule that leans", CharacterCapsuleTilted},
     {"a character capsule taller than its stance", CharacterCapsuleTaller},
     {"a character capsule set off its body's center", CharacterCapsuleOffset},
+    {"a character capsule that is a sensor", CharacterCapsuleSensor},
     {"a gear with no drivetrain", GearWithoutDrivetrain},
     {"a vehicle with no chassis", VehicleWithoutChassis},
     {"a vehicle on a dead chassis", VehicleOnDeadChassis},

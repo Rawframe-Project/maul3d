@@ -255,10 +255,15 @@ M3_NODISCARD static bool RotationsValid(const m3Incoming* inc)
 // --- Characters and vehicles ---------------------------------------------
 
 // Whether a character's capsule is the one its create and stance write:
-// upright on the body's center, with no offset or turn of its own, from
-// the character's half height and radius.
+// no sensor (no setter changes the flag), upright on the body's center
+// with no offset or turn of its own, from the character's half height and
+// radius.
 M3_NODISCARD static bool CapsuleMatchesStance(const m3Incoming* inc, int32_t c, int32_t capsule)
 {
+    if (m3InField(inc, offsetof(m3World, shapes.shapeSensor))[capsule] != 0)
+    {
+        return false;
+    }
     const m3Vec3 centered = {0.0f, 0.0f, 0.0f};
     const m3Quat unturned = {0.0f, 0.0f, 0.0f, 1.0f};
     const uint8_t* offsets = m3InField(inc, offsetof(m3World, shapes.shapeLocalPos));
