@@ -16,13 +16,14 @@ API, and an entry says what each changed result changes.
   is found when a body falls asleep, and a restore finds such pairs
   afresh. A shape created on a static body, a static shape's new
   filter, a static body moved, enabled or disabled, and a body turned
-  static made or broke such pairs with neither, so a restored world
-  could go on differently from the one it was taken of. Each of these
-  now wakes every sleeping body the static shapes overlap (every
-  sleeping body, for a plane), as `m3Body_SetTransform` and the other
-  writers already promised for the bodies around them. A shape created
-  on a sleeping body records its pairs at once and leaves the body
-  asleep. No golden value moves.
+  static made or broke such pairs without waking the sleeping bodies or
+  recording the pairs, so a restored world's pairs could differ from
+  those of the world it was taken of, and the two went on differently.
+  Each of these now wakes every sleeping body the static shapes overlap
+  (every sleeping body, for a plane), as `m3Body_SetTransform` and the
+  other writers already promised for the bodies around them. A shape
+  created on a sleeping body records its pairs at once and leaves the
+  body asleep. No golden value moves.
   ([#473](https://github.com/Rawframe-Project/maul3d/pull/473))
 - **Restore holds a character's capsule to its stance.** A character's
   capsule is written only by its create and by `m3Character_SetStance`:
