@@ -122,6 +122,15 @@ every change. A piece can run the narrow phase, whose deepest call
 keeps under 48 KiB of stack, so give the threads that run pieces at
 least 64 KiB.
 
+A step hands over two tasks: the narrow phase, and the solver's
+substeps as one task. Each piece of the solver's task joins the others
+in working through the substeps' stages in order, and a piece that
+finds every part of a stage taken waits, spinning, for the pieces
+running them. It never waits for a piece that has not started, so the
+step finishes whether the host runs the pieces at once, one after
+another, inside `enqueueTask`, or not before `finishTask`. A host gets
+the most from a step with one piece per thread it can spare.
+
 Separate worlds share nothing: two worlds can step on two threads at
 once and land on the same bits as stepped one after the other. Between
 steps, any number of threads may read one world at once through its

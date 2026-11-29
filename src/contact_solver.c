@@ -425,59 +425,59 @@ bool m3ColorContacts(m3World* world, m3ContactPlan* plan)
     return true;
 }
 
-typedef struct StageTask
+// Color task->color of its stage over [begin, end): lane blocks, or
+// constraints one by one.
+static void ColorRange(int32_t begin, int32_t end, void* context)
 {
-    m3World* world;
-    const m3ContactPlan* plan;
-    const int32_t* list;
-    m3ContactBlock* blocks;
-    m3ContactStage stage;
-} StageTask;
-
-static void StageRange(int32_t begin, int32_t end, void* context)
-{
-    StageTask* task = (StageTask*)context;
+    const m3ContactColorTask* task = (const m3ContactColorTask*)context;
+    const m3ContactPlan* plan = task->plan;
+    if (plan->blocks != NULL && task->color < M3_GRAPH_COLORS)
+    {
+        m3ContactBlock* blocks = plan->blocks + plan->blockStarts[task->color];
+        for (int32_t k = begin; k < end; ++k)
+        {
+            m3RunContactBlock(task->world, plan, &blocks[k], task->stage);
+        }
+        return;
+    }
+    const int32_t* list = plan->coloring.lists + plan->coloring.starts[task->color];
     for (int32_t k = begin; k < end; ++k)
     {
-        SolveConstraint(task->world, task->plan, &task->plan->constraints[task->list[k]],
-                        task->stage);
+        SolveConstraint(task->world, plan, &plan->constraints[list[k]], task->stage);
     }
 }
 
-static void BlockRange(int32_t begin, int32_t end, void* context)
+void m3DescribeContactColor(m3ContactColorTask* task, m3Stage* out)
 {
-    StageTask* task = (StageTask*)context;
-    for (int32_t k = begin; k < end; ++k)
-    {
-        m3RunContactBlock(task->world, task->plan, &task->blocks[k], task->stage);
-    }
-}
-
-// One color of one stage: its lane blocks, or its constraints one by
-// one, split among the host's workers as it likes.
-static void RunColor(m3World* world, const m3ContactPlan* plan, int32_t color, m3ContactStage stage)
-{
-    int32_t start = plan->coloring.starts[color];
-    int32_t size = plan->coloring.starts[color + 1] - start;
-    StageTask task = {world, plan, plan->coloring.lists + start, NULL, stage};
-    m3TaskFunction* fn = StageRange;
-    int32_t items = size;
-    int32_t minRange = 8;
+    const m3ContactPlan* plan = task->plan;
+    int32_t color = task->color;
+    int32_t size = plan->coloring.starts[color + 1] - plan->coloring.starts[color];
+    out->fn = ColorRange;
+    out->context = task;
+    out->itemCount = size;
+    int32_t least = 8;
     if (plan->blocks != NULL && color < M3_GRAPH_COLORS)
     {
-        task.blocks = plan->blocks + plan->blockStarts[color];
-        fn = BlockRange;
-        items = plan->blockStarts[color + 1] - plan->blockStarts[color];
-        minRange = 1;
+        out->itemCount = plan->blockStarts[color + 1] - plan->blockStarts[color];
+        least = 1;
     }
-    if (world->enqueueTask != NULL && size >= 16 && color < M3_GRAPH_COLORS)
+    // About sixteen claims a color: enough to share among the workers,
+    // few enough that the claims cost nothing beside the work.
+    out->grain = out->itemCount / 16 > least ? out->itemCount / 16 : least;
+    if (size < 16 || color == M3_GRAPH_COLORS)
     {
-        m3RunTasks(world, fn, &task, items, minRange);
+        out->grain = out->itemCount > 0 ? out->itemCount : 1; // one block
     }
-    else if (items > 0)
-    {
-        fn(0, items, &task);
-    }
+}
+
+typedef struct ColorRun
+{
+    m3ContactColorTask colors[M3_GRAPH_COLORS + 1];
+} ColorRun;
+
+static void DescribeColor(int32_t index, void* context, m3Stage* out)
+{
+    m3DescribeContactColor(&((ColorRun*)context)->colors[index], out);
 }
 
 // Colors run in order with a barrier between them; the overflow always
@@ -507,8 +507,10 @@ void m3RunContactStage(m3World* world, const m3ContactPlan* plan, m3ContactStage
         }
         return;
     }
+    ColorRun run;
     for (int32_t color = 0; color <= M3_GRAPH_COLORS; ++color)
     {
-        RunColor(world, plan, color, stage);
+        run.colors[color] = (m3ContactColorTask){world, plan, color, stage};
     }
+    m3RunStages(world, M3_GRAPH_COLORS + 1, DescribeColor, &run);
 }

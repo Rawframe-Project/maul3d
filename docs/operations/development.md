@@ -117,10 +117,9 @@ same machine: a pyramid of 1,240 boxes, 160 ragdolls, 10,000 boxes
 settling to sleep, 100 cars, and 20,000 rays and sphere casts into the
 settled boxes. Each engine runs at its default solver settings. With
 workers, Jolt runs on its own `JobSystemThreadPool`, and Maul3D on a pool
-of spinning workers behind its task hooks, the kind of pool its few
-hundred short tasks a step call for; on Jolt's pool, which wakes a
-sleeping thread for each job, Maul3D's steps took two to twelve times
-longer than on one thread. Jolt is built as a game ships it, without its
+of spinning workers behind its task hooks. With `M3_POOL=jolt` in the
+environment, Maul3D runs on a `JobSystemThreadPool` too, one job a thread
+for each of its tasks. Jolt is built as a game ships it, without its
 profiler, debug renderer or asserts.
 
 ```sh
@@ -129,6 +128,8 @@ cmake --build --preset linux-differential
 out/linux-differential/jolt_differential 1 3   # one thread, best of three
 out/linux-differential/jolt_differential 8 3   # eight threads
 out/linux-differential/jolt_differential 1 3 queries
+out/linux-differential/jolt_differential 1 1 sleep 60   # 60 steps, for a profile
+M3_POOL=jolt out/linux-differential/jolt_differential 8 3   # Maul3D on Jolt's pool
 ```
 
 It prints one Markdown row a scene: microseconds a step (or a query) on

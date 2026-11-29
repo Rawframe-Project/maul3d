@@ -13,6 +13,7 @@
 #include "test_harness.h"
 
 #include "maul3d/body.h"
+#include "maul3d/joint.h"
 #include "maul3d/shape.h"
 #include "maul3d/world.h"
 
@@ -337,6 +338,118 @@ static void TestOverflowingPairsOnThreads(void)
     CHECK(threaded == serial, "an overflowing pair table on threads lands on its serial twin");
 }
 
+// Hooks that run a task's ranges one after another on the calling
+// thread, all inside enqueueTask or all inside finishTask: the orders the
+// hooks allow besides threads. The solver's whole substep loop is one
+// task whose ranges join in taking its stages' blocks, so the first range
+// run must finish the step, whichever it is.
+typedef struct LazyTask
+{
+    m3TaskFunction* task;
+    void* context;
+    int32_t count;
+    int32_t grain;
+    int inFinish;
+} LazyTask;
+
+static void RunLazy(const LazyTask* t)
+{
+    for (int32_t start = 0; start < t->count; start += t->grain)
+    {
+        t->task(start, start + t->grain < t->count ? start + t->grain : t->count, t->context);
+    }
+}
+
+static void* LazyEnqueue(m3TaskFunction* task, int32_t itemCount, int32_t minRange,
+                         void* taskContext, void* userContext)
+{
+    LazyTask* t = (LazyTask*)userContext;
+    t->task = task;
+    t->context = taskContext;
+    t->count = itemCount;
+    t->grain = minRange > 0 ? minRange : 1;
+    if (t->inFinish == 0)
+    {
+        RunLazy(t);
+    }
+    return t;
+}
+
+static void LazyFinish(void* userTask, void* userContext)
+{
+    (void)userContext;
+    const LazyTask* t = (const LazyTask*)userTask;
+    if (t->inFinish != 0)
+    {
+        RunLazy(t);
+    }
+}
+
+// A stack of boxes and a hanging chain of spheres, so the substeps carry
+// contact colors and joints, stepped on the given hooks.
+static uint64_t SettleStackAndChain(m3EnqueueTaskFunction* enqueue, m3FinishTaskFunction* finish,
+                                    void* context)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    def.bodyCapacity = 64;
+    def.shapeCapacity = 64;
+    def.jointCapacity = 16;
+    def.enqueueTask = enqueue;
+    def.finishTask = finish;
+    def.userTaskContext = context;
+    m3World* world = NewWorld(&def);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3BodyDef gd = m3DefaultBodyDef();
+    gd.position = (m3Pos3){0.0, -1.0, 0.0};
+    m3BodyId ground = NewBody(world, &gd);
+    (void)NewBoxShape(world, ground, &sd, (m3Vec3){20.0f, 1.0f, 20.0f});
+    for (int32_t i = 0; i < 30; ++i)
+    {
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = m3_dynamicBody;
+        bd.position = (m3Pos3){0.3 * (double)(i % 3), 0.5 + 1.0 * (double)(i / 3), 0.0};
+        (void)NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
+    }
+    m3BodyId previous = ground;
+    m3Sphere ball = {{0.0f, 0.0f, 0.0f}, 0.2f};
+    for (int32_t i = 0; i < 8; ++i)
+    {
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = m3_dynamicBody;
+        bd.position = (m3Pos3){5.0 + 0.5 * (double)(i + 1), 6.0, 0.0};
+        m3BodyId link = NewBody(world, &bd);
+        (void)NewSphereShape(world, link, &sd, &ball);
+        m3SphericalJointDef jd = m3DefaultSphericalJointDef();
+        jd.bodyIdA = previous;
+        jd.bodyIdB = link;
+        jd.localAnchorA = i == 0 ? (m3Vec3){5.0f, 7.0f, 0.0f} : (m3Vec3){0.25f, 0.0f, 0.0f};
+        jd.localAnchorB = (m3Vec3){-0.25f, 0.0f, 0.0f};
+        (void)NewJoint(world, &jd);
+        previous = link;
+    }
+    for (int32_t i = 0; i < 60; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    }
+    uint64_t hash = m3World_Hash(world);
+    m3DestroyWorld(world);
+    return hash;
+}
+
+static void TestStagedSolveOnEveryHost(void)
+{
+    uint64_t serial = SettleStackAndChain(NULL, NULL, NULL);
+    LazyTask lazy = {NULL, NULL, 0, 1, 0};
+    CHECK(SettleStackAndChain(LazyEnqueue, LazyFinish, &lazy) == serial,
+          "ranges run inside enqueueTask, one after another, land on the serial twin");
+    lazy.inFinish = 1;
+    CHECK(SettleStackAndChain(LazyEnqueue, LazyFinish, &lazy) == serial,
+          "ranges run inside finishTask, one after another, land on the serial twin");
+    Pool pool;
+    CHECK(SettleStackAndChain(PoolEnqueue, PoolFinish, &pool) == serial,
+          "ranges run on threads land on the serial twin");
+}
+
 int main(void)
 {
     TestMisuseFromConcurrentReaders();
@@ -344,6 +457,7 @@ int main(void)
     TestConcurrentReadersBetweenSteps();
     TestHeightFieldPairsOnThreads();
     TestOverflowingPairsOnThreads();
+    TestStagedSolveOnEveryHost();
     if (s_failures == 0)
     {
         printf("test_concurrency: all green\n");

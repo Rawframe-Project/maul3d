@@ -84,7 +84,7 @@ softbody: body_state fpenv journal misuse world_internal
 softbody_cull: world_internal
 softbody_pairs: softbody world_internal
 softbody_solver: shape_state softbody softbody_cull solver_math voxel world_internal
-solver: broad_phase character contact_solver continuous fpenv integrate island joint joint_solver journal misuse narrowphase softbody vehicle water world world_internal
+solver: broad_phase character contact_solver continuous fpenv integrate island joint joint_solver journal misuse narrowphase parallel softbody vehicle water world world_internal
 solver_math: world_internal
 spherical_joint_params: fpenv joint joint_solver journal misuse world_internal
 state_prefix:
