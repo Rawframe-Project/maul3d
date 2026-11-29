@@ -539,6 +539,7 @@ int32_t m3CreateShapeInternal(m3World* world, int32_t bodyIndex, uint8_t type,
     {
         m3RebuildPlaneList(world);
     }
+    m3ShapeJoinsColdPairs(world, index);
     return index;
 }
 

@@ -100,8 +100,10 @@ extern "C"
     /// Create a sphere on a body and recompute the body's mass from
     /// its shapes (sphere mass = density * 4/3 pi r^3, inertia
     /// 0.4 m r^2). Every shape create leaves *shapeOut the null id on
-    /// any failure, and changes nothing else.
-    /// Journaled.
+    /// any failure, and changes nothing else. A shape created on a
+    /// static body wakes every sleeping body it overlaps, and a plane
+    /// every sleeping body; one created on a sleeping body leaves it
+    /// asleep. Journaled.
     ///
     /// @param world     The world.
     /// @param body      The body the shape joins.
@@ -1151,7 +1153,9 @@ extern "C"
     M3_API bool m3Shape_IsPreSolveEventsEnabled(const m3World* world, m3ShapeId shape);
 
     /// The collision filter, changed at runtime: shapes it touched wake
-    /// and every pair is filtered again on the next step. Journaled.
+    /// and every pair is filtered again on the next step. A dynamic
+    /// shape's body wakes, and a static shape wakes every sleeping body
+    /// it overlaps. Journaled.
     /// Returns m3_success; m3_errorLimit when the filter lets a shape of a
     /// dynamic body collide that did not, and its reach would pass the
     /// body's M3_CONTACT_LEVER_LIMIT, which changes nothing and counts no

@@ -128,6 +128,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/replay.c
     src/rigid_flow.c
     src/shape.c
+    src/shape_bounds.c
     src/shape_cast.c
     src/shape_create.c
     src/shape_data.c

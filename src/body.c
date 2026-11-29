@@ -265,15 +265,27 @@ static void BodyRegion(m3World* world, int32_t index, double lo[3], double hi[3]
     hi[2] = world->bodies.transforms[index].p.z + r;
 }
 
+// A static body's shapes pair cold with sleeping ones: whatever a change
+// to it makes or breaks must wake them (src/broad_phase.h).
+static void WakeAroundStatic(m3World* world, int32_t index)
+{
+    if (world->bodies.types[index] == (uint8_t)m3_staticBody)
+    {
+        m3WakeAroundBody(world, index);
+    }
+}
+
 void m3SetTransformInternal(m3World* world, int32_t index, m3Transform pose)
 {
     double lo[3];
     double hi[3];
     BodyRegion(world, index, lo, hi);
     m3WakeRegionAabb(world, lo, hi); // the vacated neighborhood
+    WakeAroundStatic(world, index);
     world->bodies.transforms[index] = pose;
     BodyRegion(world, index, lo, hi);
     m3WakeRegionAabb(world, lo, hi); // the arrival neighborhood
+    WakeAroundStatic(world, index);
     world->bodies.awake[index] = 1;
     world->bodies.sleepTimes[index] = 0.0f;
     world->bodies.bodyHasTarget[index] = 0; // a teleport cancels a pending target
@@ -316,6 +328,14 @@ void m3SetTypeInternal(m3World* world, int32_t index, uint8_t type)
     {
         world->bodies.linearVelocities[index] = (m3Vec3){0.0f, 0.0f, 0.0f};
         world->bodies.angularVelocities[index] = (m3Vec3){0.0f, 0.0f, 0.0f};
+        // Its pairs with other static bodies are no longer allowed, and
+        // those with sleeping ones turn cold.
+        for (int32_t s = world->bodies.bodyShapeHead[index]; s != -1;
+             s = world->shapes.shapeNext[s])
+        {
+            m3ForgetFrozenPairs(world, s);
+        }
+        m3WakeAroundBody(world, index);
     }
     // Mass, center and extents are a function of the type and the shapes:
     // a dynamic body rebuilds them, any other has none.
@@ -336,6 +356,7 @@ void m3SetEnabledInternal(m3World* world, int32_t index, int enabled)
     double hi[3];
     BodyRegion(world, index, lo, hi);
     m3WakeRegionAabb(world, lo, hi);
+    WakeAroundStatic(world, index);
     if (want)
     {
         world->bodies.awake[index] = 1;
