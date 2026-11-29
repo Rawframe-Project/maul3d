@@ -7,34 +7,16 @@
 //
 //   maul3d_bench [steps]   steps per scene, 300 by default
 
-#ifndef _WIN32
-#define _POSIX_C_SOURCE 199309L // clock_gettime under strict C
-#endif
-
+#include "bench_clock.h"
 #include "scenes.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 
-#ifdef _WIN32
-#include <windows.h>
 static double NowMs(void)
 {
-    LARGE_INTEGER freq;
-    LARGE_INTEGER now;
-    QueryPerformanceFrequency(&freq);
-    QueryPerformanceCounter(&now);
-    return 1000.0 * (double)now.QuadPart / (double)freq.QuadPart;
+    return 1000.0 * BenchSeconds();
 }
-#else
-#include <time.h>
-static double NowMs(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return 1000.0 * (double)ts.tv_sec + (double)ts.tv_nsec / 1.0e6;
-}
-#endif
 
 static void Report(const char* name, int32_t steps, double ms)
 {
