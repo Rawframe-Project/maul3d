@@ -39,7 +39,7 @@ Instructions are the calling thread's user instructions from the kernel's counte
 |---|---|---|---|---|---|---|---|
 | `stack`, a step | 152,411,330 | 54,384,427 | 2.80 | 11.4 ms | 7.1 ms | 1.61 | not met ([#464](https://github.com/Rawframe-Project/maul3d/issues/464)) |
 | `ragdolls`, a step | 91,628,938 | 25,791,281 | 3.55 | 10.6 ms | 3.3 ms | 3.16 | not met ([#465](https://github.com/Rawframe-Project/maul3d/issues/465)) |
-| `sleep`, a step | 237,496,072 | 29,706,917 | 7.99 | 18.7 ms | 3.9 ms | 4.83 | not met ([#466](https://github.com/Rawframe-Project/maul3d/issues/466)) |
+| `sleep`, a step | 136,125,133 | 29,707,813 | 4.58 | 11.5 ms | 4.9 ms | 2.36 | not met ([#466](https://github.com/Rawframe-Project/maul3d/issues/466)) |
 | `vehicles`, a step | 2,644,839 | 3,011,489 | 0.88 | 215 µs | 281 µs | 0.77 | met |
 | `rays`, a ray | 12,493 | 2,301 | 5.43 | 3.1 µs | 0.4 µs | 8.8 | not met ([#467](https://github.com/Rawframe-Project/maul3d/issues/467)) |
 | `sphere casts`, a cast | 31,884 | 6,920 | 4.61 | 5.1 µs | 0.8 µs | 6.5 | not met ([#468](https://github.com/Rawframe-Project/maul3d/issues/468)) |
@@ -50,7 +50,7 @@ Instructions are the calling thread's user instructions from the kernel's counte
 |---|---|---|---|---|
 | `stack`, a step | 4.75 ms | 4.41 ms | 1.08 | not met ([#464](https://github.com/Rawframe-Project/maul3d/issues/464)) |
 | `ragdolls`, a step | 9.5 ms | 2.4 ms | 3.92 | not met: Maul3D gains a tenth from workers here ([#465](https://github.com/Rawframe-Project/maul3d/issues/465)) |
-| `sleep`, a step | 8.1 ms | 1.6 ms | 5.00 | not met ([#466](https://github.com/Rawframe-Project/maul3d/issues/466)) |
+| `sleep`, a step | 6.7 ms | 1.6 ms | 4.34 | not met ([#466](https://github.com/Rawframe-Project/maul3d/issues/466)) |
 | `vehicles`, a step | 288 µs | 572 µs | 0.50 | met |
 
 Queries run on the calling thread in both engines, so they have no row here.

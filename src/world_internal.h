@@ -20,6 +20,8 @@
 #include "maul3d/vehicle.h"
 #include "maul3d/world.h"
 
+#include <string.h>
+
 // (int32_t) from a float is UB on NaN and outside the int range:
 // x86 gives INT_MIN, wasm TRAPS, and a mutated snapshot can carry a
 // NaN into a heightfield gather (shape_data.c). Every grid-cell cast
@@ -570,8 +572,14 @@ typedef struct m3Bodies
     float* linearDamping;
     float* angularDamping;
     uint8_t* types;
-    uint8_t* awake;       // 0 = sleeping (dynamic bodies only), frozen solid
-    float* sleepTimes;    // seconds below the sleep threshold
+    uint8_t* awake;    // 0 = sleeping (dynamic bodies only), frozen solid
+    float* sleepTimes; // seconds below the sleep threshold
+    // Derived, not state: how many narrowphase passes in a row found the
+    // body still (static, or asleep) at the pose kept here, up to 2. A
+    // pair of two bodies at 2 keeps its manifold (narrowphase.c); a
+    // change to a body's shapes or center restarts its count.
+    uint8_t* stillPasses;
+    m3Transform* stillPose;
     uint8_t* bulletFlags; // 1 = full continuous vs dynamics
     int8_t* dominance;    // contact dominance; 0 is the default
     float* minExtents;    // per body: thinnest shape measure (CCD trigger)
@@ -1143,6 +1151,16 @@ typedef struct m3World
     m3Events events;
     m3Recorder recorder;
 } m3World;
+
+// Restarts a body's stillness (bodies.stillPasses): its pairs rebuild
+// their manifolds until it has sat still again. The kept pose becomes
+// all ones, a NaN no live pose holds, so the next pass is a fresh start
+// whether or not the body has moved.
+static inline void m3RestartStillness(m3World* world, int32_t body)
+{
+    world->bodies.stillPasses[body] = 0;
+    memset(&world->bodies.stillPose[body], 0xFF, sizeof(m3Transform));
+}
 
 // Whether the body in slot index is a live character's own. A character
 // owns its body and the capsule on it: they go with the character, and no

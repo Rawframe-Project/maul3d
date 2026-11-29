@@ -378,6 +378,15 @@ bool m3SetMeshMaterialsInternal(m3World* world, int32_t meshIndex,
     memset(mesh->materials, 0, sizeof(mesh->materials));
     memcpy(mesh->materials, materials, (size_t)materialCount * sizeof(m3MeshSurfaceMaterial));
     memcpy(mesh->triMaterials, triangleMaterials, (size_t)mesh->triangleCount);
+    // A mesh point carries its triangle's group in its flags: the pairs of
+    // every shape on this mesh rebuild.
+    for (int32_t s = 0; s < world->shapes.shapePool.maxIndex; ++s)
+    {
+        if (world->shapes.shapePool.alive[s] != 0 && world->shapes.shapeMeshIndex[s] == meshIndex)
+        {
+            m3RestartStillness(world, world->shapes.shapeBody[s]);
+        }
+    }
     return true;
 }
 
