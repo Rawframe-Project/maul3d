@@ -7,6 +7,19 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.4.2](https://github.com/Rawframe-Project/maul3d/compare/v1.4.1...v1.4.2) (2026-11-29)
+
+
+### Fixed
+
+* **collision:** static changes and new shapes reach the cold pairs ([#473](https://github.com/Rawframe-Project/maul3d/issues/473)) ([3e81329](https://github.com/Rawframe-Project/maul3d/commit/3e8132978bac401ddb9b5ba37fcb03ceb2121cb6))
+* **snapshot:** restore holds a character's capsule to its stance ([#462](https://github.com/Rawframe-Project/maul3d/issues/462)) ([5b78ee8](https://github.com/Rawframe-Project/maul3d/commit/5b78ee8bb3e45bf432847e5664da3512a2adcbe3)), closes [#461](https://github.com/Rawframe-Project/maul3d/issues/461)
+
+
+### Changed
+
+* **collision:** a pair of still bodies keeps its manifold ([#471](https://github.com/Rawframe-Project/maul3d/issues/471)) ([e4bf7c3](https://github.com/Rawframe-Project/maul3d/commit/e4bf7c3baca3aca1f9d7c6cefb727fb8c31fbfc0))
+
 ## [1.4.1](https://github.com/Rawframe-Project/maul3d/compare/v1.4.0...v1.4.1) (2026-11-28)
 
 ### Fixed
