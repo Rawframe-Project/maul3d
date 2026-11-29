@@ -27,6 +27,7 @@ option(MAUL3D_TSAN "Instrument with ThreadSanitizer" OFF)
 option(MAUL3D_COVERAGE "Instrument for gcov coverage" OFF)
 option(MAUL3D_FUZZ "Build the libFuzzer targets (Clang only)" OFF)
 option(MAUL3D_TEST_PACKAGE "Test the installed package by building samples/minimal against it" OFF)
+option(MAUL3D_DIFFERENTIAL "Build the Jolt differential (fetches Jolt Physics)" OFF)
 
 # Engine-specific options.
 set(MAUL3D_SIMD "auto" CACHE STRING "SIMD backend: auto or scalar")
@@ -237,6 +238,32 @@ if(MAUL3D_BUILD_TOOLS AND EXISTS ${PROJECT_SOURCE_DIR}/tools/CMakeLists.txt)
 endif()
 if(MAUL3D_BUILD_TESTBED)
     add_subdirectory(testbed)
+endif()
+# The Jolt differential, the one C++ program: Jolt Physics at its pinned
+# release, built as a game ships it (no profiler, no debug renderer, no
+# asserts), fetched for the tool alone and never linked into the library.
+if(MAUL3D_DIFFERENTIAL)
+    enable_language(CXX)
+    include(FetchContent)
+    foreach(off TARGET_UNIT_TESTS TARGET_HELLO_WORLD TARGET_PERFORMANCE_TEST TARGET_SAMPLES
+                TARGET_VIEWER ENABLE_INSTALL ENABLE_ALL_WARNINGS ENABLE_OBJECT_STREAM
+                PROFILER_IN_DEBUG_AND_RELEASE DEBUG_RENDERER_IN_DEBUG_AND_RELEASE
+                GENERATE_DEBUG_SYMBOLS JPH_USE_DX12 JPH_USE_VK JPH_USE_MTL JPH_USE_CPU_COMPUTE)
+        set(${off} OFF CACHE BOOL "" FORCE)
+    endforeach()
+    FetchContent_Declare(jolt GIT_REPOSITORY https://github.com/jrouwe/JoltPhysics.git
+                              GIT_TAG cf16769bb0ede9c45d57d06068ff0689e9702f5c # v5.7.0
+                              SOURCE_SUBDIR Build)
+    FetchContent_MakeAvailable(jolt)
+    add_executable(jolt_differential tools/jolt_differential.cc)
+    set_target_properties(jolt_differential PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+    target_link_libraries(jolt_differential PRIVATE maul3d Jolt)
+    # Jolt builds with link-time optimization by default, as it ships; with
+    # Clang its objects are LLVM bitcode, which only LLVM's linker reads.
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        find_program(MAUL3D_LLD NAMES ld.lld ld.lld-20 REQUIRED)
+        target_link_options(jolt_differential PRIVATE --ld-path=${MAUL3D_LLD})
+    endif()
 endif()
 if(MAUL3D_INSTALL)
     include(cmake/Install.cmake)

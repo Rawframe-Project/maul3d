@@ -25,6 +25,7 @@
 - [Determinism](internals/determinism.md): how the bits are kept the same.
 - [The state formats](internals/state-formats.md): the snapshot, the journal tape and the replay container.
 - [The free rotation](internals/rotation.md): how a free body turns through a substep.
+- [Performance](internals/performance.md): the speed targets against Jolt Physics and where they stand.
 - [Glossary](internals/glossary.md): the terms these pages use.
 - [References](internals/references.md): the published sources behind the algorithms.
 - [The conventions](internals/maul-conventions.md): the rules every Maul library follows.

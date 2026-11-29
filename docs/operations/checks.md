@@ -39,6 +39,7 @@ skipped, and the title check.
 | `build` | One call of the organization's `cpp.yml` per preset: GCC 14 on x64 and arm64 Linux, Clang 20, Clang with AddressSanitizer and UBSan on the scalar backend (each test repeated up to three times on a pull request), Clang with ThreadSanitizer, the shared library with the package test, 32-bit x86 with GCC 14 and with Clang 20, Clang on arm64 macOS, and `clang-cl` on x64 and arm64 Windows. Each builds with warnings as errors and runs the whole suite, the header tests and the golden scenes included. |
 | `bench` | On `main` and every night, never on a pull request: the benchmark scenes in Release on the six native 64-bit cells, with their hashes pinned like the golden scenes. The release gate reads its last run on `main`. |
 | `msvc-headers` | The public headers alone under MSVC's `cl`, as C17 and C++17 with `/W4 /WX`. |
+| `differential` | The Jolt differential compiles with the `linux-differential` preset, fetching Jolt at its pinned release; nothing runs it ([development.md](development.md#the-jolt-differential)). |
 | `web` | The library and its tests under Emscripten with threads, run by Node, the golden scenes included. |
 | `fuzz` | On a pull request and a push to `main`: each fuzz target, seeded from the shared scene and from the newest nightly corpus, restored read-only, for 20 seconds on a pull request and 90 on `main`. |
 | `fuzz-targets`, `fuzz-nightly` | Every night and on dispatch: each target for ten minutes from its corpus of the nights before, in a job of its own, saving the corpus for the next night. |

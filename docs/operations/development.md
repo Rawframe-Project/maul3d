@@ -35,6 +35,7 @@ another machine:
 | `MAUL3D_TEST_PACKAGE` | The package test: installs the build and builds `samples/minimal` against it. |
 | `MAUL3D_FUZZ` | The libFuzzer targets (Clang only). |
 | `MAUL3D_BUILD_TESTBED` | The interactive testbed, which fetches raylib. |
+| `MAUL3D_DIFFERENTIAL` | The Jolt differential, which fetches Jolt Physics at its pinned release (the `linux-differential` preset). |
 
 `MAUL3D_BUILD_TESTS`, `_SAMPLES`, `_BENCH`, `_TOOLS` and `MAUL3D_INSTALL`
 are on when maul3d is the top-level project. `M3_ASSERT` is live in every
@@ -107,6 +108,39 @@ timings are never a check;
 `test_bench`, labeled `bench`, checks their hashes, in Release builds
 without sanitizers only. A change meant to affect speed gives before and
 after numbers from one machine in its pull request.
+
+## The Jolt differential
+
+`tools/jolt_differential.cc` builds the same scenes in Maul3D and in Jolt
+Physics at the release `CMakeLists.txt` pins, and times both sides on the
+same machine: a pyramid of 1,240 boxes, 160 ragdolls, 10,000 boxes
+settling to sleep, 100 cars, and 20,000 rays and sphere casts into the
+settled boxes. Each engine runs at its default solver settings. With
+workers, Jolt runs on its own `JobSystemThreadPool`, and Maul3D on a pool
+of spinning workers behind its task hooks, the kind of pool its few
+hundred short tasks a step call for; on Jolt's pool, which wakes a
+sleeping thread for each job, Maul3D's steps took two to twelve times
+longer than on one thread. Jolt is built as a game ships it, without its
+profiler, debug renderer or asserts.
+
+```sh
+cmake --preset linux-differential
+cmake --build --preset linux-differential
+out/linux-differential/jolt_differential 1 3   # one thread, best of three
+out/linux-differential/jolt_differential 8 3   # eight threads
+out/linux-differential/jolt_differential 1 3 queries
+```
+
+It prints one Markdown row a scene: microseconds a step (or a query) on
+each side and their ratio, the user instructions the calling thread
+retired, from the kernel's counter on Linux, and a sanity column for
+each side (the awake bodies or hits, and the bodies' mean height or the
+mean hit fraction), which should be close between the two.
+Instructions do not move with the machine's load, so the single-threaded
+count is the measure of work; with workers the count misses the workers'
+share. [performance.md](../internals/performance.md) holds the targets
+and where they stand. The CI job `differential` compiles it on every
+change; nothing runs it there.
 
 ## Finding where two runs part
 
