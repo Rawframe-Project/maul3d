@@ -131,7 +131,8 @@ undefined.
 ## Derived data
 
 What can be recomputed from content is never state: a mesh's tree, a
-body's mass and inertia, a voxel chunk's merged boxes. It is not in a
+body's mass and inertia, a voxel chunk's merged boxes, how long a body
+has sat still for the narrow phase. It is not in a
 snapshot or the hash, and it is rebuilt wherever content arrives, at
 create, replay and restore, by functions that give the same bits every
 time, so two worlds built the same way agree on it.
