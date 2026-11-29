@@ -29,7 +29,7 @@ Maul3D hands its host a few hundred short tasks a step. On Jolt's pool, which wa
 
 ## Where the targets stand
 
-Measured on 2026-11-29 on `main` at 1.4.1, on an AMD Ryzen 9 9950X (32 logical CPUs) under WSL2 (Linux 6.6), with the `linux-differential` preset (Clang 20, Release). The machine was shared, at a load average of 9 to 25.
+Measured on `main` at 1.4.1, on an AMD Ryzen 9 9950X (32 logical CPUs) under WSL2 (Linux 6.6), with the `linux-differential` preset (Clang 20, Release). The machine was shared, at a load average of 9 to 25.
 
 Instructions are the calling thread's user instructions from the kernel's counter on one thread. The load does not change them, so they are the measure of work. Times are the best of three runs and move with the load. A ratio is Maul3D's over Jolt's, so above 1 is slower.
 
