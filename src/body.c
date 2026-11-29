@@ -74,7 +74,7 @@ int32_t m3CreateBodyInternal(m3World* world, const m3BodyDef* def)
     world->bodies.bulletFlags[index] = 0;
     world->bodies.awake[index] = 1;
     world->bodies.sleepTimes[index] = 0.0f;
-    world->bodies.stillPasses[index] = 0;
+    m3RestartStillness(world, index);
     world->bodies.minExtents[index] = 1.0e30f;
     world->bodies.maxExtents[index] = 0.0f;
     world->bodies.localCenters[index] = (m3Vec3){0.0f, 0.0f, 0.0f};
@@ -129,7 +129,7 @@ void m3DestroyBodyInternal(m3World* world, int32_t index)
     world->bodies.dominance[index] = 0;
     world->bodies.awake[index] = 1;
     world->bodies.sleepTimes[index] = 0.0f;
-    world->bodies.stillPasses[index] = 0;
+    m3RestartStillness(world, index);
     world->bodies.minExtents[index] = 1.0e30f;
     world->bodies.maxExtents[index] = 0.0f;
     world->bodies.localCenters[index] = (m3Vec3){0.0f, 0.0f, 0.0f};

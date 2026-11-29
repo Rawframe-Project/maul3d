@@ -20,6 +20,8 @@
 #include "maul3d/vehicle.h"
 #include "maul3d/world.h"
 
+#include <string.h>
+
 // (int32_t) from a float is UB on NaN and outside the int range:
 // x86 gives INT_MIN, wasm TRAPS, and a mutated snapshot can carry a
 // NaN into a heightfield gather (shape_data.c). Every grid-cell cast
@@ -1149,6 +1151,16 @@ typedef struct m3World
     m3Events events;
     m3Recorder recorder;
 } m3World;
+
+// Restarts a body's stillness (bodies.stillPasses): its pairs rebuild
+// their manifolds until it has sat still again. The kept pose becomes
+// all ones, a NaN no live pose holds, so the next pass is a fresh start
+// whether or not the body has moved.
+static inline void m3RestartStillness(m3World* world, int32_t body)
+{
+    world->bodies.stillPasses[body] = 0;
+    memset(&world->bodies.stillPose[body], 0xFF, sizeof(m3Transform));
+}
 
 // Whether the body in slot index is a live character's own. A character
 // owns its body and the capsule on it: they go with the character, and no

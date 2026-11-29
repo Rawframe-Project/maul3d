@@ -618,20 +618,34 @@ static m3Manifold Rebuild(m3World* world, int32_t shapeA, int32_t shapeB,
     return fresh;
 }
 
-// Whether a pair keeps its manifold: both bodies have sat still at the
-// same pose through two passes since anything about them last changed.
-// The first pass rebuilt the manifold at the pose they came to rest at,
-// the second carried its impulses and set every point's persisted flag,
-// so a rebuild now would give the same bits again: the same poses,
-// shapes and centers, carrying from itself. A voxel chunk's cells change
-// under a still body, so its pairs always rebuild.
-M3_NODISCARD static bool PairStill(const m3World* world, int32_t shapeA, int32_t shapeB)
+// Whether a pair keeps its manifold: both bodies have sat still at one
+// pose through two passes since anything about them last changed, and
+// every point of the previous manifold carried its impulse. A rebuild
+// would then give the same bits again: the same poses, shapes, centers
+// and materials give the same points, and carrying from that manifold
+// gives back its impulses and its persisted flags. A pair new since the
+// last pass, or one whose points did not all carry, rebuilds once more.
+// A voxel chunk's cells change under a still body, so its pairs always
+// rebuild.
+M3_NODISCARD static bool PairStill(const m3World* world, int32_t shapeA, int32_t shapeB,
+                                   const m3Manifold* previous)
 {
     const m3Bodies* b = &world->bodies;
-    return b->stillPasses[world->shapes.shapeBody[shapeA]] >= 2 &&
-           b->stillPasses[world->shapes.shapeBody[shapeB]] >= 2 &&
-           world->shapes.shapeType[shapeA] != (uint8_t)m3_voxelChunkShape &&
-           world->shapes.shapeType[shapeB] != (uint8_t)m3_voxelChunkShape;
+    if (b->stillPasses[world->shapes.shapeBody[shapeA]] < 2 ||
+        b->stillPasses[world->shapes.shapeBody[shapeB]] < 2 ||
+        world->shapes.shapeType[shapeA] == (uint8_t)m3_voxelChunkShape ||
+        world->shapes.shapeType[shapeB] == (uint8_t)m3_voxelChunkShape)
+    {
+        return false;
+    }
+    for (int32_t k = 0; k < previous->pointCount; ++k)
+    {
+        if ((previous->points[k].flags & 1u) == 0u)
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 // Whether two objects hold the same bytes: the same bits, a negative
@@ -678,7 +692,7 @@ void m3UpdateContactsRange(m3World* world, int32_t start, int32_t end, const uin
         int32_t shapeB = (int32_t)(key & 0xFFFFFFFFu);
         int32_t old = FindOld(oldKeys, oldCount, key);
         const m3Manifold* previous = old >= 0 ? &oldManifolds[old] : NULL;
-        if (previous != NULL && PairStill(world, shapeA, shapeB))
+        if (previous != NULL && PairStill(world, shapeA, shapeB, previous))
         {
             ASSERT_KEPT(world, shapeA, shapeB, previous);
             world->contacts.manifolds[i] = *previous;

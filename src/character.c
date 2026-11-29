@@ -695,7 +695,7 @@ m3Result m3CharacterStanceInternal(m3World* world, int32_t slot, float halfHeigh
     world->shapes.shapeGeom[shape].v = (m3Vec3){0.0f, halfHeight, 0.0f};
     world->shapes.shapeGeom[shape].v2 = (m3Vec3){0.0f, -halfHeight, 0.0f};
     world->shapes.shapeGeom[shape].s = radius;
-    world->bodies.stillPasses[body] = 0; // the capsule changed under the body
+    m3RestartStillness(world, body); // the capsule changed under the body
     world->bodies.transforms[body].p = m3HoldPosition(newCenter);
     world->bodies.sleepTimes[body] = 0.0f;
     // The grounded state stays correct through the resize (the same

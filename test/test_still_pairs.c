@@ -2,21 +2,23 @@
 // Copyright (c) 2026 Sirac Ozmen
 //
 // Still pairs: once both bodies of a pair have sat still at one pose
-// through two narrowphase passes, the pair keeps its manifold instead of
-// rebuilding it (src/narrowphase.c), and builds with assertions check
-// every kept manifold against a rebuild. A settled pile reaches that
-// state; a world restored from its snapshot starts over, rebuilding
-// every pair, and both must reach the same bits through every change
-// that reaches a still body or its pairs: a part's density moving the
-// center, a sphere's radius, a shape added to the static floor, the
-// floor moved, and a push.
+// through two narrowphase passes and every point of its manifold has
+// carried, the pair keeps its manifold instead of rebuilding it
+// (src/narrowphase.c), and builds with assertions check every kept
+// manifold against a rebuild. Two piles of one history step side by
+// side, the second forced to rebuild every pair, and must reach the same
+// bits through every change that reaches a still body or its pairs: a
+// part's density moving the center, a sphere's radius, a shape added to
+// the static floor, a static mesh repainted, a floor shape added into a
+// sleeping box, two touching sleeping boxes let collide (a new pair of
+// two still bodies that no change to either announces), the floor moved,
+// and a push.
 
 #include "helpers.h"
 #include "test_harness.h"
 #include "world_internal.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 
 typedef struct Pile
 {
@@ -26,6 +28,8 @@ typedef struct Pile
     m3ShapeId bell;   // one of the dumbbell's two boxes
     m3ShapeId pebble; // a sphere
     m3BodyId tower;   // a box at the bottom of a tower
+    m3ShapeId deck;   // a static mesh, painted in two groups, a box on it
+    m3ShapeId shy;    // one of two touching boxes kept apart by their group
 } Pile;
 
 static m3WorldDef PileDef(void)
@@ -42,6 +46,16 @@ static m3BodyId Dynamic(m3World* world, double x, double y, double z)
     bd.type = m3_dynamicBody;
     bd.position = (m3Pos3){x, y, z};
     return NewBody(world, &bd);
+}
+
+// Paints the deck's two triangles with groups of different friction, in
+// the given order.
+static void PaintDeck(m3World* world, m3ShapeId deck, int32_t order)
+{
+    const m3MeshSurfaceMaterial groups[2] = {{0.2f, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}},
+                                             {0.9f, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}}};
+    const uint8_t paint[2] = {(uint8_t)order, (uint8_t)(1 - order)};
+    m3MeshShape_SetMaterials(world, deck, groups, 2, paint);
 }
 
 static Pile BuildPile(void)
@@ -86,6 +100,25 @@ static Pile BuildPile(void)
     p.bell = NewBoxShape(p.world, p.dumbbell, &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
     sd.localPosition = (m3Vec3){0.8f, 0.0f, 0.0f};
     (void)NewBoxShape(p.world, p.dumbbell, &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
+    // A static deck one meter up, its two triangles painted apart, and a
+    // box across both.
+    sd.localPosition = (m3Vec3){0.0f, 0.0f, 0.0f};
+    m3BodyDef dd = m3DefaultBodyDef();
+    dd.position = (m3Pos3){8.0, 1.0, 8.0};
+    m3BodyId deck = NewBody(p.world, &dd);
+    const m3Vec3 corners[4] = {
+        {-2.0f, 0.0f, -2.0f}, {2.0f, 0.0f, -2.0f}, {2.0f, 0.0f, 2.0f}, {-2.0f, 0.0f, 2.0f}};
+    const uint16_t triangles[6] = {0, 2, 1, 0, 3, 2};
+    p.deck = NewMeshShape(p.world, deck, &sd, corners, 4, triangles, 2);
+    PaintDeck(p.world, p.deck, 0);
+    m3BodyId crate = Dynamic(p.world, 8.0, 1.5, 8.0);
+    (void)NewBoxShape(p.world, crate, &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
+    // Two boxes side by side in one negative group, which never collide.
+    sd.groupIndex = -1;
+    m3BodyId left = Dynamic(p.world, 12.0, 0.5, -6.0);
+    p.shy = NewBoxShape(p.world, left, &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
+    m3BodyId right = Dynamic(p.world, 13.0, 0.5, -6.0);
+    (void)NewBoxShape(p.world, right, &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
     return p;
 }
 
@@ -110,16 +143,25 @@ static bool AllStill(const m3World* world)
     return true;
 }
 
-static bool NoneStill(const m3World* world)
+// Keeps every body of a world short of two still passes, so that its
+// next pass rebuilds every pair: the bits a kept pair must match.
+static void Forget(m3World* world)
 {
     for (int32_t b = 0; b < world->bodies.bodyPool.maxIndex; ++b)
     {
-        if (world->bodies.bodyPool.alive[b] != 0 && world->bodies.stillPasses[b] != 0)
-        {
-            return false;
-        }
+        world->bodies.stillPasses[b] = 0;
     }
-    return true;
+}
+
+// Steps two worlds of one history, the second rebuilding every pair.
+static void StepBoth(m3World* kept, m3World* rebuilt, int32_t steps)
+{
+    for (int32_t i = 0; i < steps; ++i)
+    {
+        Step(kept, 1);
+        Forget(rebuilt);
+        Step(rebuilt, 1);
+    }
 }
 
 // The same change in the pile that keeps its manifolds and in the one
@@ -135,6 +177,28 @@ static void SmallerPebble(m3World* world, const Pile* pile)
 {
     m3Sphere sphere = {{0.0f, 0.0f, 0.0f}, 0.3f};
     CHECK(m3Shape_SetSphere(world, pile->pebble, &sphere) == m3_success, "the pebble shrinks");
+}
+
+static void RepaintDeck(m3World* world, const Pile* pile)
+{
+    PaintDeck(world, pile->deck, 1);
+}
+
+static void FloorPressesTower(m3World* world, const Pile* pile)
+{
+    // A shape added to the floor into the side of a sleeping box: a new
+    // pair between two still bodies, built fresh, whose points have not
+    // carried yet.
+    m3ShapeDef sd = m3DefaultShapeDef();
+    sd.localPosition = (m3Vec3){-4.0f, 1.5f, 0.75f};
+    (void)NewBoxShape(world, pile->floor, &sd, (m3Vec3){0.3f, 0.3f, 0.3f});
+}
+
+static void JoinShy(m3World* world, const Pile* pile)
+{
+    // The two sleeping boxes may now collide: a new pair of two still
+    // bodies, which no change to either body's shapes or pose announces.
+    CHECK(m3Shape_SetFilter(world, pile->shy, 1ull, ~0ull, 0) == m3_success, "the filter opens");
 }
 
 static void LowerFloor(m3World* world, const Pile* pile)
@@ -160,31 +224,18 @@ static void PushTower(m3World* world, const Pile* pile)
 static void TestStillPairsKeepTheirBits(void)
 {
     Pile kept = BuildPile();
+    Pile rebuilt = BuildPile();
     int32_t settled = 0;
     while (m3World_GetCounters(kept.world).awakeCount > 0 && settled < 3000)
     {
-        Step(kept.world, 1);
+        StepBoth(kept.world, rebuilt.world, 1);
         ++settled;
     }
     CHECK(m3World_GetCounters(kept.world).awakeCount == 0, "the pile falls asleep");
-    Step(kept.world, 3);
+    StepBoth(kept.world, rebuilt.world, 3);
     CHECK(AllStill(kept.world), "every body has sat still through two passes: pairs are kept");
-
-    int64_t size = m3World_GetSnapshotSize(kept.world);
-    uint8_t* snap = (uint8_t*)malloc((size_t)size);
-    CHECK(snap != NULL && Snapshot(kept.world, snap, size) == size, "snapshot taken");
-    if (snap == NULL)
-    {
-        m3DestroyWorld(kept.world);
-        return;
-    }
-    m3WorldDef def = PileDef();
-    Pile rebuilt = kept;
-    rebuilt.world = NewWorld(&def);
-    CHECK(Restore(rebuilt.world, snap, size), "the snapshot restores");
-    free(snap);
-    CHECK(NoneStill(rebuilt.world), "a restored world rebuilds every pair at first");
-    CHECK(m3World_Hash(rebuilt.world) == m3World_Hash(kept.world), "the twins start equal");
+    CHECK(m3World_Hash(kept.world) == m3World_Hash(rebuilt.world),
+          "a settled pile keeps the bits of one that rebuilds every pair");
 
     static const struct
     {
@@ -194,17 +245,18 @@ static void TestStillPairsKeepTheirBits(void)
         {HeavierBell, "a part's density moves the center of a still body"},
         {SmallerPebble, "a still sphere's radius changes"},
         {FloorGrows, "a shape is added to the static floor"},
+        {RepaintDeck, "a static mesh under a sleeping box is repainted"},
+        {FloorPressesTower, "a floor shape is added into a sleeping box"},
+        {JoinShy, "two touching sleeping boxes start to collide"},
         {LowerFloor, "the static floor moves"},
         {PushTower, "a push wakes a tower"},
     };
     for (size_t c = 0; c < sizeof(changes) / sizeof(changes[0]); ++c)
     {
-        Step(kept.world, 4);
-        Step(rebuilt.world, 4);
+        StepBoth(kept.world, rebuilt.world, 4);
         changes[c].change(kept.world, &kept);
         changes[c].change(rebuilt.world, &rebuilt);
-        Step(kept.world, 30);
-        Step(rebuilt.world, 30);
+        StepBoth(kept.world, rebuilt.world, 30);
         if (m3World_Hash(kept.world) != m3World_Hash(rebuilt.world))
         {
             printf("  parted after: %s\n", changes[c].name);
