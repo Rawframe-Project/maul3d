@@ -416,6 +416,105 @@ static void EmitCandidates(m3World* world, m3Aabb3d* cache, uint8_t* cacheValid)
     }
 }
 
+// Drops the frozen keys that destroyed shapes left, before the buffer is
+// sorted: each sits below its slot's mark, while the keys a slot's next
+// shape filed since sit above it.
+static void DropDeadFrozenKeys(m3World* world)
+{
+    m3Contacts* contacts = &world->contacts;
+    if (contacts->frozenDeadCount == 0)
+    {
+        return;
+    }
+    int32_t w = 0;
+    for (int32_t k = 0; k < contacts->sleepingPairCount; ++k)
+    {
+        uint64_t key = contacts->sleepingPairKeys[k];
+        if (k < contacts->frozenDeadBefore[(int32_t)(key >> 32)] ||
+            k < contacts->frozenDeadBefore[(int32_t)(key & 0xFFFFFFFFu)])
+        {
+            continue;
+        }
+        contacts->sleepingPairKeys[w++] = key;
+    }
+    contacts->sleepingPairCount = w;
+    memset(contacts->frozenDeadBefore, 0, (size_t)world->shapes.shapeCapacity * sizeof(int32_t));
+    contacts->frozenDeadCount = 0;
+}
+
+// Discoveries append unsorted and may duplicate (both sides of a pair can
+// freeze in different events); one canonical sort plus unique restores
+// the invariant. Rare: only steps with freeze events pay it.
+static void SortFrozenKeys(m3World* world)
+{
+    m3Contacts* contacts = &world->contacts;
+    if (contacts->frozenDirty == 0)
+    {
+        return;
+    }
+    qsort(contacts->sleepingPairKeys, (size_t)contacts->sleepingPairCount, sizeof(uint64_t),
+          CompareKeys);
+    int32_t w = 0;
+    for (int32_t k = 0; k < contacts->sleepingPairCount; ++k)
+    {
+        if (w == 0 || contacts->sleepingPairKeys[k] != contacts->sleepingPairKeys[w - 1])
+        {
+            contacts->sleepingPairKeys[w++] = contacts->sleepingPairKeys[k];
+        }
+    }
+    contacts->sleepingPairCount = w;
+    contacts->frozenDirty = 0;
+}
+
+// Files a key in the frozen buffer. A full buffer keeps the lowest keys,
+// as the pair table does: it drops its dead keys and its duplicates
+// first, then a key below its highest takes that one's place. Which keys
+// it keeps then depends on the keys alone, not on the order a discovery
+// meets them in, which follows the tree's shape.
+static void FileFrozenKey(m3World* world, uint64_t key)
+{
+    m3Contacts* contacts = &world->contacts;
+    if (contacts->sleepingPairCount == contacts->pairCapacity)
+    {
+        DropDeadFrozenKeys(world);
+        SortFrozenKeys(world);
+    }
+    int32_t count = contacts->sleepingPairCount;
+    if (count < contacts->pairCapacity)
+    {
+        contacts->sleepingPairKeys[contacts->sleepingPairCount++] = key;
+        contacts->frozenDirty = 1;
+        return;
+    }
+    // Full and sorted: find where the key belongs.
+    uint64_t* keys = contacts->sleepingPairKeys;
+    int32_t lo = 0;
+    int32_t hi = count;
+    while (lo < hi)
+    {
+        int32_t mid = lo + (hi - lo) / 2;
+        if (keys[mid] < key)
+        {
+            lo = mid + 1;
+        }
+        else
+        {
+            hi = mid;
+        }
+    }
+    if (lo < count && keys[lo] == key)
+    {
+        return; // already filed
+    }
+    contacts->pairsDropped += 1; // not carried while frozen
+    if (lo == count || count == 0)
+    {
+        return; // above every kept key
+    }
+    memmove(keys + lo + 1, keys + lo, (size_t)(count - 1 - lo) * sizeof(uint64_t));
+    keys[lo] = key; // the highest key falls off the end
+}
+
 typedef struct m3FreezeCtx
 {
     m3World* world;
@@ -435,16 +534,10 @@ M3_NODISCARD static bool FreezeHit(int32_t other, void* context)
     {
         return true;
     }
-    m3World* world = ctx->world;
-    if (world->contacts.sleepingPairCount == world->contacts.pairCapacity)
-    {
-        world->contacts.pairsDropped += 1; // not carried while frozen
-        return true;
-    }
     int32_t i = ctx->self;
     uint64_t key = i < other ? (((uint64_t)i << 32) | (uint64_t)other)
                              : (((uint64_t)other << 32) | (uint64_t)i);
-    world->contacts.sleepingPairKeys[world->contacts.sleepingPairCount++] = key;
+    FileFrozenKey(ctx->world, key);
     return true;
 }
 
@@ -474,14 +567,9 @@ static void DiscoverShapePairs(m3World* world, int32_t sh)
         {
             continue;
         }
-        if (world->contacts.sleepingPairCount == world->contacts.pairCapacity)
-        {
-            world->contacts.pairsDropped += 1;
-            continue;
-        }
         uint64_t key =
             p2 < sh ? (((uint64_t)p2 << 32) | (uint64_t)sh) : (((uint64_t)sh << 32) | (uint64_t)p2);
-        world->contacts.sleepingPairKeys[world->contacts.sleepingPairCount++] = key;
+        FileFrozenKey(world, key);
     }
     world->contacts.frozenDirty = 1;
 }
@@ -648,32 +736,6 @@ void m3ForgetFrozenPairs(m3World* world, int32_t shape)
     }
 }
 
-// Drops the frozen keys that destroyed shapes left, before the buffer is
-// sorted: each sits below its slot's mark, while the keys a slot's next
-// shape filed since sit above it.
-static void DropDeadFrozenKeys(m3World* world)
-{
-    m3Contacts* contacts = &world->contacts;
-    if (contacts->frozenDeadCount == 0)
-    {
-        return;
-    }
-    int32_t w = 0;
-    for (int32_t k = 0; k < contacts->sleepingPairCount; ++k)
-    {
-        uint64_t key = contacts->sleepingPairKeys[k];
-        if (k < contacts->frozenDeadBefore[(int32_t)(key >> 32)] ||
-            k < contacts->frozenDeadBefore[(int32_t)(key & 0xFFFFFFFFu)])
-        {
-            continue;
-        }
-        contacts->sleepingPairKeys[w++] = key;
-    }
-    contacts->sleepingPairCount = w;
-    memset(contacts->frozenDeadBefore, 0, (size_t)world->shapes.shapeCapacity * sizeof(int32_t));
-    contacts->frozenDeadCount = 0;
-}
-
 void m3UpdatePairs(m3World* world)
 {
     // Once a step, not after every move: a full walk per insert would
@@ -697,26 +759,7 @@ void m3UpdatePairs(m3World* world)
         }
         world->contacts.pairsFullQuery = 0;
     }
-    if (world->contacts.frozenDirty != 0)
-    {
-        // Discoveries append unsorted and may duplicate (both sides
-        // of a pair can freeze in different events); one canonical
-        // sort plus unique restores the invariant. Rare: only steps
-        // with freeze events pay it.
-        qsort(world->contacts.sleepingPairKeys, (size_t)world->contacts.sleepingPairCount,
-              sizeof(uint64_t), CompareKeys);
-        int32_t w = 0;
-        for (int32_t k = 0; k < world->contacts.sleepingPairCount; ++k)
-        {
-            if (w == 0 ||
-                world->contacts.sleepingPairKeys[k] != world->contacts.sleepingPairKeys[w - 1])
-            {
-                world->contacts.sleepingPairKeys[w++] = world->contacts.sleepingPairKeys[k];
-            }
-        }
-        world->contacts.sleepingPairCount = w;
-        world->contacts.frozenDirty = 0;
-    }
+    SortFrozenKeys(world);
     world->contacts.pairCount = 0;
     world->contacts.pairsHeaped = 0;
     int32_t maxShape = world->shapes.shapePool.maxIndex;
