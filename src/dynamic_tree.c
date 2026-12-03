@@ -13,7 +13,9 @@
 // double rotations. A move detaches a leaf and reattaches it through the
 // same descent, reusing its node and its old parent node, so a proxy id
 // never changes while the shape lives. A rebuild splits the leaves top
-// down at the median centroid along the widest axis.
+// down at the median centroid along the widest axis, and leaves the tree
+// unworn: the wear counts the leaf changes since, which the broadphase
+// rebuilds the tree after.
 //
 // Every decision is a comparison of double sums and products, so the
 // tree shape is a pure function of the operation history.
@@ -83,6 +85,14 @@ static void ResetNodes(m3Tree* tree)
     tree->freeList = tree->capacity > 0 ? 0 : M3_TREE_NULL;
     tree->root = M3_TREE_NULL;
     tree->nodeCount = 0;
+    tree->wear = 0;
+}
+
+// Each leaf change wears the tree: its boxes overlap more after every
+// greedy insertion, until a rebuild.
+static void Wear(m3Tree* tree)
+{
+    tree->wear += tree->wear < tree->capacity ? 1 : 0;
 }
 
 m3Tree m3TreeCreate(m3Heap* heap, int32_t capacity)
@@ -368,6 +378,7 @@ int32_t m3TreeInsert(m3Tree* tree, const double lo[3], const double hi[3], int32
     tree->nodes[leaf].height = 0;
     tree->nodes[leaf].mask = mask;
     Attach(tree, leaf, empty ? M3_TREE_NULL : TakeNode(tree));
+    Wear(tree);
     return leaf;
 }
 
@@ -380,6 +391,7 @@ void m3TreeRemove(m3Tree* tree, int32_t nodeId)
         GiveNode(tree, junction);
     }
     GiveNode(tree, nodeId);
+    Wear(tree);
 }
 
 void m3TreeMove(m3Tree* tree, int32_t nodeId, const double lo[3], const double hi[3])
@@ -388,6 +400,7 @@ void m3TreeMove(m3Tree* tree, int32_t nodeId, const double lo[3], const double h
     int32_t junction = Detach(tree, nodeId);
     SetBounds(tree->nodes + nodeId, lo, hi);
     Attach(tree, nodeId, junction);
+    Wear(tree);
 }
 
 void m3TreeSetMask(m3Tree* tree, int32_t nodeId, uint32_t mask)

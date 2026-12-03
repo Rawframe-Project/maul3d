@@ -229,8 +229,11 @@ get `m3Body_EnableFastRotation`. Settings are world state: the journal
 records them, a snapshot carries them, and the hash takes them in when
 they differ from their defaults.
 
-`m3World_RebuildBroadphase` rebuilds the broad-phase tree as a
-balanced tree over the live shapes. Building a level one shape at a time
-can leave the tree lopsided; one call afterwards makes queries faster.
-It changes no result, since the tree is not part of the hash and pairs
-are kept in a fixed order.
+The broad-phase tree grows lopsided as shapes are added, removed and
+moved, which slows queries and the search for pairs. A step rebuilds it
+as a balanced tree once as many shapes have changed as it holds, so a
+level built one shape at a time is rebuilt on its first step, and a
+world at rest never pays for it. `m3World_RebuildBroadphase` rebuilds it
+at once, for queries before the first step. Neither changes a result:
+the tree is not part of the hash, and pairs, hits and overlaps come in
+a fixed order whatever its shape.

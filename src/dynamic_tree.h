@@ -37,7 +37,7 @@ typedef struct m3Tree
     int32_t root;      // M3_TREE_NULL when empty
     int32_t freeList;  // head of the free chain
     int32_t nodeCount; // nodes in the tree
-    int32_t pad;
+    int32_t wear;      // leaves inserted, moved or removed since the last rebuild, up to capacity
 } m3Tree;
 
 // Deep enough for any AVL tree over an int32 node count.
