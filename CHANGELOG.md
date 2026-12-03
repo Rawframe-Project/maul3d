@@ -9,10 +9,22 @@ API, and an entry says what each changed result changes.
 
 ## [1.4.3](https://github.com/Rawframe-Project/maul3d/compare/v1.4.2...v1.4.3) (2026-11-29)
 
-
 ### Changed
 
-* **solver:** the substeps run as one task on the host's workers ([#475](https://github.com/Rawframe-Project/maul3d/issues/475)) ([0662617](https://github.com/Rawframe-Project/maul3d/commit/066261751ea249d917de0aa17ab3ad38fec7b296)), closes [#469](https://github.com/Rawframe-Project/maul3d/issues/469)
+- **A step hands its host two tasks instead of a few hundred.** The
+  solver's substeps now run as one task: each range the host runs
+  joins the others in working through the substeps' stages in order,
+  the joints and the integration included, and a range that finds
+  every part of a stage taken spins until the stage ends. It never
+  waits for a range that has not started, so any schedule finishes,
+  the ranges run inside `enqueueTask` or `finishTask` included. On a
+  job system that wakes a thread for each job, such as Jolt Physics'
+  `JobSystemThreadPool`, a step at eight threads takes 4.8 ms instead
+  of 31.7 ms in a pyramid of 1,240 boxes, and 9.1 ms instead of
+  27.5 ms for 160 ragdolls. Results do not change: no golden value
+  moves, and the snapshot, tape and container formats stay as they
+  were.
+  ([#475](https://github.com/Rawframe-Project/maul3d/pull/475))
 
 ## [1.4.2](https://github.com/Rawframe-Project/maul3d/compare/v1.4.1...v1.4.2) (2026-11-29)
 
