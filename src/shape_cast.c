@@ -132,7 +132,7 @@ static void CastPiece(SurfaceCast* sc, const m3Vec3* points, int32_t count, m3Ve
     input.sweepA = sc->surface;
     input.sweepB = sc->cast;
     input.maxFraction = ctx->best.hit ? ctx->best.fraction : 1.0f;
-    m3TOIOutput out = m3TimeOfImpact(&input);
+    m3TOIOutput out = m3CastTimeOfImpact(&input);
     if (out.state == m3_toiStateHit &&
         (!ctx->best.hit || out.fraction < ctx->best.fraction ||
          (out.fraction == ctx->best.fraction && shape < ctx->bestShape)))
@@ -288,7 +288,7 @@ static void ShapeCastTestShape(m3ShapeCastContext* ctx, int32_t shape)
     input.sweepB.q2 = m3MakeIdentityQuat();
     input.maxFraction = ctx->best.hit ? ctx->best.fraction : 1.0f;
 
-    m3TOIOutput out = m3TimeOfImpact(&input);
+    m3TOIOutput out = m3CastTimeOfImpact(&input);
     if (out.state == m3_toiStateHit &&
         (!ctx->best.hit || out.fraction < ctx->best.fraction ||
          (out.fraction == ctx->best.fraction && shape < ctx->bestShape)))

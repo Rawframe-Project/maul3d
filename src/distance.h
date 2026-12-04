@@ -89,4 +89,11 @@ typedef struct m3TOIOutput
 // reports overlapped.
 m3TOIOutput m3TimeOfImpact(const m3TOIInput* input);
 
+// Time of impact for sweeps that do not turn, as a shape cast's are: a
+// GJK ray cast (van den Bergen) of B's path against A's core grown by
+// the target distance. It keeps m3TimeOfImpact's target, tolerance and
+// stop rule and returns its states; a sweep that turns goes to
+// m3TimeOfImpact.
+m3TOIOutput m3CastTimeOfImpact(const m3TOIInput* input);
+
 #endif // MAUL3D_SRC_DISTANCE_H

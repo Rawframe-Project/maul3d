@@ -127,6 +127,7 @@ static float ReduceTriangle(Vertex a, Vertex b, Vertex c, Simplex* out)
     // Start from vertex a, so even non-finite input leaves a valid
     // simplex behind.
     Simplex edge;
+    memset(&edge, 0, sizeof(edge)); // gcc cannot see each use follows a write
     float best = Keep1(a, out);
     if (wc < 0.0f)
     {
@@ -486,4 +487,187 @@ m3TOIOutput m3TimeOfImpact(const m3TOIInput* input)
     output.state = m3_toiStateFailed;
     output.fraction = t;
     return output;
+}
+
+// --- Time of impact by ray cast ----------------------------------------
+
+// The cast in A's frame: B's pose at fraction 0 and the path it moves
+// along, with the distance a hit stops at.
+typedef struct RayCast
+{
+    m3DistanceInput in; // B placed at fraction 0
+    m3Vec3 path;        // B's motion over the whole sweep, frame A
+    m3Quat qA;          // A's rotation, to turn the normal back
+    float target;
+    float tolerance;
+    float maxFraction;
+} RayCast;
+
+static RayCast MakeRayCast(const m3TOIInput* input, const SweepFrame* fa, const SweepFrame* fb)
+{
+    RayCast rc;
+    rc.in.proxyA = input->proxyA;
+    rc.in.proxyB = input->proxyB;
+    m3Quat conjA = {-fa->q.x, -fa->q.y, -fa->q.z, fa->q.w};
+    rc.in.q = m3MulQuat(conjA, fb->q);
+    m3Vec3 startA = m3Sub3(input->sweepA.c1, fa->r);
+    m3Vec3 startB = m3Sub3(input->sweepB.c1, fb->r);
+    rc.in.p = m3InvRotateVec3(fa->q, m3Sub3(startB, startA));
+    rc.in.useRadii = false;
+    m3Vec3 moveA = m3Sub3(input->sweepA.c2, input->sweepA.c1);
+    m3Vec3 moveB = m3Sub3(input->sweepB.c2, input->sweepB.c1);
+    rc.path = m3InvRotateVec3(fa->q, m3Sub3(moveB, moveA));
+    rc.qA = fa->q;
+    const float linearSlop = 0.005f;
+    rc.target = m3MaxF(linearSlop, input->proxyA.radius + input->proxyB.radius - linearSlop);
+    rc.tolerance = 0.25f * linearSlop;
+    rc.maxFraction = input->maxFraction;
+    return rc;
+}
+
+// A vertex's difference point with B moved along the path to the
+// current fraction, less A.
+static void PlaceVertex(Vertex* v, m3Vec3 offset)
+{
+    v->w = m3Add3(m3Sub3(v->b, v->a), offset);
+}
+
+// Ends a ray cast at a fraction: overlapped at the start, else a hit
+// with the gap's direction as its normal, turned back into the world.
+static m3TOIOutput EndCast(const RayCast* rc, float lambda, m3Vec3 v)
+{
+    m3TOIOutput output;
+    output.state = lambda == 0.0f ? m3_toiStateOverlapped : m3_toiStateHit;
+    output.fraction = lambda;
+    output.normal = (m3Vec3){0.0f, 0.0f, 0.0f};
+    float length = m3Length3(v);
+    if (lambda > 0.0f && length > 0.0f)
+    {
+        output.normal = m3RotateVec3(rc->qA, m3MulSV3(1.0f / length, v));
+    }
+    return output;
+}
+
+// The gap at a fraction the cast has stopped at: GJK carried on from
+// the cast's simplex, without advancing, until a support point adds
+// nothing, so the normal is the gap's direction and not the simplex's.
+static m3Vec3 SettleGap(const RayCast* rc, Simplex* s, m3Vec3 v, m3Vec3 offset)
+{
+    for (int32_t iteration = 0; iteration < M3_MAX_GJK_ITERATIONS && s->count < 4; ++iteration)
+    {
+        float vv = m3Dot3(v, v);
+        if (!(vv > 0.0f))
+        {
+            break;
+        }
+        int32_t ia = Support(&rc->in.proxyA, v);
+        int32_t ib = Support(&rc->in.proxyB, m3InvRotateVec3(rc->in.q, m3Neg3(v)));
+        Vertex w = MakeVertex(&rc->in, ia, ib);
+        PlaceVertex(&w, offset);
+        if (Repeats(s, ia, ib) || vv - m3Dot3(v, w.w) <= 1.0e-6f * vv)
+        {
+            break;
+        }
+        s->v[s->count++] = w;
+        (void)Reduce(s);
+        v = Blend(s, 2);
+    }
+    return s->count == 4 ? (m3Vec3){0.0f, 0.0f, 0.0f} : v;
+}
+
+// The GJK ray cast: v is the nearest point of the simplex, B's moved core
+// less A's, to the origin, so |v| bounds the gap from above and v.w / |v|
+// from below, w the support point opposite v. A plane that keeps the
+// cores more than the target apart advances the fraction to where B's
+// path meets it; otherwise w joins the simplex. The advance never passes
+// the first fraction the cores come within the target, and the cast
+// stops, as m3TimeOfImpact does, once the gap is within the target plus
+// the tolerance: overlapped at the start, else a hit. At the start it
+// advances only once the gap is known to be wider than that.
+static m3TOIOutput CastRay(const RayCast* rc)
+{
+    m3TOIOutput output;
+    output.state = m3_toiStateFailed;
+    output.fraction = 0.0f;
+    output.normal = (m3Vec3){0.0f, 0.0f, 0.0f};
+    float lambda = 0.0f;
+    Simplex s;
+    s.count = 0;
+    m3Vec3 v = MakeVertex(&rc->in, 0, 0).w;
+    float limit = rc->target + rc->tolerance;
+    for (int32_t iteration = 0; iteration < 64; ++iteration)
+    {
+        float vv = m3Dot3(v, v);
+        if (s.count == 4 || vv < limit * limit)
+        {
+            // Within the target and the tolerance: overlapped at the
+            // start, else the hit, its normal the settled gap's.
+            m3Vec3 gap = lambda > 0.0f ? SettleGap(rc, &s, v, m3MulSV3(lambda, rc->path)) : v;
+            return EndCast(rc, lambda, s.count == 4 ? (m3Vec3){0.0f, 0.0f, 0.0f} : gap);
+        }
+        int32_t ia = Support(&rc->in.proxyA, v);
+        int32_t ib = Support(&rc->in.proxyB, m3InvRotateVec3(rc->in.q, m3Neg3(v)));
+        Vertex w = MakeVertex(&rc->in, ia, ib);
+        PlaceVertex(&w, m3MulSV3(lambda, rc->path));
+        float length = sqrtf(vv);
+        float vw = m3Dot3(v, w.w);
+        bool repeats = Repeats(&s, ia, ib);
+        bool spent = repeats || vv - vw <= 1.0e-6f * vv;
+        bool separated = vw > rc->target * length;
+        if (separated && (lambda > 0.0f || vw >= limit * length || spent))
+        {
+            float closing = -m3Dot3(v, rc->path);
+            if (!(closing > 0.0f))
+            {
+                output.state = m3_toiStateSeparated; // the gap cannot shrink
+                return output;
+            }
+            float next = lambda + (vw - rc->target * length) / closing;
+            if (next != lambda)
+            {
+                lambda = next;
+                // Only past maxFraction: a hit at exactly that fraction is
+                // a tie with the caller's best, which its own rule breaks.
+                if (lambda > rc->maxFraction)
+                {
+                    output.state = m3_toiStateSeparated;
+                    return output;
+                }
+                m3Vec3 offset = m3MulSV3(lambda, rc->path);
+                for (int32_t i = 0; i < s.count; ++i)
+                {
+                    PlaceVertex(&s.v[i], offset);
+                }
+                PlaceVertex(&w, offset);
+            }
+            else if (spent)
+            {
+                return EndCast(rc, lambda, v); // the plane is the target, to rounding
+            }
+        }
+        else if (spent && !separated)
+        {
+            return EndCast(rc, lambda, v); // v is the gap, within the target
+        }
+        if (!repeats)
+        {
+            s.v[s.count++] = w;
+        }
+        (void)Reduce(&s);
+        v = Blend(&s, 2);
+    }
+    output.fraction = lambda;
+    return output;
+}
+
+m3TOIOutput m3CastTimeOfImpact(const m3TOIInput* input)
+{
+    SweepFrame fa = MakeSweepFrame(&input->sweepA);
+    SweepFrame fb = MakeSweepFrame(&input->sweepB);
+    if (!fa.still || !fb.still)
+    {
+        return m3TimeOfImpact(input);
+    }
+    RayCast rc = MakeRayCast(input, &fa, &fb);
+    return CastRay(&rc);
 }
