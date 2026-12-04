@@ -8,9 +8,11 @@
 // every step, must reach the same hash every step and give the same
 // answers, ties included: the pair table's order and overflow, the
 // frozen buffer, continuous collision, and closest, all-hits and overlap
-// queries. And the tree's wear is state: a world restored before a
-// rebuild rebuilds on the same step as the one it was taken of, so the
-// two write the same snapshot bytes after it.
+// queries. A closest cast skips the leaves it cannot reach before the
+// hit it holds, and answers as if it had tested every shape. And the
+// tree's wear is state: a world restored before a rebuild rebuilds on
+// the same step as the one it was taken of, so the two write the same
+// snapshot bytes after it.
 
 #include "helpers.h"
 #include "test_harness.h"
@@ -20,6 +22,7 @@
 #include "maul3d/shape.h"
 #include "maul3d/world.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -227,6 +230,168 @@ static void TestTreeShapeChangesNothing(void)
     m3DestroyWorld(kept);
 }
 
+enum
+{
+    k_crowd = 64, // one category bit a shape
+    k_crowdCasts = 300
+};
+
+static uint32_t s_seed = 12345u;
+
+static float Uniform(float lo, float hi)
+{
+    s_seed = s_seed * 1664525u + 1013904223u;
+    return lo + (hi - lo) * (float)(s_seed >> 8) / 16777216.0f;
+}
+
+static m3Quat RandomRotation(void)
+{
+    m3Quat q = {Uniform(-1.0f, 1.0f), Uniform(-1.0f, 1.0f), Uniform(-1.0f, 1.0f),
+                Uniform(0.1f, 1.0f)};
+    float n = sqrtf(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+    return (m3Quat){q.x / n, q.y / n, q.z / n, q.w / n};
+}
+
+// Sixty-four shapes of every convex kind packed into a 6 m cube, half of
+// them a grid of touching boxes whose faces and seams tie, each in its own
+// category, so a filter can see one at a time.
+static m3World* BuildCrowd(void)
+{
+    m3WorldDef def = YardDef();
+    m3World* world = NewWorld(&def);
+    static const m3Vec3 corners[8] = {{-0.3f, -0.2f, -0.25f}, {0.3f, -0.2f, -0.25f},
+                                      {0.0f, 0.35f, -0.25f},  {0.0f, 0.0f, 0.4f},
+                                      {-0.2f, 0.1f, 0.2f},    {0.25f, -0.15f, 0.15f},
+                                      {0.1f, 0.3f, 0.1f},     {-0.1f, -0.3f, 0.0f}};
+    for (int32_t i = 0; i < k_crowd; ++i)
+    {
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = i % 3 == 0 ? m3_dynamicBody : m3_staticBody;
+        bd.gravityScale = 0.0f;
+        m3ShapeDef sd = m3DefaultShapeDef();
+        sd.categoryBits = 1ull << i;
+        if (i < k_crowd / 2)
+        {
+            bd.position = (m3Pos3){-1.5 + (double)(i % 4), -1.5 + (double)((i / 4) % 4),
+                                   -0.5 + (double)(i / 16)};
+            m3BodyId body = NewBody(world, &bd);
+            (void)NewBoxShape(world, body, &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
+            continue;
+        }
+        bd.position = (m3Pos3){(double)Uniform(-3.0f, 3.0f), (double)Uniform(-3.0f, 3.0f),
+                               (double)Uniform(1.5f, 3.0f)};
+        bd.rotation = RandomRotation();
+        m3BodyId body = NewBody(world, &bd);
+        if (i % 4 == 0)
+        {
+            m3Sphere ball = {{0.0f, 0.0f, 0.0f}, Uniform(0.1f, 0.5f)};
+            (void)NewSphereShape(world, body, &sd, &ball);
+        }
+        else if (i % 4 == 1)
+        {
+            m3Capsule rod = {{-0.3f, 0.0f, 0.0f}, {0.3f, 0.0f, 0.0f}, Uniform(0.05f, 0.3f)};
+            (void)NewCapsuleShape(world, body, &sd, &rod);
+        }
+        else if (i % 4 == 2)
+        {
+            (void)NewHullShape(world, body, &sd, corners, 8);
+        }
+        else
+        {
+            (void)NewBoxShape(world, body, &sd,
+                              (m3Vec3){Uniform(0.05f, 0.6f), Uniform(0.05f, 0.6f), 0.1f});
+        }
+    }
+    return world;
+}
+
+// One cast of the kind given: a sphere, a turned box or a capsule.
+static bool CastOne(const m3World* world, int32_t kind, m3Pos3 from, m3Vec3 along, float size,
+                    m3Quat turn, m3QueryFilter filter, m3CastHit* hit)
+{
+    if (kind == 0)
+    {
+        return m3World_CastSphereClosest(world, from, size, along, filter, hit);
+    }
+    if (kind == 1)
+    {
+        return m3World_CastBoxClosest(world, from, (m3Vec3){size, 0.5f * size, 0.25f}, turn, along,
+                                      filter, hit);
+    }
+    return m3World_CastCapsuleClosest(world, from, (m3Vec3){0.0f, -size, 0.0f},
+                                      (m3Vec3){0.0f, size, 0.0f}, 0.5f * size, along, filter, hit);
+}
+
+// Every closest cast across the crowd answers as the closest of the
+// casts that see one shape each: the lowest fraction, ties to the lower
+// shape, bit for bit. Half run along the grid's axes through its faces
+// and seams, where hits tie.
+static void TestClosestCastsSkipOnlyWhatCannotWin(void)
+{
+    m3World* world = BuildCrowd();
+    m3QueryFilter all = m3DefaultQueryFilter();
+    int32_t mismatches = 0;
+    int32_t hits = 0;
+    int32_t ties = 0;
+    for (int32_t c = 0; c < k_crowdCasts; ++c)
+    {
+        int32_t kind = c % 3;
+        float size = Uniform(0.05f, 0.4f);
+        m3Quat turn = RandomRotation();
+        m3Pos3 from;
+        m3Vec3 along;
+        if (c % 2 == 0)
+        {
+            from = (m3Pos3){(double)Uniform(-5.0f, 5.0f), (double)Uniform(-5.0f, 5.0f), 8.0};
+            along = (m3Vec3){Uniform(-6.0f, 6.0f), Uniform(-6.0f, 6.0f), Uniform(-16.0f, -6.0f)};
+        }
+        else
+        {
+            // Down a grid line or a seam between two columns.
+            from = (m3Pos3){-2.0 + 0.5 * (double)(c % 9), -2.0 + 0.5 * (double)((c / 9) % 9), 6.0};
+            along = (m3Vec3){0.0f, 0.0f, -12.0f};
+        }
+        m3CastHit full;
+        bool hit = CastOne(world, kind, from, along, size, turn, all, &full);
+        m3CastHit best;
+        memset(&best, 0, sizeof(best));
+        bool bestHit = false;
+        int32_t bestShape = -1;
+        int32_t bestTies = 0;
+        for (int32_t i = 0; i < k_crowd; ++i)
+        {
+            m3QueryFilter one = {all.categoryBits, 1ull << i};
+            m3CastHit single;
+            if (!CastOne(world, kind, from, along, size, turn, one, &single))
+            {
+                continue;
+            }
+            if (bestHit && single.fraction == best.fraction)
+            {
+                ++bestTies;
+            }
+            if (!bestHit || single.fraction < best.fraction)
+            {
+                best = single;
+                bestHit = true;
+                bestShape = i;
+                bestTies = 0;
+            }
+        }
+        hits += bestHit ? 1 : 0;
+        ties += bestTies > 0 ? 1 : 0;
+        bool same = hit == bestHit && (!hit || (SameHit(&full, &best) && bestShape >= 0));
+        if (!same && mismatches++ == 0)
+        {
+            printf("  cast %d (kind %d) parts from the shapes one at a time\n", c, kind);
+        }
+    }
+    printf("  %d of %d casts hit, %d of them on a tie\n", hits, k_crowdCasts, ties);
+    CHECK(hits > k_crowdCasts / 2 && ties > 10, "the casts hit the crowd, many on ties");
+    CHECK(mismatches == 0, "a closest cast answers as the closest of every shape's own cast");
+    m3DestroyWorld(world);
+}
+
 static unsigned char* TakeSnapshot(const m3World* world, int64_t* sizeOut)
 {
     int64_t size = m3World_GetSnapshotSize(world);
@@ -305,6 +470,7 @@ static void TestRestoreRebuildsOnTheSameStep(void)
 int main(void)
 {
     TestTreeShapeChangesNothing();
+    TestClosestCastsSkipOnlyWhatCannotWin();
     TestRestoreRebuildsOnTheSameStep();
     if (s_failures == 0)
     {

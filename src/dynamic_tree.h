@@ -83,6 +83,35 @@ void m3TreeQuery(const m3Tree* tree, const double lo[3], const double hi[3], m3T
 void m3TreeQueryMask(const m3Tree* tree, const double lo[3], const double hi[3], uint32_t mask,
                      m3TreeQueryFunction fn, void* context);
 
+/// A sweep's leaf test: it tests the leaf and returns the fraction the
+/// sweep still has to reach, no more than it was given.
+typedef float (*m3TreeSweepFunction)(int32_t userData, void* context);
+
+/// Visits the leaves a box swept from origin along delta could reach, the
+/// box grown by pad on every side, nearest entry first. A leaf or subtree
+/// the sweep enters only past the fraction is skipped, and each leaf's
+/// test lowers the fraction to what it returns, starting at
+/// maxFraction. A leaf entered exactly at the fraction is still visited.
+/// Which leaves are visited follows the tree's shape, so a caller keeps
+/// a result that a skipped leaf could not have changed: a closest hit
+/// with ties to the lower index.
+void m3TreeSweep(const m3Tree* tree, const double origin[3], const double delta[3], double pad,
+                 float maxFraction, m3TreeSweepFunction fn, void* context);
+
+/// The pad a closest shape cast sweeps with: the query's own extent, two
+/// linear slops for a time of impact that stops as much as a slop short
+/// of the surface it meets, and a hundred-thousandth of the sweep's
+/// length for the rounding of a hit computed in float.
+static inline double m3SweepPad(const double delta[3], double extent)
+{
+    double length = 0.0;
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        length += delta[k] < 0.0 ? -delta[k] : delta[k];
+    }
+    return extent + 2.0 * 0.005 + 1.0e-5 * length;
+}
+
 /// Rebuilds the whole tree top down from leaf bounds and payloads given
 /// in canonical order: a median split along the axis where the centroids
 /// spread widest (ties keep the input order), so the shape is a pure

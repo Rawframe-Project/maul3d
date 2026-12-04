@@ -368,13 +368,52 @@ static float Reach(const m3DistanceProxy* proxy, m3Vec3 localCenter)
     return reach;
 }
 
+// A sweep's frame for one time of impact. A sweep whose two rotations
+// are equal does not turn: each q2 - q1 is an exact zero, so its
+// interpolated rotation, and its center rotated by it, come out the same
+// bits at every time t >= 0, and they are worked out once instead of at
+// every step of the advance.
+typedef struct SweepFrame
+{
+    bool still;
+    m3Quat q;
+    m3Vec3 r;
+} SweepFrame;
+
+static SweepFrame MakeSweepFrame(const m3Sweep* sweep)
+{
+    SweepFrame frame;
+    m3Quat q1 = sweep->q1;
+    m3Quat q2 = sweep->q2;
+    frame.still = q1.x == q2.x && q1.y == q2.y && q1.z == q2.z && q1.w == q2.w;
+    frame.q = m3GetSweepTransform(sweep, 0.0f).q;
+    frame.r = m3RotateVec3(frame.q, sweep->localCenter);
+    return frame;
+}
+
+// m3GetSweepTransform, bit for bit, reusing a still sweep's rotation.
+static m3Transform SweepTransformAt(const m3Sweep* sweep, const SweepFrame* frame, float t)
+{
+    if (!frame->still)
+    {
+        return m3GetSweepTransform(sweep, t);
+    }
+    m3Transform transform;
+    transform.q = frame->q;
+    m3Vec3 c = m3Add3(sweep->c1, m3MulSV3(t, m3Sub3(sweep->c2, sweep->c1)));
+    transform.p.x = (double)(c.x - frame->r.x);
+    transform.p.y = (double)(c.y - frame->r.y);
+    transform.p.z = (double)(c.z - frame->r.z);
+    return transform;
+}
+
 // The core distance of the two proxies at sweep time t, with the normal
 // turned into the sweep frame.
 static m3DistanceOutput DistanceAt(const m3TOIInput* input, const m3Sweep* sweepA,
-                                   const m3Sweep* sweepB, float t)
+                                   const m3Sweep* sweepB, const SweepFrame frames[2], float t)
 {
-    m3Transform xfA = m3GetSweepTransform(sweepA, t);
-    m3Transform xfB = m3GetSweepTransform(sweepB, t);
+    m3Transform xfA = SweepTransformAt(sweepA, &frames[0], t);
+    m3Transform xfB = SweepTransformAt(sweepB, &frames[1], t);
     m3DistanceInput in;
     in.proxyA = input->proxyA;
     in.proxyB = input->proxyB;
@@ -411,12 +450,17 @@ m3TOIOutput m3TimeOfImpact(const m3TOIInput* input)
     float target = m3MaxF(linearSlop, input->proxyA.radius + input->proxyB.radius - linearSlop);
     float tolerance = 0.25f * linearSlop;
     m3Vec3 velocity = m3Sub3(m3Sub3(sweepB.c2, sweepB.c1), m3Sub3(sweepA.c2, sweepA.c1));
-    float spin = m3SweepAngularRateBound(&sweepA) * Reach(&input->proxyA, sweepA.localCenter) +
-                 m3SweepAngularRateBound(&sweepB) * Reach(&input->proxyB, sweepB.localCenter);
+    // A rate of exactly zero contributes +0 whatever the reach, so the
+    // reach is measured only for a sweep that turns.
+    float rateA = m3SweepAngularRateBound(&sweepA);
+    float rateB = m3SweepAngularRateBound(&sweepB);
+    float spin = (rateA != 0.0f ? rateA * Reach(&input->proxyA, sweepA.localCenter) : 0.0f) +
+                 (rateB != 0.0f ? rateB * Reach(&input->proxyB, sweepB.localCenter) : 0.0f);
+    SweepFrame frames[2] = {MakeSweepFrame(&sweepA), MakeSweepFrame(&sweepB)};
     float t = 0.0f;
     for (int32_t iteration = 0; iteration < 64; ++iteration)
     {
-        m3DistanceOutput d = DistanceAt(input, &sweepA, &sweepB, t);
+        m3DistanceOutput d = DistanceAt(input, &sweepA, &sweepB, frames, t);
         if (d.distance < target + tolerance)
         {
             output.state = iteration == 0 ? m3_toiStateOverlapped : m3_toiStateHit;

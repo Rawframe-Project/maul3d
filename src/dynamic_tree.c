@@ -460,6 +460,103 @@ void m3TreeQueryMask(const m3Tree* tree, const double lo[3], const double hi[3],
     }
 }
 
+// The fraction in [0, limit] at which origin + t * delta enters the
+// node's box grown by pad, or a value past limit when it never does.
+static double SweepEntry(const m3TreeNode* node, const double origin[3], const double delta[3],
+                         const double inverse[3], double pad, double limit)
+{
+    double enter = 0.0;
+    double leave = limit;
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        double lo = node->lo[k] - pad;
+        double hi = node->hi[k] + pad;
+        if (delta[k] == 0.0)
+        {
+            if (origin[k] < lo || origin[k] > hi)
+            {
+                return limit + 1.0;
+            }
+            continue;
+        }
+        double t1 = (lo - origin[k]) * inverse[k];
+        double t2 = (hi - origin[k]) * inverse[k];
+        double near = t1 < t2 ? t1 : t2;
+        double far = t1 < t2 ? t2 : t1;
+        enter = near > enter ? near : enter;
+        leave = far < leave ? far : leave;
+        if (enter > leave)
+        {
+            return limit + 1.0;
+        }
+    }
+    return enter;
+}
+
+typedef struct SweepItem
+{
+    int32_t node;
+    double entry;
+} SweepItem;
+
+void m3TreeSweep(const m3Tree* tree, const double origin[3], const double delta[3], double pad,
+                 float maxFraction, m3TreeSweepFunction fn, void* context)
+{
+    if (tree->root == M3_TREE_NULL)
+    {
+        return;
+    }
+    double inverse[3];
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        inverse[k] = delta[k] != 0.0 ? 1.0 / delta[k] : 0.0;
+    }
+    float fraction = maxFraction;
+    SweepItem stack[M3_TREE_STACK_CAPACITY];
+    int32_t top = 0;
+    const m3TreeNode* nodes = tree->nodes;
+    double rootEntry =
+        SweepEntry(nodes + tree->root, origin, delta, inverse, pad, (double)fraction);
+    if (rootEntry <= (double)fraction)
+    {
+        stack[top++] = (SweepItem){tree->root, rootEntry};
+    }
+    while (top > 0)
+    {
+        SweepItem item = stack[--top];
+        if (item.entry > (double)fraction)
+        {
+            continue; // a nearer leaf has since cut the sweep short
+        }
+        const m3TreeNode* node = nodes + item.node;
+        if (node->height == 0)
+        {
+            fraction = fn(node->userData, context);
+            continue;
+        }
+        // The nearer child goes on top, so it is tested first.
+        SweepItem a = {node->child1, SweepEntry(nodes + node->child1, origin, delta, inverse, pad,
+                                                (double)fraction)};
+        SweepItem b = {node->child2, SweepEntry(nodes + node->child2, origin, delta, inverse, pad,
+                                                (double)fraction)};
+        if (b.entry < a.entry)
+        {
+            SweepItem swap = a;
+            a = b;
+            b = swap;
+        }
+        M3_ASSERT(top + 2 <= M3_TREE_STACK_CAPACITY);
+        if (b.entry <= (double)fraction)
+        {
+            stack[top++] = b;
+        }
+        if (a.entry <= (double)fraction)
+        {
+            stack[top++] = a;
+        }
+    }
+}
+
 bool m3TreeOverlaps(const m3Tree* tree, int32_t nodeId, const double lo[3], const double hi[3])
 {
     ASSERT_LEAF(tree, nodeId);
