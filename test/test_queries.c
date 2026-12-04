@@ -182,7 +182,7 @@ static void TestCastHitContract(void)
         {
             m3Vec3 t = aim == 1 ? up : (aim == 3 ? (m3Vec3){0.0f, NAN, 0.0f} : down);
             // A stale hit the cast must not leave behind.
-            m3CastHit hit = {{77u, 5u}, {1.0, 2.0, 3.0}, {4.0f, 5.0f, 6.0f}, 0.25f};
+            m3CastHit hit = {{77u, 5u}, {1.0, 2.0, 3.0}, {4.0f, 5.0f, 6.0f}, 0.25f, 9};
             const m3CastHit zero = {0};
             m3CastHit* out = aim == 2 ? NULL : &hit;
             uint64_t misuse = m3World_GetCounters(world).misuseCount;

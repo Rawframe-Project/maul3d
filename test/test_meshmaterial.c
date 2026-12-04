@@ -213,12 +213,65 @@ static void TestPaintJournaledWithoutMemory(void)
     m3DestroyWorld(world);
 }
 
+// A hit on a painted mesh names the struck triangle's group: rays,
+// the all-hits ray and shape casts alike, and 0 on any other shape. The
+// quad's first triangle covers x > z, its second z > x.
+static void TestHitsReportTheMaterial(void)
+{
+    m3WorldDef wd = m3DefaultWorldDef();
+    wd.bodyCapacity = 8;
+    wd.shapeCapacity = 8;
+    m3World* world = NewWorld(&wd);
+    m3ShapeId floor = Quad(world);
+    m3MeshSurfaceMaterial mats[3];
+    memset(mats, 0, sizeof(mats));
+    const uint8_t tri[2] = {2, 1};
+    m3MeshShape_SetMaterials(world, floor, mats, 3, tri);
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.position = (m3Pos3){10.0, 0.5, 0.0};
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3ShapeId block = NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
+    m3QueryFilter filter = m3DefaultQueryFilter();
+    const m3Vec3 down = {0.0f, -10.0f, 0.0f};
+    const struct
+    {
+        m3Pos3 top;
+        int32_t material;
+        m3ShapeId shape;
+    } cases[] = {
+        {{1.5, 5.0, -1.5}, 2, floor},
+        {{-1.5, 5.0, 1.5}, 1, floor},
+        {{10.0, 5.0, 0.0}, 0, block},
+    };
+    for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); ++c)
+    {
+        m3CastHit hit;
+        bool got = m3World_CastRayClosest(world, cases[c].top, down, filter, &hit);
+        CHECK(got && hit.shapeId.index1 == cases[c].shape.index1 &&
+                  hit.material == cases[c].material,
+              "a closest ray names the material it struck");
+        got = m3World_CastSphereClosest(world, cases[c].top, 0.2f, down, filter, &hit);
+        CHECK(got && hit.shapeId.index1 == cases[c].shape.index1 &&
+                  hit.material == cases[c].material,
+              "and so does a sphere cast");
+        m3CastHit all[4];
+        int32_t count = m3World_CastRayAll(world, cases[c].top, down, filter, all, 4);
+        CHECK(count == 1 && all[0].material == cases[c].material, "and the all-hits ray");
+    }
+    m3CastHit miss;
+    CHECK(!m3World_CastRayClosest(world, (m3Pos3){50.0, 5.0, 0.0}, down, filter, &miss) &&
+              miss.material == 0,
+          "a miss leaves the material zero");
+    m3DestroyWorld(world);
+}
+
 int main(void)
 {
     TestPaintedFriction();
     TestConveyorTriangle();
     TestPaintWalls();
     TestPaintJournaledWithoutMemory();
+    TestHitsReportTheMaterial();
     if (s_failures == 0)
     {
         printf("test_meshmaterial: all passed\n");

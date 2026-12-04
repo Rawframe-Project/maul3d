@@ -394,6 +394,7 @@ namespace Maul3D
         public Pos3 Point;
         public Vec3 Normal;
         public float Fraction;
+        public int Material;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -589,7 +590,7 @@ namespace Maul3D
             Check<MotorJointDef>(68);
             Check<GearJointDef>(52);
             Check<PulleyJointDef>(104);
-            Check<CastHit>(48);
+            Check<CastHit>(56);
             Check<QueryFilter>(16);
             Check<Version>(6);
             Check<Allocator>(24);

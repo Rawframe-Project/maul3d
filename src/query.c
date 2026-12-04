@@ -68,7 +68,8 @@ static void RayAllInsert(m3RayAllContext* ctx, const m3CastResult* hit, int32_t 
     {
         ctx->hits[k] = ctx->hits[k - 1];
     }
-    ctx->hits[pos] = (m3CastHit){hit->shapeId, hit->point, hit->normal, hit->fraction};
+    ctx->hits[pos] =
+        (m3CastHit){hit->shapeId, hit->point, hit->normal, hit->fraction, hit->material};
     if (ctx->count < ctx->capacity)
     {
         ctx->count += 1;

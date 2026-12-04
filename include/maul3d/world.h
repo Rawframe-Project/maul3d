@@ -801,6 +801,11 @@ extern "C"
         m3Pos3 point;   // the world hit point
         m3Vec3 normal;  // the world surface normal; zero on initial overlap
         float fraction; // the hit is origin + fraction * translation
+        /// The material group of the mesh triangle struck, as
+        /// m3MeshShape_SetMaterials painted it (0 on an unpainted mesh),
+        /// so a hit can tell grass from rock on one mesh; 0 on any other
+        /// shape.
+        int32_t material;
     } m3CastHit;
 
     /// The mover toolkit: pure queries and a pure plane

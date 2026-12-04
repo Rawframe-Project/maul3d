@@ -25,6 +25,7 @@ typedef struct m3RayLocalHit
     float fraction; // along the full translation
     m3Vec3 normal;  // body frame
     int hit;
+    int32_t material; // a mesh triangle's material group, else 0
 } m3RayLocalHit;
 
 // A circle about a center, in a plane that holds the ray, met in the
@@ -48,7 +49,7 @@ typedef struct m3RayLocalHit
 // maul2d casts at circles in the same form.
 static m3RayLocalHit RayCircle(m3Vec3 m, m3Vec3 d, float radius, m3Vec3* offsetOut)
 {
-    m3RayLocalHit out = {0.0f, {0.0f, 0.0f, 0.0f}, 0};
+    m3RayLocalHit out = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
     // The direction scaled by its largest component first, so no square
     // of the translation overflows.
     float scale = m3MaxF(m3AbsF(d.x), m3MaxF(m3AbsF(d.y), m3AbsF(d.z)));
@@ -92,7 +93,7 @@ static m3RayLocalHit RayCircle(m3Vec3 m, m3Vec3 d, float radius, m3Vec3* offsetO
 // A ray that starts inside or on the surface has no front-face hit.
 static m3RayLocalHit RaySphere(m3Vec3 o, m3Vec3 d, m3Vec3 center, float radius)
 {
-    m3RayLocalHit out = {0.0f, {0.0f, 0.0f, 0.0f}, 0};
+    m3RayLocalHit out = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
     m3Vec3 m = m3Sub3(o, center);
     if (m3Dot3(m, m) <= radius * radius)
     {
@@ -107,7 +108,7 @@ static m3RayLocalHit RaySphere(m3Vec3 o, m3Vec3 d, m3Vec3 center, float radius)
 // the plane across the axis, kept between the cap planes.
 static m3RayLocalHit RayCapsule(m3Vec3 o, m3Vec3 d, m3Vec3 p1, m3Vec3 p2, float radius)
 {
-    m3RayLocalHit best = {0.0f, {0.0f, 0.0f, 0.0f}, 0};
+    m3RayLocalHit best = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
     m3Vec3 axis = m3Sub3(p2, p1);
     float axisLen2 = m3Dot3(axis, axis);
 
@@ -150,7 +151,7 @@ static m3RayLocalHit RayCapsule(m3Vec3 o, m3Vec3 d, m3Vec3 p1, m3Vec3 p2, float 
 // front-facing planes, exit on back-facing); classic slab logic.
 static m3RayLocalHit RayHull(m3Vec3 o, m3Vec3 d, const m3HullData* hull)
 {
-    m3RayLocalHit out = {0.0f, {0.0f, 0.0f, 0.0f}, 0};
+    m3RayLocalHit out = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
     float tEnter = 0.0f;
     float tExit = 1.0f;
     m3Vec3 enterNormal = {0.0f, 0.0f, 0.0f};
@@ -206,7 +207,7 @@ static m3RayLocalHit RayHull(m3Vec3 o, m3Vec3 d, const m3HullData* hull)
 // keep tie winners at the lowest box index.
 static m3RayLocalHit RayVoxel(m3Vec3 o, m3Vec3 d, const m3VoxelSurface* surface, float cellSize)
 {
-    m3RayLocalHit best = {0.0f, {0.0f, 0.0f, 0.0f}, 0};
+    m3RayLocalHit best = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
     m3Vec3 end = m3Add3(o, d);
     m3Vec3 blo = {m3MinF(o.x, end.x), m3MinF(o.y, end.y), m3MinF(o.z, end.z)};
     m3Vec3 bhi = {m3MaxF(o.x, end.x), m3MaxF(o.y, end.y), m3MaxF(o.z, end.z)};
@@ -285,7 +286,7 @@ static m3RayLocalHit RayVoxel(m3Vec3 o, m3Vec3 d, const m3VoxelSurface* surface,
 
 static m3RayLocalHit RayMesh(m3Vec3 o, m3Vec3 d, const m3MeshData* mesh, const m3MeshBvh* bvh)
 {
-    m3RayLocalHit best = {0.0f, {0.0f, 0.0f, 0.0f}, 0};
+    m3RayLocalHit best = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
     // Segment box gather: a hit point lies on the segment and
     // in the triangle, so it lies in both boxes; the pruned set is a
     // safe superset and ascending order keeps tie winners identical.
@@ -330,6 +331,7 @@ static m3RayLocalHit RayMesh(m3Vec3 o, m3Vec3 d, const m3MeshData* mesh, const m
         best.fraction = tHit;
         best.normal = m3Normalize3(n);
         best.hit = 1;
+        best.material = mesh->triMaterials[t];
     }
     return best;
 }
@@ -340,7 +342,7 @@ static m3RayLocalHit RayHeightField(m3Vec3 o, m3Vec3 d, const m3HeightFieldData*
     // each contributes its two parity triangles to the same
     // front-face test the mesh path runs. A long diagonal ray
     // scans its whole span box, which is simple and deterministic.
-    m3RayLocalHit best = {0.0f, {0.0f, 0.0f, 0.0f}, 0};
+    m3RayLocalHit best = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
     m3Vec3 end = m3Add3(o, d);
     float inv = 1.0f / hf->cellSize;
     int32_t cx0 = m3CellFromF(floorf(m3MinF(o.x, end.x) * inv), 2.0e9f);
@@ -436,7 +438,7 @@ static void RayTestShape(m3RayCastContext* ctx, int32_t shape)
     m3Vec3 o = m3InvRotateVec3(xf->q, rel);
     m3Vec3 d = m3InvRotateVec3(xf->q, ctx->translation);
 
-    m3RayLocalHit local = {0.0f, {0.0f, 0.0f, 0.0f}, 0};
+    m3RayLocalHit local = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
     uint8_t type = world->shapes.shapeType[shape];
     if (type == (uint8_t)m3_sphereShape)
     {
@@ -499,6 +501,7 @@ static void RayTestShape(m3RayCastContext* ctx, int32_t shape)
     ctx->best.point.y = ctx->origin.y + (double)(local.fraction * ctx->translation.y);
     ctx->best.point.z = ctx->origin.z + (double)(local.fraction * ctx->translation.z);
     ctx->best.shapeId = (m3ShapeId){shape + 1, world->shapes.shapePool.generations[shape]};
+    ctx->best.material = local.material;
     ctx->bestShape = shape;
 }
 
