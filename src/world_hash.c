@@ -71,7 +71,8 @@ enum
     M3_HASH_KEY_POOL_IDS = 4,
     M3_HASH_KEY_GENERIC_SPRINGS = 5,
     M3_HASH_KEY_DOMINANCE = 6,
-    M3_HASH_KEY_GENERIC_LIMIT_SOFTNESS = 7
+    M3_HASH_KEY_GENERIC_LIMIT_SOFTNESS = 7,
+    M3_HASH_KEY_HEIGHT_FIELD_PAINT = 8
 };
 
 static uint64_t HashKey(uint64_t h, int32_t slot, uint8_t field)
@@ -556,6 +557,35 @@ static uint64_t HashMeshMaterials(const m3World* world, uint64_t h)
     return h;
 }
 
+// A height field's paint folds off its default (no materials and no
+// hole), keyed by slot: the step reads its holes and its groups.
+static uint64_t HashHeightFieldPaint(const m3World* world, uint64_t h)
+{
+    for (int32_t i = 0; i < world->heightFields.hfPool.maxIndex; ++i)
+    {
+        const m3HeightFieldData* hf = &world->heightFields.hfData[i];
+        int32_t cells = m3HeightFieldCellCount(hf);
+        if (world->heightFields.hfPool.alive[i] == 0 || cells == 0)
+        {
+            continue;
+        }
+        bool painted = hf->materialCount != 0;
+        for (int32_t c = 0; c < cells && !painted; ++c)
+        {
+            painted = hf->cellMaterials[c] != 0;
+        }
+        if (!painted)
+        {
+            continue;
+        }
+        h = HashKey(h, i, M3_HASH_KEY_HEIGHT_FIELD_PAINT);
+        h = m3Hash64(h, &hf->materialCount, 4);
+        h = m3Hash64(h, hf->materials, (int64_t)sizeof(hf->materials));
+        h = m3Hash64(h, hf->cellMaterials, cells);
+    }
+    return h;
+}
+
 static uint64_t HashJoints(const m3World* world, uint64_t h)
 {
     int32_t maxJoint = world->joints.jointPool.maxIndex;
@@ -695,6 +725,7 @@ static M3_NOINLINE uint64_t WorldHashWorker(const m3World* world)
     h = HashVehicles(world, h);
     h = HashVoxels(world, h);
     h = HashMeshMaterials(world, h);
+    h = HashHeightFieldPaint(world, h);
     h = HashJoints(world, h);
     h = HashWater(world, h);
     h = HashContacts(world, h);

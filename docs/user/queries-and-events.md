@@ -41,10 +41,11 @@ if (found)
   hit it returns true and fills in the shape, the world point, the
   surface normal and the fraction of the translation travelled; on a
   miss or a refusal it returns false and leaves the hit zeroed, so no
-  earlier hit survives. On a mesh, `material` is the material group of
-  the triangle hit, as `m3MeshShape_SetMaterials` painted it, so one
-  terrain mesh can tell grass from rock for a footstep or an impact; it
-  is 0 on every other shape.
+  earlier hit survives. On a mesh or a height field, `material` is the
+  material group of the triangle or cell hit, as
+  `m3MeshShape_SetMaterials` or `m3HeightFieldShape_SetMaterials`
+  painted it, so one terrain can tell grass from rock for a footstep or
+  an impact; it is 0 on every other shape.
 - **Points.** `m3World_TestPoint` says whether a point is inside a
   shape. A plane is a solid half-space and a voxel chunk's cells are
   solid; a mesh is an open surface, with no inside.

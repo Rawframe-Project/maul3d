@@ -196,6 +196,10 @@ static void DrawHeightField(const m3DrawContext* ctx, const m3Transform* xf, int
     {
         for (int32_t cx = 0; cx + 1 < hf->nx; ++cx)
         {
+            if (!m3HeightFieldCellOpen(hf, cx, cz))
+            {
+                continue; // a hole draws nothing
+            }
             m3Vec3 cell[2][3];
             m3HeightFieldCellTris(hf, cx, cz, cell);
             Triangle(ctx, xf, cell[0][0], cell[0][1], cell[0][2], color);
@@ -589,6 +593,10 @@ static void DrawShapeSolid(const m3SolidContext* ctx, int32_t shape)
         {
             for (int32_t cx = 0; cx + 1 < hf->nx; ++cx)
             {
+                if (!m3HeightFieldCellOpen(hf, cx, cz))
+                {
+                    continue;
+                }
                 m3Vec3 cell[2][3];
                 m3HeightFieldCellTris(hf, cx, cz, cell);
                 SolidTri(ctx, xf, cell[0][0], cell[0][1], cell[0][2], color);

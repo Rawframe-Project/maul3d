@@ -696,6 +696,7 @@ static const ReplayCommand s_commands[m3_opCount] = {
     [m3_opDestroyWaterVolume] = {m3ReplayDestroyWaterVolume},
     [m3_opRebuildBroadphase] = {ApplyRebuildBroadphase},
     [m3_opSetMeshMaterials] = {m3ReplaySetMeshMaterials},
+    [m3_opSetHeightFieldMaterials] = {m3ReplaySetHeightFieldMaterials},
     [m3_opMotorJointSetOffsets] = {m3ReplayMotorJointSetOffsets},
     [m3_opJointSetSteer] = {m3ReplayJointSetSteer},
     [m3_opSetShapeGeom] = {m3ReplaySetShapeGeom},

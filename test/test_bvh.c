@@ -345,7 +345,7 @@ static void TestRefereeHeightFieldPath(void)
     {
         m3SurfacePath path = RandomPath(32.0f);
         seen.count = 0;
-        m3HeightFieldVisitPath(hf, &path, SeeTriangle, &seen);
+        m3HeightFieldVisitPath(hf, &path, SeeTriangle, &seen, NULL);
         for (int32_t i = 1; i < seen.count; ++i)
         {
             ascending = ascending && seen.ids[i] > seen.ids[i - 1];
@@ -376,7 +376,7 @@ static void TestRefereeHeightFieldPath(void)
 
     m3SurfacePath diagonal = {{0.0f, 0.5f, 0.0f}, {32.0f, 0.5f, 32.0f}, 0.5f, 1.0f};
     seen.count = 0;
-    m3HeightFieldVisitPath(hf, &diagonal, SeeTriangle, &seen);
+    m3HeightFieldVisitPath(hf, &diagonal, SeeTriangle, &seen, NULL);
     int32_t band = seen.count;
     seen.count = 0;
     m3HeightFieldVisit(hf, (m3Vec3){-0.5f, 0.0f, -0.5f}, (m3Vec3){32.5f, 1.0f, 32.5f}, SeeTriangle,

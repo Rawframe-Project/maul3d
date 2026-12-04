@@ -87,6 +87,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/fpenv.c
     src/generic_joint_params.c
     src/hash.c
+    src/heightfield_paint.c
     src/hull.c
     src/island.c
     src/integrate.c

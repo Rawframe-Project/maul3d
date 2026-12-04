@@ -114,6 +114,15 @@ of the shape's own, so one level mesh can hold ice, tarmac and a
 moving walkway. A contact that touches several triangles takes the
 material of its first point.
 
+`m3HeightFieldShape_SetMaterials` paints a height field the same way, a
+byte per cell, so grass, rock and mud on one terrain differ. A cell
+painted `M3_HEIGHTFIELD_HOLE` is a hole: no contact, cast, overlap or
+sweep meets its two triangles, so a cave entrance can open in the
+terrain onto a mesh below. A height field needs no materials to have
+holes: with a count of 0, each cell is 0 or a hole. A cast hit on a
+painted mesh or height field reports the group it struck in
+`m3CastHit.material`.
+
 ## Forces and impulses
 
 - `m3Body_ApplyForce`, `m3Body_ApplyTorque` and

@@ -309,6 +309,9 @@ extern "C"
 //   field built as a mesh;
 #define M3_MAX_HEIGHTFIELD_SIZE      255
 #define M3_MAX_HEIGHTFIELD_MESH_SIZE 32
+// The paint byte of a height field cell left open: no contact, cast,
+// overlap or sweep meets its two triangles (m3HeightFieldShape_SetMaterials).
+#define M3_HEIGHTFIELD_HOLE 255
 // - the merged boxes of a voxel chunk's collision surface, the count a
 //   checkerboard of single voxels needs;
 #define M3_MAX_VOXEL_SURFACE_BOXES 2048

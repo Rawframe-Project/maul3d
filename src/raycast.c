@@ -357,6 +357,10 @@ static m3RayLocalHit RayHeightField(m3Vec3 o, m3Vec3 d, const m3HeightFieldData*
     {
         for (int32_t cx = cx0; cx <= cx1; ++cx)
         {
+            if (!m3HeightFieldCellOpen(hf, cx, cz))
+            {
+                continue; // a hole: the ray passes
+            }
             m3Vec3 cell[2][3];
             m3HeightFieldCellTris(hf, cx, cz, cell);
             for (int32_t t = 0; t < 2; ++t)
@@ -395,6 +399,7 @@ static m3RayLocalHit RayHeightField(m3Vec3 o, m3Vec3 d, const m3HeightFieldData*
                 best.fraction = tHit;
                 best.normal = m3Normalize3(n);
                 best.hit = 1;
+                best.material = hf->materialCount > 0 ? m3HeightFieldCellByte(hf, cx, cz) : 0;
             }
         }
     }
