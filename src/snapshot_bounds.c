@@ -64,7 +64,8 @@ M3_NODISCARD static bool WorldValid(const m3Incoming* inc)
            m3InF32(M3_IN(hitEventThreshold), 0) >= 0.0f &&
            (m3WindCheck(windDir, m3InF32(M3_IN(windSpeed), 0), m3InF32(M3_IN(windGustHertz), 0),
                         m3InF32(M3_IN(windGustScale), 0)) == m3_success) &&
-           m3WithinF(m3InF32(M3_IN(windPhase), 0), 4.0f * M3_PI);
+           m3WithinF(m3InF32(M3_IN(windPhase), 0), 4.0f * M3_PI) &&
+           m3WindDragCheck(m3InF32(M3_IN(windDrag), 0)) == m3_success;
 }
 
 // --- Bodies and shapes ---------------------------------------------------------

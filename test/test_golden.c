@@ -939,6 +939,7 @@ static void TourWorldKnobs(const Tour* t)
     m3World_EnableContinuous(t->world, false);
     m3World_EnableSleep(t->world, false);
     m3World_SetWind(t->world, (m3Vec3){0.0f, 0.0f, 1.0f}, 3.0f, 0.4f, 0.3f);
+    m3World_SetWindDrag(t->world, 0.3f); // and the rigid bodies feel it
 }
 
 static void TourShapes(const Tour* t)

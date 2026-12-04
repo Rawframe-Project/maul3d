@@ -584,6 +584,7 @@ typedef struct m3Bodies
     int8_t* dominance;    // contact dominance; 0 is the default
     float* minExtents;    // per body: thinnest shape measure (CCD trigger)
     float* maxExtents;    // per body: farthest point from the COM (CCD arc bound)
+    float* windAreas;     // per body: the area the wind catches, volume over twice the reach
     uint64_t* userData;
     m3Vec3* bodyForce;         // host force accumulator: integrated
     m3Vec3* bodyTorque;        // each substep, cleared after the step,
@@ -1116,6 +1117,7 @@ typedef struct m3World
     float windGustHertz;
     float windGustScale;
     float windPhase;
+    float windDrag; // the pull on rigid bodies toward the wind, per square meter
     uint64_t stepCount;
     m3Heap heap; // the def's allocator; every allocation of this world goes through it
     m3EnqueueTaskFunction* enqueueTask; // host threading hooks (never state)
@@ -1162,6 +1164,18 @@ typedef struct m3World
     m3Events events;
     m3Recorder recorder;
 } m3World;
+
+// The wind's velocity this step: its direction times its speed, the gust
+// a sine of the accumulated phase. Zero while it does not blow.
+static inline m3Vec3 m3WindVelocity(const m3World* world)
+{
+    if (!(world->windSpeed > 0.0f))
+    {
+        return (m3Vec3){0.0f, 0.0f, 0.0f};
+    }
+    float gust = 1.0f + world->windGustScale * m3ComputeCosSin(world->windPhase).s;
+    return m3MulSV3(world->windSpeed * gust, world->windDir);
+}
 
 // Restarts a body's stillness (bodies.stillPasses): its pairs rebuild
 // their manifolds until it has sat still again. The kept pose becomes

@@ -77,6 +77,7 @@ int32_t m3CreateBodyInternal(m3World* world, const m3BodyDef* def)
     m3RestartStillness(world, index);
     world->bodies.minExtents[index] = 1.0e30f;
     world->bodies.maxExtents[index] = 0.0f;
+    world->bodies.windAreas[index] = 0.0f;
     world->bodies.localCenters[index] = (m3Vec3){0.0f, 0.0f, 0.0f};
     world->bodies.gravityScales[index] = def->gravityScale;
     world->bodies.linearDamping[index] = def->linearDamping;
@@ -132,6 +133,7 @@ void m3DestroyBodyInternal(m3World* world, int32_t index)
     m3RestartStillness(world, index);
     world->bodies.minExtents[index] = 1.0e30f;
     world->bodies.maxExtents[index] = 0.0f;
+    world->bodies.windAreas[index] = 0.0f;
     world->bodies.localCenters[index] = (m3Vec3){0.0f, 0.0f, 0.0f};
     world->bodies.gravityScales[index] = 0.0f;
     world->bodies.linearDamping[index] = 0.0f;

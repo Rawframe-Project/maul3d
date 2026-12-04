@@ -51,6 +51,10 @@ m3Result m3ContactTuningCheck(float hertz, float dampingRatio, float pushSpeed);
 // A world speed cap: positive and within M3_SPEED_LIMIT.
 m3Result m3SpeedCapCheck(float value);
 m3Result m3WindCheck(m3Vec3 direction, float speed, float gustHertz, float gustScale);
+// The wind's pull on rigid bodies: not negative and within M3_RATIO_LIMIT.
+m3Result m3WindDragCheck(float drag);
+void m3SetWindDragInternal(m3World* world, float drag);
+
 m3Result m3StepCheck(float dt, int32_t substeps);
 
 void m3SetGravityInternal(m3World* world, m3Vec3 gravity);

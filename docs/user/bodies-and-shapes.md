@@ -133,6 +133,16 @@ turned static or kinematic, put to sleep or disabled, drops the force
 and torque it held. An impulse whose result would pass 1e5 m/s or
 rad/s is refused.
 
+## Wind
+
+`m3World_SetWindDrag` lets the world's wind (`m3World_SetWind`) push
+rigid bodies. While it blows, each awake dynamic body's velocity is drawn
+toward the wind's at a rate of the drag times the body's area over its
+mass: a crate of cardboard drifts sooner than one of lead. A body's area
+is its shapes' volume over twice its reach from its centre, two thirds
+of a ball's disk, whatever way it faces. The wind wakes no sleeping body,
+since it gusts. A drag of 0, the default, leaves rigid bodies alone.
+
 ## Moving bodies by hand
 
 - `m3Body_SetTransform` teleports a body: the pose lands at once,

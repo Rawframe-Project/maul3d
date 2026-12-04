@@ -53,6 +53,9 @@ static void CaptureSweepStarts(const m3World* world, m3Pos3* com0, m3Quat* rot0)
     }
 }
 
+// The gust's phase advances last in a step: rigid bodies and soft
+// particles were blown toward the same gust this step, and
+// m3World_GetWindVelocity reads the one the next step blows toward.
 static void AdvanceWind(m3World* world, float dt)
 {
     // Wind phase: accumulated STATE, so a rollback resumes
@@ -367,9 +370,8 @@ static void SolveSubsteps(m3World* world, m3StepScratch* s, int32_t substeps)
 // After the substeps: host forces are consumed (a force lives for one
 // step, and only movers can carry one), restitution runs and the speed
 // limit holds its result, impulses are
-// stored for the next warm start, the wind advances and overloaded
-// joints break.
-static void FinishSolve(m3World* world, const m3StepScratch* s, float dt)
+// stored for the next warm start and overloaded joints break.
+static void FinishSolve(m3World* world, const m3StepScratch* s)
 {
     for (int32_t m = 0; m < s->moverCount; ++m)
     {
@@ -381,7 +383,6 @@ static void FinishSolve(m3World* world, const m3StepScratch* s, float dt)
     m3RunContactStage(world, &s->contacts, m3_contactStore);
     m3StoreJointImpulses(world, s->joints, s->jointCount);
     world->lastInvH = s->invH;
-    AdvanceWind(world, dt);
     BreakJoints(world, s->invH);
 }
 
@@ -439,7 +440,7 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
         return ScratchRanShort();
     }
     SolveSubsteps(world, &s, substeps);
-    FinishSolve(world, &s, dt);
+    FinishSolve(world, &s);
     prof.solve = (float)(m3NowMs() - t0);
 
     t0 = m3NowMs();
@@ -463,6 +464,7 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
     t0 = m3NowMs();
     m3SoftBodyPass(world, dt, substeps);
     prof.softBodies = (float)(m3NowMs() - t0);
+    AdvanceWind(world, dt);
 
     world->stepCount += 1;
     prof.step = (float)(m3NowMs() - tStep);

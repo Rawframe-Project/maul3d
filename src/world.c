@@ -745,6 +745,82 @@ void m3World_SetWind(m3World* world, m3Vec3 direction, float speed, float gustHe
     m3FloatEnvLeave(env);
 }
 
+m3Result m3WindDragCheck(float drag)
+{
+    return m3CheckNonNegative(drag, M3_RATIO_LIMIT);
+}
+
+void m3SetWindDragInternal(m3World* world, float drag)
+{
+    world->windDrag = drag;
+}
+
+static M3_NOINLINE void WorldSetWindDragWorker(m3World* world, float drag)
+{
+    if (m3WorldBusy(world))
+    {
+        m3Refuse(world, m3_errorBusy);
+        return;
+    }
+    if (world == NULL || m3WindDragCheck(drag) != m3_success)
+    {
+        m3Refuse(world, m3_errorInvalid);
+        return;
+    }
+    if (world->recorder.journalActive != 0)
+    {
+        m3JournalRecord(world, m3_opSetWindDrag, &drag, (int32_t)sizeof(drag));
+    }
+    m3SetWindDragInternal(world, drag);
+}
+
+void m3World_SetWindDrag(m3World* world, float drag)
+{
+    uint64_t env = m3FloatEnvEnter();
+    WorldSetWindDragWorker(world, drag);
+    m3FloatEnvLeave(env);
+}
+
+float m3World_GetWindDrag(const m3World* world)
+{
+    return world != NULL ? world->windDrag : 0.0f;
+}
+
+void m3World_GetWind(const m3World* world, m3Vec3* directionOut, float* speedOut,
+                     float* gustHertzOut, float* gustScaleOut)
+{
+    bool live = world != NULL;
+    if (directionOut != NULL)
+    {
+        *directionOut = live ? world->windDir : (m3Vec3){0.0f, 0.0f, 0.0f};
+    }
+    if (speedOut != NULL)
+    {
+        *speedOut = live ? world->windSpeed : 0.0f;
+    }
+    if (gustHertzOut != NULL)
+    {
+        *gustHertzOut = live ? world->windGustHertz : 0.0f;
+    }
+    if (gustScaleOut != NULL)
+    {
+        *gustScaleOut = live ? world->windGustScale : 0.0f;
+    }
+}
+
+static M3_NOINLINE m3Vec3 WorldGetWindVelocityWorker(const m3World* world)
+{
+    return world != NULL ? m3WindVelocity(world) : (m3Vec3){0.0f, 0.0f, 0.0f};
+}
+
+m3Vec3 m3World_GetWindVelocity(const m3World* world)
+{
+    uint64_t env = m3FloatEnvEnter();
+    m3Vec3 velocity = WorldGetWindVelocityWorker(world);
+    m3FloatEnvLeave(env);
+    return velocity;
+}
+
 // The broadphase rebuild's buffers, taken whole before anything is
 // recorded or changed, so a refusing allocator leaves the tape and the
 // tree as they were.

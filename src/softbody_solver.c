@@ -638,17 +638,11 @@ void m3SoftBodyPass(m3World* world, float dt, int32_t substeps)
             // Integrate: velocity from the previous position pair,
             // gravity, then the predicted position.
             m3Vec3 g = m3MulSV3(world->softBodies.softGravityScale[slot], world->gravity);
-            // Wind: proportional drag toward the wind
-            // velocity, gusted by the accumulated phase. Soft-only
-            // by design (rigid bodies already have the force API).
-            m3Vec3 windVel = {0.0f, 0.0f, 0.0f};
-            float windDrag = 0.0f;
-            if (world->windSpeed > 0.0f)
-            {
-                float gust = 1.0f + world->windGustScale * m3ComputeCosSin(world->windPhase).s;
-                windVel = m3MulSV3(world->windSpeed * gust, world->windDir);
-                windDrag = 0.5f; // documented fixed coefficient
-            }
+            // Wind: proportional drag toward the wind velocity, gusted by
+            // the accumulated phase, the same gust the rigid bodies felt
+            // this step (m3WindVelocity).
+            m3Vec3 windVel = m3WindVelocity(world);
+            float windDrag = world->windSpeed > 0.0f ? 0.5f : 0.0f; // documented fixed coefficient
             for (int32_t i = 0; i < count; ++i)
             {
                 int32_t k = base + i;
