@@ -488,6 +488,29 @@ static m3LeverBody MassWith(const m3World* world, int32_t body, uint8_t type,
                            massiveOut);
 }
 
+// The area a body shows the wind: its shapes' volume over twice its reach
+// from its center, two thirds of the disk of a ball. Its shapes' masses
+// over their densities give the volume.
+static float WindArea(const m3World* world, int32_t body)
+{
+    WorldShapes shapes = {world, NULL};
+    float volume = 0.0f;
+    m3MassShape shape;
+    for (int32_t s = world->bodies.bodyShapeHead[body]; s != -1; s = shape.next)
+    {
+        float m;
+        m3Vec3 c;
+        m3Mat3 ic;
+        ReadWorldShape(&shapes, s, &shape);
+        if (ComposedProps(&shape, &m, &c, &ic) && shape.density > 0.0f)
+        {
+            volume += m / shape.density;
+        }
+    }
+    float reach = world->bodies.maxExtents[body];
+    return reach > 0.0f ? volume / (2.0f * reach) : 0.0f;
+}
+
 void m3RecomputeMass(m3World* world, int32_t bodyIndex)
 {
     // The shapes or the center changed: the body's pairs rebuild their
@@ -507,10 +530,12 @@ void m3RecomputeMass(m3World* world, int32_t bodyIndex)
     {
         world->bodies.minExtents[bodyIndex] = 1.0e30f;
         world->bodies.maxExtents[bodyIndex] = 0.0f;
+        world->bodies.windAreas[bodyIndex] = 0.0f;
         return;
     }
     BodyExtents(world, bodyIndex, next.center, &world->bodies.minExtents[bodyIndex],
                 &world->bodies.maxExtents[bodyIndex]);
+    world->bodies.windAreas[bodyIndex] = WindArea(world, bodyIndex);
 }
 
 // A point of a shape's frame in its body's frame.

@@ -111,6 +111,8 @@ void m3IntegrateVelocities(m3World* world, const int32_t* movers, int32_t moverC
                            const m3Buoyancy* buoy, float h)
 {
     // Integrate velocities (fixed body order): gravity, damping.
+    bool windy = world->windDrag > 0.0f && world->windSpeed > 0.0f;
+    m3Vec3 wind = windy ? m3WindVelocity(world) : (m3Vec3){0.0f, 0.0f, 0.0f};
     for (int32_t m = 0; m < moverCount; ++m)
     {
         int32_t i = movers[m];
@@ -144,6 +146,16 @@ void m3IntegrateVelocities(m3World* world, const int32_t* movers, int32_t moverC
             m3Vec3 rel = m3Sub3(v, buoy->flow[m]);
             v = m3Add3(buoy->flow[m], m3MulSV3(1.0f / (1.0f + h * buoy->lin[m]), rel));
             w = m3MulSV3(1.0f / (1.0f + h * buoy->ang[m]), w);
+        }
+        if (windy && world->bodies.windAreas[i] > 0.0f)
+        {
+            // The wind pulls the velocity toward its own at a rate of the
+            // drag times the area over the mass, the damping recipe
+            // recentered on the wind as for the water's flow: a light
+            // body with a broad face drifts sooner than a dense one.
+            float rate = world->windDrag * world->bodies.windAreas[i] * world->bodies.invMass[i];
+            m3Vec3 rel = m3Sub3(v, wind);
+            v = m3Add3(wind, m3MulSV3(1.0f / (1.0f + h * rate), rel));
         }
         v = m3MulSV3(1.0f / (1.0f + h * world->bodies.linearDamping[i]), v);
         w = m3MulSV3(1.0f / (1.0f + h * world->bodies.angularDamping[i]), w);

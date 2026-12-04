@@ -133,3 +133,5 @@ stored floats read back as they are, with no arithmetic:
     m3WheelJoint_GetSteeringDampingRatio
     m3WheelJoint_GetSteeringHertz
     m3WheelJoint_GetTargetSteeringAngle
+    m3World_GetWind
+    m3World_GetWindDrag

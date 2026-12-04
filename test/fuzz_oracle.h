@@ -45,6 +45,13 @@ static inline void FuzzWorldValues(m3World* world)
     m3World_SetGravity(world, m3World_GetGravity(world));
     m3World_EnableSleep(world, m3World_IsSleepEnabled(world));
     m3World_EnableContinuous(world, m3World_IsContinuousEnabled(world));
+    m3Vec3 direction;
+    float speed = 0.0f;
+    float gustHertz = 0.0f;
+    float gustScale = 0.0f;
+    m3World_GetWind(world, &direction, &speed, &gustHertz, &gustScale);
+    m3World_SetWind(world, direction, speed, gustHertz, gustScale);
+    m3World_SetWindDrag(world, m3World_GetWindDrag(world));
 }
 
 static inline void FuzzShapeValues(m3World* world, m3ShapeId shape)

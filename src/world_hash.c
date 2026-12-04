@@ -52,6 +52,12 @@ static uint64_t HashWorldHeader(const m3World* world, uint64_t h)
         h = m3Hash64(h, &world->windGustScale, 4);
         h = m3Hash64(h, &world->windPhase, 4);
     }
+    if (world->windDrag != 0.0f)
+    {
+        // The rigid bodies' drag folds in its own block, so a world that
+        // never sets it hashes as before.
+        h = m3Hash64(h, &world->windDrag, 4);
+    }
     return h;
 }
 

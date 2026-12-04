@@ -951,25 +951,25 @@ static void TestUntrustedDataCountsNoMisuse(void)
     snap[0] ^= 0xFFu;
     CHECK(m3World_Restore(world, snap, size) == m3_errorFormat, "a damaged magic is refused");
     snap[0] ^= 0xFFu;
-    // Format 9 had no soft joint limits; its snapshots are refused by
-    // version, not by layout.
+    // Format 10 had no wind drag; its snapshots are refused by version,
+    // not by layout.
     uint32_t format = 0;
     memcpy(&format, snap + 8, 4);
-    CHECK(format == 10u, "a snapshot is written in format 10");
-    format = 9u;
-    memcpy(snap + 8, &format, 4);
-    CHECK(m3World_Restore(world, snap, size) == m3_errorVersion, "a format 9 snapshot is refused");
+    CHECK(format == 11u, "a snapshot is written in format 11");
     format = 10u;
     memcpy(snap + 8, &format, 4);
-    // Format 9's joint creates had no soft limits; its tapes are refused
-    // by version too.
+    CHECK(m3World_Restore(world, snap, size) == m3_errorVersion, "a format 10 snapshot is refused");
+    format = 11u;
+    memcpy(snap + 8, &format, 4);
+    // Format 10 had no wind drag op; its tapes are refused by version
+    // too.
     memcpy(&format, tape + 8, 4);
-    CHECK(format == 10u, "a tape is written in format 10");
-    format = 9u;
+    CHECK(format == 11u, "a tape is written in format 11");
+    format = 10u;
     memcpy(tape + 8, &format, 4);
     CHECK(m3World_ReplayJournal(world, tape, tapeBytes) == m3_errorVersion,
-          "a format 9 tape is refused");
-    format = 10u;
+          "a format 10 tape is refused");
+    format = 11u;
     memcpy(tape + 8, &format, 4);
     CHECK(m3World_ReplayJournal(world, tape, tapeBytes - 1) == m3_errorFormat,
           "a tape one byte short is refused");

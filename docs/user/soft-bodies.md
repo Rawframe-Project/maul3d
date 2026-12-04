@@ -114,12 +114,15 @@ constraints hold it apart.
 
 ## Wind
 
-`m3World_SetWind` sets a wind that blows soft body particles only; push
-rigid bodies with forces. Each particle is drawn toward the wind's
+`m3World_SetWind` sets a wind that blows soft body particles, and rigid
+bodies once `m3World_SetWindDrag` gives it a drag ([bodies and
+shapes](bodies-and-shapes.md#wind)). Each particle is drawn toward the wind's
 velocity at a fixed rate (0.5 per second in release 1.0.0). The wind's speed swings by
 `gustScale` of itself at `gustHertz`, and the swing's phase is part of
 the world's state: a snapshot carries it, so a rollback resumes the
-same gust. A speed of 0 turns the wind off.
+same gust. A speed of 0 turns the wind off. `m3World_GetWind` reads the
+settings back, and `m3World_GetWindVelocity` the velocity the next step
+blows toward, gust included, for foliage, cloth and particles to follow.
 
 ## Things to know
 
