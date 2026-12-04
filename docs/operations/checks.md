@@ -51,8 +51,8 @@ every run and save it only from `main`. Besides `ci.yml`:
 
 - `pr-title.yml` checks that the pull request title is a conventional
   commit with one of the scopes it lists, and refuses a breaking marker.
-- `pr-gate.yml` closes a pull request from outside the organization
-  unless it closes an issue labeled `accepted`.
+- `pr-gate.yml` runs every hour and closes an open pull request from
+  outside the organization unless it closes an issue labeled `accepted`.
 - `codeql.yml` runs CodeQL on pull requests, on `main` and on a schedule,
   in the CI image.
 - `scorecard.yml` grades the repository's security practices for the
