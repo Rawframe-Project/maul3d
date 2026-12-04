@@ -261,9 +261,10 @@ bool m3GenericJointSetLimitSoftnessInternal(m3World* world, int32_t j, int32_t a
                                             float dampingRatio)
 {
     m3Joints* joints = &world->joints;
-    if (joints->jointType[j] != (uint8_t)m3_genericJoint || axis < 0 || axis > 5)
+    if (joints->jointType[j] != (uint8_t)m3_genericJoint || axis < 0 || axis > 5 ||
+        ((joints->jointGenericModes[j] >> (2 * axis)) & 3u) != (uint32_t)m3_axisLimited)
     {
-        return false;
+        return false; // only a limited axis has a limit to soften or harden
     }
     m3GenericLimitSoftness soft = joints->jointGenLimitSoft[j];
     soft.hertz[axis] = hertz;

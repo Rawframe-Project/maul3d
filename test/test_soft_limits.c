@@ -125,7 +125,11 @@ static void TestSetterTakesAndRefuses(void)
     CHECK(m3GenericJoint_GetLimitHertz(world, joint, AXIS_SLIDE) == 0.0f &&
               Misuse(world) == before + 8,
           "a zero frequency makes the limit rigid again");
-    CHECK(m3GenericJoint_GetLimitHertz(world, joint, 6) == 0.0f && Misuse(world) == before + 9,
+    m3GenericJoint_SetLimitSoftness(world, joint, 0, 0.0f, 0.0f);
+    m3GenericJoint_SetLimitSoftness(world, joint, AXIS_TWIST, 0.0f, 0.0f);
+    CHECK(Misuse(world) == before + 10,
+          "a rigid limit on an axis that is not limited is refused like any other value");
+    CHECK(m3GenericJoint_GetLimitHertz(world, joint, 6) == 0.0f && Misuse(world) == before + 11,
           "a read of an axis past 5 counts one misuse");
     m3RevoluteJointDef hinge = m3DefaultRevoluteJointDef();
     hinge.bodyIdA = m3Joint_GetBodyA(world, joint);
@@ -133,7 +137,7 @@ static void TestSetterTakesAndRefuses(void)
     m3JointId other = NewJoint(world, &hinge);
     m3GenericJoint_SetLimitSoftness(world, other, AXIS_SLIDE, 4.0f, 0.7f);
     CHECK(m3GenericJoint_GetLimitDampingRatio(world, other, AXIS_SLIDE) == 0.0f &&
-              Misuse(world) == before + 11,
+              Misuse(world) == before + 13,
           "another type of joint refuses the set and the read");
     m3GenericJoint_SetLimitSoftness(NULL, joint, AXIS_SLIDE, 4.0f, 0.7f);
     CHECK(m3GenericJoint_GetLimitHertz(NULL, joint, AXIS_SLIDE) == 0.0f,

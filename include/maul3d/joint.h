@@ -1653,7 +1653,8 @@ extern "C"
     /// under a rigid limit. A frequency of 0 makes the limit rigid again.
     /// The axis must be limited (m3_axisLimited). Journaled.
     /// A null world does nothing. A stale or null id, a joint that is not a
-    /// generic joint, an axis past 5 or one that is not limited, a frequency
+    /// generic joint, an axis past 5 or one that is not limited (whatever
+    /// the values, zeros included), a frequency
     /// that is negative, not finite or past 1e5, a damping ratio that is
     /// negative, not finite or past 1e4, a damping ratio without a frequency,
     /// or a call from host code the world is running changes nothing, is not
