@@ -14,6 +14,7 @@
 
 #include "shape_bounds.h"
 #include "shape_state.h"
+#include "tree_rebuild.h"
 #include "world_internal.h"
 
 #include <stdlib.h>
@@ -27,7 +28,8 @@
 
 int64_t m3PairUpdateScratchBytes(int32_t shapeCapacity)
 {
-    return m3StackBytes(shapeCapacity, (int64_t)sizeof(m3Aabb3d)) + m3StackBytes(shapeCapacity, 1);
+    return m3StackBytes(shapeCapacity, (int64_t)sizeof(m3Aabb3d)) + m3StackBytes(shapeCapacity, 1) +
+           m3TreeRebuildScratchBytes(shapeCapacity);
 }
 
 uint32_t m3ProxyMask(const m3World* world, int32_t shape)
@@ -830,6 +832,8 @@ void m3UpdatePairs(m3World* world)
             world->broadphase.moved[i] = 1;
         }
     }
+
+    m3RebuildWornTree(world);
 
     // Plane pass: infinite shapes pair with every allowed sphere.
     for (int32_t k = 0; k < world->shapes.planeCount; ++k)

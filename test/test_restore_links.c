@@ -972,9 +972,42 @@ static void TestRestoreRefusesMeshUnderThreeVertices(void)
     m3DestroyWorld(world);
 }
 
+// The tree's wear counts leaf changes up to the tree's capacity: a
+// snapshot with the wear at the capacity restores, and one past it is
+// refused with the tree left as it was.
+static void TestTreeWearAtItsBound(void)
+{
+    m3WorldDef def = FuzzWorldDef();
+    m3World* world = NewWorld(&def);
+    FuzzScene built;
+    CHECK(FuzzBuild(world, &built), "the scene builds");
+    FuzzStep(world, 4);
+    int64_t size = m3World_GetSnapshotSize(world);
+    uint8_t* snap = (uint8_t*)malloc((size_t)size);
+    CHECK(snap != NULL && Snapshot(world, snap, size) == size, "snapshot taken");
+    if (snap == NULL)
+    {
+        m3DestroyWorld(world);
+        return;
+    }
+    int32_t capacity = world->broadphase.tree.capacity;
+    int32_t wear = world->broadphase.tree.wear;
+    uint8_t* at = I32_AT(broadphase.tree.wear, 0);
+    PutI32(at, capacity + 1);
+    CHECK(m3World_Restore(world, snap, size) == m3_errorFormat,
+          "a wear past the tree's capacity is refused");
+    CHECK(world->broadphase.tree.wear == wear, "and the tree is left as it was");
+    PutI32(at, capacity);
+    CHECK(m3World_Restore(world, snap, size) == m3_success, "a wear at the capacity restores");
+    CHECK(world->broadphase.tree.wear == capacity, "and reads back");
+    free(snap);
+    m3DestroyWorld(world);
+}
+
 int main(void)
 {
     TestRestoreRefusesBrokenStructures();
+    TestTreeWearAtItsBound();
     TestRestoreAcceptsWhatTheEngineWrites();
     TestRestoreRefusesTouchingPairOnDeadShape();
     TestRestoreRefusesMeshUnderThreeVertices();

@@ -150,6 +150,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/spherical_joint_params.c
     src/state_prefix.c
     src/step_scratch.c
+    src/tree_rebuild.c
     src/triangle_contact.c
     src/vehicle.c
     src/vehicle_drivetrain.c

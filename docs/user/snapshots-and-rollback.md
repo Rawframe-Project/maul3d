@@ -42,7 +42,8 @@ joint, character, vehicle, soft body, water volume and voxel chunk;
 the hulls and meshes their shapes use; the id pools with their free
 lists and generations, so an id taken before a snapshot names the same
 object after a restore; the contact pairs with their stored impulses;
-the broad-phase tree; sleep state; the world's settings; the wind's
+the broad-phase tree and how worn it is, so a restored world rebuilds
+it on the same step; sleep state; the world's settings; the wind's
 phase; the step counter.
 
 Three things are left out on purpose:
