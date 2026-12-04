@@ -7,6 +7,35 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.6.0](https://github.com/Rawframe-Project/maul3d/compare/v1.5.0...v1.6.0) (2026-12-04)
+
+This release changes where shape casts stop, so casts, characters and
+the riders of moving floors give slightly different results. The
+snapshot, tape and container formats stay as they were.
+
+### Changed
+
+- **1.6.0 refuses snapshots, tapes and containers from 1.5.x.** All
+  three formats carry `M3_ABI_VERSION`, which now names 1.6, so 1.6.0
+  refuses a snapshot, tape or container that 1.5.x wrote with
+  `m3_errorVersion`, and `m3CreateWorld` refuses a def from 1.5
+  headers the same way: rebuild against the 1.6 headers. The shared
+  library's `SOVERSION` is `1.6`.
+- **Shape casts stop by a GJK ray cast.** A shape cast now runs one
+  GJK whose simplex carries over as it advances, against the shapes'
+  Minkowski sum, instead of advancing by the gap and starting GJK over
+  at each step. This covers `m3World_CastSphereClosest`,
+  `m3World_CastBoxClosest`, `m3World_CastCapsuleClosest`,
+  `m3World_CastHullClosest`, `m3World_CastMover`, `m3Character_Move`
+  and `m3Character_SetStance`. A hit now stops with the shapes the
+  target distance apart, where it could stop up to a quarter of a
+  linear slop short of it, and its normal is the gap's direction there.
+  So a cast's fraction, a character's walk and a rider carried by a
+  moving floor change in their last bits. Continuous collision keeps
+  its advance. In 10,000 settled boxes a sphere cast takes 11,921
+  instructions instead of 17,597.
+  ([#492](https://github.com/Rawframe-Project/maul3d/pull/492))
+
 ## [1.5.0](https://github.com/Rawframe-Project/maul3d/compare/v1.4.3...v1.5.0) (2026-12-04)
 
 This release changes the snapshot format to 12 and the journal format
