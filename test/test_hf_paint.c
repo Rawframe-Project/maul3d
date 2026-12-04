@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Sirac Ozmen
 //
 // A height field's paint: a crate falls through a hole where it rests on
-// a whole cell, rays, sphere casts and overlaps pass a hole, a cast hit
+// a whole cell, and a sleeping crate wakes and falls when its cell
+// becomes one; rays, sphere casts and overlaps pass a hole, a cast hit
 // reports its cell's group, an icy cell lets a crate slide further than
 // a grippy one, the setter refuses what it must, and rollback and replay
 // run through painted terrain. Restore takes paint only in a form the
@@ -104,6 +105,30 @@ static void TestHolesLetThingsThrough(void)
           "and a small sphere in it overlaps nothing");
     m3DestroyWorld(holed.world);
     m3DestroyWorld(whole.world);
+}
+
+// A crate asleep on a whole cell wakes when its cell becomes a hole, and
+// falls through it: the paint wakes what rests on the field and drops
+// the pair's kept contacts.
+static void TestPaintWakesASleeper(void)
+{
+    Terrain t = BuildTerrain(true);
+    m3BodyId crate = Crate(t.world, 1.5, 1.5);
+    int32_t steps = 0;
+    while (m3Body_IsAwake(t.world, crate) && steps < 600)
+    {
+        StepFor(t.world, 1);
+        ++steps;
+    }
+    CHECK(!m3Body_IsAwake(t.world, crate), "the crate falls asleep on its cell");
+    StepFor(t.world, 30); // its pair with the field is kept still by now
+    PaintHole(t.world, t.field);
+    CHECK(m3Body_IsAwake(t.world, crate), "painting its cell a hole wakes it");
+    StepFor(t.world, 60);
+    double y = m3Body_GetPosition(t.world, crate).y;
+    printf("  a crate asleep after %d steps falls to %.3f once its cell is a hole\n", steps, y);
+    CHECK(y < -1.0, "and it falls through");
+    m3DestroyWorld(t.world);
 }
 
 // Ice on the cells with x below 2, grip on the rest.
@@ -277,6 +302,7 @@ static void TestRestoreHoldsThePaint(void)
 int main(void)
 {
     TestHolesLetThingsThrough();
+    TestPaintWakesASleeper();
     TestCellsWearTheirMaterials();
     TestSetterRefuses();
     TestRollbackAndReplay();
