@@ -98,6 +98,8 @@ stored floats read back as they are, with no arithmetic:
     m3Character_GetStance
     m3DistanceJoint_GetLength
     m3DistanceJoint_GetLengthRange
+    m3GenericJoint_GetLimitDampingRatio
+    m3GenericJoint_GetLimitHertz
     m3GenericJoint_GetSpringDampingRatio
     m3GenericJoint_GetSpringHertz
     m3GenericJoint_GetTarget

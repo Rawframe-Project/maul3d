@@ -208,6 +208,14 @@ extern "C"
         float angularSpringDampingRatio[3];
         float linearTarget[3];  // meters along each linear axis
         float angularTarget[3]; // radians about each angular axis
+
+        /// Soft limits: past a limited axis's bound, a spring of this
+        /// frequency and damping ratio pushes it back instead of a rigid
+        /// stop. A frequency of 0, the default, is a rigid limit.
+        float linearLimitHertz[3];
+        float angularLimitHertz[3];
+        float linearLimitDampingRatio[3];
+        float angularLimitDampingRatio[3];
     } m3GenericJointDef;
 
     /// The wheel joint, the OPTIONAL rigid-wheel path for vehicles (the
@@ -377,7 +385,7 @@ extern "C"
     M3_API m3DistanceJointDef m3DefaultDistanceJointDef(void);
 
     /// Returns a generic joint def with the defaults: zero anchors, unit z
-    /// axes, every axis locked with zero limits, no spring, and no motor
+    /// axes, every axis locked with zero rigid limits, no spring, and no motor
     /// axis (M3_GENERIC_NO_MOTOR), with the cookie m3CreateGenericJoint
     /// checks.
     ///
@@ -1638,6 +1646,56 @@ extern "C"
     /// Safe from any thread; a world is used by one thread at a time, or by
     /// several readers at once.
     M3_API float m3GenericJoint_GetTarget(const m3World* world, m3JointId joint, int32_t axis);
+
+    /// Makes a generic joint's limit on one axis soft or rigid. A soft limit
+    /// lets the axis pass its bound and pushes it back as a spring of
+    /// `hertz` and `dampingRatio`; inside its range the axis is free, as
+    /// under a rigid limit. A frequency of 0 makes the limit rigid again.
+    /// The axis must be limited (m3_axisLimited). Journaled.
+    /// A null world does nothing. A stale or null id, a joint that is not a
+    /// generic joint, an axis past 5 or one that is not limited (whatever
+    /// the values, zeros included), a frequency
+    /// that is negative, not finite or past 1e5, a damping ratio that is
+    /// negative, not finite or past 1e4, a damping ratio without a frequency,
+    /// or a call from host code the world is running changes nothing, is not
+    /// journaled and counts one misuse.
+    ///
+    /// @param world         The world.
+    /// @param joint         The joint.
+    /// @param axis          0 to 2 for a linear axis, 3 to 5 for an angular one.
+    /// @param hertz         The limit spring's frequency; 0 is a rigid limit.
+    /// @param dampingRatio  The limit spring's damping ratio.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time.
+    M3_API void m3GenericJoint_SetLimitSoftness(m3World* world, m3JointId joint, int32_t axis,
+                                                float hertz, float dampingRatio);
+
+    /// Returns the frequency of a generic joint's soft limit on one axis.
+    ///
+    /// @param world  The world.
+    /// @param joint  The joint.
+    /// @param axis   0 to 2 for a linear axis, 3 to 5 for an angular one.
+    /// @return The frequency, 0 for a rigid limit; 0, for a joint that is not
+    ///         a generic joint, an axis past 5 and a stale or null id, which
+    ///         count one misuse, and for a null world, which counts none.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time, or by
+    /// several readers at once.
+    M3_API float m3GenericJoint_GetLimitHertz(const m3World* world, m3JointId joint, int32_t axis);
+
+    /// Returns the damping ratio of a generic joint's soft limit on one axis.
+    ///
+    /// @param world  The world.
+    /// @param joint  The joint.
+    /// @param axis   0 to 2 for a linear axis, 3 to 5 for an angular one.
+    /// @return The damping ratio; 0, for a joint that is not a generic
+    ///         joint, an axis past 5 and a stale or null id, which count one
+    ///         misuse, and for a null world, which counts none.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time, or by
+    /// several readers at once.
+    M3_API float m3GenericJoint_GetLimitDampingRatio(const m3World* world, m3JointId joint,
+                                                     int32_t axis);
 
     /// Sets the revolute spring's target angle. Journaled.
     /// A null world does nothing. A stale or null id, a joint that is not a

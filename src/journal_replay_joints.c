@@ -282,3 +282,17 @@ bool m3ReplayGenericJointSetSpring(m3World* world, const m3ReplayRecord* r)
     // The internal setter checks the type, the axis and the spring.
     return slot >= 0 && m3GenericJointSetSpringInternal(world, slot, record.axis, &record.spring);
 }
+
+bool m3ReplayGenericJointSetLimitSoftness(m3World* world, const m3ReplayRecord* r)
+{
+    m3OpGenericJointSetLimitSoftness record;
+    if (r->bytes != (int32_t)sizeof(record))
+    {
+        return false;
+    }
+    memcpy(&record, r->payload, sizeof(record));
+    int32_t slot = m3JointSlot(world, record.id);
+    // The internal setter checks the type, the axis and the values.
+    return slot >= 0 && m3GenericJointSetLimitSoftnessInternal(world, slot, record.axis,
+                                                               record.hertz, record.dampingRatio);
+}

@@ -311,6 +311,31 @@ void m3SolveLimits(const m3JointRow* row, float value, float lower, float upper,
     m3SolveRow(&back, b, high, upperImpulse, 0.0f, M3_ROW_FREE);
 }
 
+// One side of a soft limit at distance C inside its bound. Inside, the
+// axis is free, as it may cross the bound: any push it held is taken back.
+// Past the bound a spring pushes it back, never pulls.
+static void SoftLimitSide(const m3JointRow* row, m3JointBodies* b, m3Softness soft, float C,
+                          float* impulse)
+{
+    if (C > 0.0f)
+    {
+        m3PushRow(row, b, -*impulse);
+        *impulse = 0.0f;
+        return;
+    }
+    m3SolveRow(row, b, m3SpringDrive(soft, C), impulse, 0.0f, M3_ROW_FREE);
+}
+
+void m3SolveSoftLimits(const m3JointRow* row, float value, float lower, float upper,
+                       m3Softness soft, float* lowerImpulse, float* upperImpulse, m3JointBodies* b,
+                       const m3JointPass* pass)
+{
+    (void)pass;
+    SoftLimitSide(row, b, soft, value - lower, lowerImpulse);
+    m3JointRow back = m3ScaleRow(*row, -1.0f);
+    SoftLimitSide(&back, b, soft, upper - value, upperImpulse);
+}
+
 void m3WarmStartLimits(const m3JointRow* row, float lowerImpulse, float upperImpulse,
                        m3JointBodies* b)
 {

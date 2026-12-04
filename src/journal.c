@@ -208,6 +208,9 @@ void m3JournalJointDef(m3JointDef* out, const m3JointDef* def)
     memcpy(out->genericSpringDampingRatio, def->genericSpringDampingRatio,
            sizeof(out->genericSpringDampingRatio));
     memcpy(out->genericTarget, def->genericTarget, sizeof(out->genericTarget));
+    memcpy(out->genericLimitHertz, def->genericLimitHertz, sizeof(out->genericLimitHertz));
+    memcpy(out->genericLimitDampingRatio, def->genericLimitDampingRatio,
+           sizeof(out->genericLimitDampingRatio));
     out->ratio = def->ratio;
     out->groundAnchorA = def->groundAnchorA;
     out->groundAnchorB = def->groundAnchorB;

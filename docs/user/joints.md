@@ -37,7 +37,7 @@ m3Result result = m3CreateRevoluteJoint(world, &def, &hinge);
 | Prismatic | One translation axis, a slider. | Limit, motor, spring toward a target translation. |
 | Weld | Everything, at the pose the bodies had when it was created. | |
 | Distance | The anchors' distance within `[minLength, maxLength]`: a rod when the two are equal, a rope when they differ. | A spring toward `length`, which the range still bounds. |
-| Generic | Each of six axes of the joint frame locked, free or limited. | One motor on a free or limited axis, and a spring toward a target on each free or limited axis. At most one angular axis may be limited or carry a spring, and the other two must then be both locked or both free. |
+| Generic | Each of six axes of the joint frame locked, free or limited, a limit rigid or soft. | One motor on a free or limited axis, and a spring toward a target on each free or limited axis. At most one angular axis may be limited or carry a spring, and the other two must then be both locked or both free. |
 | Wheel | Body B slides along a suspension axis of A and spins freely about its own axle. | Suspension limit and spring, a motor on the spin, and steering. |
 | Filter | Nothing; it only stops its two bodies colliding. | |
 | Parallel | An axis of A parallel to an axis of B; translations and the twist about the axis stay free. | |
@@ -87,6 +87,16 @@ it returns 0. Changing a part wakes both bodies.
   with a spring on it; a springy slider is a free linear axis. A
   locked axis refuses a spring, and a spring on the motor's axis shares
   the motor's budget while the motor is on.
+- A generic joint's limit is rigid unless softened.
+  `m3GenericJoint_SetLimitSoftness` gives a limited axis a spring for its
+  limit, a frequency and a damping ratio: past its bound the axis is
+  pushed back as that spring would push, and inside its range it stays
+  free. A frequency of 0 makes the limit rigid again. It suits a door
+  bumper, a suspension stop or a shoulder that strains past its range.
+  `m3GenericJoint_GetLimitHertz` and `m3GenericJoint_GetLimitDampingRatio`
+  read the values back, and the def's `linearLimitHertz` and the other
+  limit arrays set them at create. An axis that is not limited refuses
+  them.
 
 `m3Joint_GetAngle` and `m3Joint_GetTranslation` read a joint's current
 angle and slide, the spin and the suspension travel for a wheel joint.

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
 //
-// The generic joint's drive springs, one per axis (0 to 2 linear, 3 to 5
-// angular): their rule, their setters and their getters. Each setter
-// records the axis's whole spring, the part it sets and the rest as the
-// joint holds it, and replay drives the same internal setter.
+// The generic joint's drive springs and soft limits, one per axis (0 to 2
+// linear, 3 to 5 angular): their rules, their setters and their getters.
+// Each spring setter records the axis's whole spring, the part it sets and
+// the rest as the joint holds it; the soft limit setter records its axis's
+// two values. Replay drives the same internal setters.
 
 #include "body_state.h"
 #include "fpenv.h"
@@ -236,4 +237,131 @@ float m3GenericJoint_GetSpringDampingRatio(const m3World* world, m3JointId joint
 float m3GenericJoint_GetTarget(const m3World* world, m3JointId joint, int32_t axis)
 {
     return GenericSpringRead(world, joint, axis).target;
+}
+
+// --- Soft limits ------------------------------------------------------------
+
+m3Result m3GenericLimitSoftnessCheck(uint16_t modes, const m3GenericLimitSoftness* soft)
+{
+    m3Result result = m3_success;
+    for (int32_t a = 0; a < 6; ++a)
+    {
+        if (soft->hertz[a] == 0.0f && soft->dampingRatio[a] == 0.0f)
+        {
+            continue; // a rigid limit, or no limit
+        }
+        bool limited = ((modes >> (2 * a)) & 3u) == (uint32_t)m3_axisLimited;
+        result = m3BothChecks(result, m3CheckValid(limited));
+        result = m3BothChecks(result, m3JointSpringCheck(1, soft->hertz[a], soft->dampingRatio[a]));
+    }
+    return result;
+}
+
+bool m3GenericJointSetLimitSoftnessInternal(m3World* world, int32_t j, int32_t axis, float hertz,
+                                            float dampingRatio)
+{
+    m3Joints* joints = &world->joints;
+    if (joints->jointType[j] != (uint8_t)m3_genericJoint || axis < 0 || axis > 5 ||
+        ((joints->jointGenericModes[j] >> (2 * axis)) & 3u) != (uint32_t)m3_axisLimited)
+    {
+        return false; // only a limited axis has a limit to soften or harden
+    }
+    m3GenericLimitSoftness soft = joints->jointGenLimitSoft[j];
+    soft.hertz[axis] = hertz;
+    soft.dampingRatio[axis] = dampingRatio;
+    if (m3GenericLimitSoftnessCheck(joints->jointGenericModes[j], &soft) != m3_success)
+    {
+        return false;
+    }
+    joints->jointGenLimitSoft[j] = soft;
+    // A rigid limit's stored push would kick a soft one, and the reverse.
+    if (axis < 3)
+    {
+        float* lower[3] = {&joints->jointImpulse[j].x, &joints->jointImpulse[j].y,
+                           &joints->jointImpulse[j].z};
+        float* upper[3] = {&joints->jointPerpImpulse[j].x, &joints->jointPerpImpulse[j].y,
+                           &joints->jointPerpImpulse[j].z};
+        *lower[axis] = 0.0f;
+        *upper[axis] = 0.0f;
+    }
+    else
+    {
+        float* lower[3] = {&joints->jointAngularImpulse[j].x, &joints->jointAngularImpulse[j].y,
+                           &joints->jointAngularImpulse[j].z};
+        *lower[axis - 3] = 0.0f;
+        joints->jointLimitImpulse[j].x = 0.0f;
+    }
+    int32_t bodies[2] = {joints->jointBodyA[j], joints->jointBodyB[j]};
+    for (int32_t k = 0; k < 2; ++k)
+    {
+        if (bodies[k] >= 0 && world->bodies.types[bodies[k]] == (uint8_t)m3_dynamicBody)
+        {
+            m3SetAwakeInternal(world, bodies[k], 1);
+        }
+    }
+    return true;
+}
+
+static M3_NOINLINE void GenericJointSetLimitSoftness(m3World* world, m3JointId joint, int32_t axis,
+                                                     float hertz, float dampingRatio)
+{
+    if (m3WorldBusy(world))
+    {
+        m3Refuse(world, m3_errorBusy);
+        return;
+    }
+    int32_t slot = m3JointSlot(world, joint);
+    if (slot < 0 || !m3GenericJointSetLimitSoftnessInternal(world, slot, axis, hertz, dampingRatio))
+    {
+        m3Refuse(world, m3_errorInvalid);
+        return;
+    }
+    if (world->recorder.journalActive != 0)
+    {
+        m3OpGenericJointSetLimitSoftness record;
+        memset(&record, 0, sizeof(record));
+        record.id = joint;
+        record.axis = axis;
+        record.hertz = hertz;
+        record.dampingRatio = dampingRatio;
+        m3JournalRecord(world, m3_opGenericJointSetLimitSoftness, &record, (int32_t)sizeof(record));
+    }
+}
+
+void m3GenericJoint_SetLimitSoftness(m3World* world, m3JointId joint, int32_t axis, float hertz,
+                                     float dampingRatio)
+{
+    uint64_t env = m3FloatEnvEnter();
+    GenericJointSetLimitSoftness(world, joint, axis, hertz, dampingRatio);
+    m3FloatEnvLeave(env);
+}
+
+// A soft limit's stored value on one axis, or 0 after counting one misuse
+// for a stale id, another type of joint or an axis past 5. A null world
+// reads 0 and counts nothing.
+static float GenericLimitRead(const m3World* world, m3JointId joint, int32_t axis, bool damping)
+{
+    if (world == NULL)
+    {
+        return 0.0f;
+    }
+    int32_t slot = m3JointSlot(world, joint);
+    if (slot < 0 || world->joints.jointType[slot] != (uint8_t)m3_genericJoint || axis < 0 ||
+        axis > 5)
+    {
+        m3Refuse(world, m3_errorInvalid);
+        return 0.0f;
+    }
+    const m3GenericLimitSoftness* soft = &world->joints.jointGenLimitSoft[slot];
+    return damping ? soft->dampingRatio[axis] : soft->hertz[axis];
+}
+
+float m3GenericJoint_GetLimitHertz(const m3World* world, m3JointId joint, int32_t axis)
+{
+    return GenericLimitRead(world, joint, axis, false);
+}
+
+float m3GenericJoint_GetLimitDampingRatio(const m3World* world, m3JointId joint, int32_t axis)
+{
+    return GenericLimitRead(world, joint, axis, true);
 }

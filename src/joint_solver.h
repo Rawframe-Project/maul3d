@@ -61,6 +61,8 @@ typedef struct m3JointConstraint
     uint8_t genSprings; // generic: the drive springs on, bits 0..5 by axis
     m3Softness genSpringSoft[6];
     float genTarget[6];
+    uint8_t genSoftLimits; // generic: the soft limits, bits 0..5 by axis
+    m3Softness genLimitSoft[6];
     m3Vec3 genLinLower;
     m3Vec3 genLinUpper;
     m3Vec3 genAngLower;
@@ -160,6 +162,12 @@ m3Vec3 m3RotationError(const m3JointFrames* f, m3Quat target);
 
 // Both limits of a row whose value is held in [lower, upper]. The upper
 // limit runs the row backward, so both impulses are never negative.
+// A soft limit's two sides: past a bound the axis is pushed back as a
+// spring of soft, in both passes; inside its range the axis is free, and
+// may cross the bound within the substep.
+void m3SolveSoftLimits(const m3JointRow* row, float value, float lower, float upper,
+                       m3Softness soft, float* lowerImpulse, float* upperImpulse, m3JointBodies* b,
+                       const m3JointPass* pass);
 void m3SolveLimits(const m3JointRow* row, float value, float lower, float upper, m3Softness soft,
                    float* lowerImpulse, float* upperImpulse, m3JointBodies* b,
                    const m3JointPass* pass);

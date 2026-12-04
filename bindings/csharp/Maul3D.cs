@@ -291,6 +291,10 @@ namespace Maul3D
         public float AngularSpringDampingRatio0, AngularSpringDampingRatio1, AngularSpringDampingRatio2;
         public float LinearTarget0, LinearTarget1, LinearTarget2;
         public float AngularTarget0, AngularTarget1, AngularTarget2;
+        public float LinearLimitHertz0, LinearLimitHertz1, LinearLimitHertz2;
+        public float AngularLimitHertz0, AngularLimitHertz1, AngularLimitHertz2;
+        public float LinearLimitDampingRatio0, LinearLimitDampingRatio1, LinearLimitDampingRatio2;
+        public float AngularLimitDampingRatio0, AngularLimitDampingRatio1, AngularLimitDampingRatio2;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -583,7 +587,7 @@ namespace Maul3D
             Check<PrismaticJointDef>(108);
             Check<WeldJointDef>(48);
             Check<DistanceJointDef>(72);
-            Check<GenericJointDef>(236);
+            Check<GenericJointDef>(284);
             Check<WheelJointDef>(108);
             Check<FilterJointDef>(20);
             Check<ParallelJointDef>(72);
