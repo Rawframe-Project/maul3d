@@ -7,7 +7,8 @@
 // the world it is made in the same way, or a restored world goes on
 // differently from the one it was taken of. Each change below is made to
 // a settled yard and to a twin restored from the yard's snapshot, and the
-// two must reach the same bits.
+// two must reach the same bits. A full frozen buffer keeps the same pairs
+// whatever order a freeze meets them in.
 
 #include "helpers.h"
 #include "test_harness.h"
@@ -224,9 +225,67 @@ static void TestColdPairChangesSurviveRestore(void)
     }
 }
 
+// A floor of touching boxes whose pair table holds 12, put to sleep at
+// once: each freeze finds more cold pairs than the frozen buffer holds,
+// in the order the tree meets them. The second heap rebuilds its tree
+// first, so its freezes meet them in another order.
+static m3World* BuildHeap(bool rebuildFirst)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    def.bodyCapacity = 64;
+    def.shapeCapacity = 64;
+    def.pairCapacity = 12;
+    m3World* world = NewWorld(&def);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3BodyDef fd = m3DefaultBodyDef();
+    fd.position = (m3Pos3){0.0, -1.0, 0.0};
+    (void)NewBoxShape(world, NewBody(world, &fd), &sd, (m3Vec3){20.0f, 1.0f, 20.0f});
+    m3BodyId boxes[30];
+    for (int32_t i = 0; i < 30; ++i)
+    {
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = m3_dynamicBody;
+        bd.position = (m3Pos3){1.0 * (double)(i % 6), 0.5, 1.0 * (double)(i / 6)};
+        boxes[i] = NewBody(world, &bd);
+        (void)NewBoxShape(world, boxes[i], &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
+    }
+    if (rebuildFirst)
+    {
+        CHECK(m3World_RebuildBroadphase(world) == m3_success, "the tree rebuilds");
+    }
+    for (int32_t i = 0; i < 30; ++i)
+    {
+        m3Body_SetAwake(world, boxes[i], false);
+    }
+    return world;
+}
+
+// A full frozen buffer keeps the lowest keys, as the pair table does, so
+// a world keeps the same cold pairs whatever its tree's shape.
+static void TestFullFrozenBufferKeepsTheLowestKeys(void)
+{
+    m3World* kept = BuildHeap(false);
+    m3World* rebuilt = BuildHeap(true);
+    CHECK(m3World_GetCounters(kept).pairsDropped > 0,
+          "the freezes find more pairs than the buffer holds");
+    bool parted = m3World_Hash(kept) != m3World_Hash(rebuilt);
+    for (int32_t step = 0; step < 10; ++step)
+    {
+        (void)m3World_Step(kept, 1.0f / 60.0f, 4);
+        (void)m3World_Step(rebuilt, 1.0f / 60.0f, 4);
+        parted = parted || m3World_Hash(kept) != m3World_Hash(rebuilt);
+    }
+    CHECK(!parted, "a full frozen buffer keeps the same pairs whatever the tree's shape");
+    CHECK(m3World_GetCounters(kept).pairsDropped == m3World_GetCounters(rebuilt).pairsDropped,
+          "and drops as many");
+    m3DestroyWorld(rebuilt);
+    m3DestroyWorld(kept);
+}
+
 int main(void)
 {
     TestColdPairChangesSurviveRestore();
+    TestFullFrozenBufferKeepsTheLowestKeys();
     if (s_failures == 0)
     {
         printf("test_cold_pairs: all checks passed\n");
