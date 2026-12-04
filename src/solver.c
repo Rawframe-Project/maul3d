@@ -53,6 +53,9 @@ static void CaptureSweepStarts(const m3World* world, m3Pos3* com0, m3Quat* rot0)
     }
 }
 
+// The gust's phase advances last in a step: rigid bodies and soft
+// particles were blown toward the same gust this step, and
+// m3World_GetWindVelocity reads the one the next step blows toward.
 static void AdvanceWind(m3World* world, float dt)
 {
     // Wind phase: accumulated STATE, so a rollback resumes
@@ -461,9 +464,6 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
     t0 = m3NowMs();
     m3SoftBodyPass(world, dt, substeps);
     prof.softBodies = (float)(m3NowMs() - t0);
-    // The wind advances last: rigid bodies and soft particles were blown
-    // toward the same gust this step, and m3World_GetWindVelocity reads
-    // the one the next step blows toward.
     AdvanceWind(world, dt);
 
     world->stepCount += 1;
