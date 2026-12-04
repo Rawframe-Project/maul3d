@@ -7,6 +7,13 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.6.0](https://github.com/Rawframe-Project/maul3d/compare/v1.5.0...v1.6.0) (2026-12-04)
+
+
+### Added
+
+* **query:** shape casts stop by GJK ray cast ([#492](https://github.com/Rawframe-Project/maul3d/issues/492)) ([0d412d2](https://github.com/Rawframe-Project/maul3d/commit/0d412d2be1ee0f9669c5997025b46daef2e567b3)), closes [#468](https://github.com/Rawframe-Project/maul3d/issues/468)
+
 ## [1.5.0](https://github.com/Rawframe-Project/maul3d/compare/v1.4.3...v1.5.0) (2026-12-04)
 
 This release changes the snapshot format to 12 and the journal format
