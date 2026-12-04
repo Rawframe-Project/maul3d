@@ -7,6 +7,98 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.5.0](https://github.com/Rawframe-Project/maul3d/compare/v1.4.3...v1.5.0) (2026-12-04)
+
+This release changes the snapshot format to 12 and the journal format
+to 12, so it reads only snapshots and tapes that it writes itself.
+
+### Added
+
+- **Soft limits on the generic joint.**
+  `m3GenericJoint_SetLimitSoftness` gives a limited axis a spring for
+  its limit: past its bound the axis
+  is pushed back as a spring of that frequency and damping ratio, and
+  inside its range it is free. A frequency of 0 is a rigid limit, as
+  every limit was before. `m3GenericJoint_GetLimitHertz` and
+  `m3GenericJoint_GetLimitDampingRatio` read the values back, and
+  `m3GenericJointDef` sets them at create. Only a limited axis takes
+  one. No existing joint steps differently.
+  ([#486](https://github.com/Rawframe-Project/maul3d/pull/486))
+- **The wind pushes rigid bodies and reads back.**
+  `m3World_SetWindDrag` gives the wind a pull on rigid bodies: each
+  awake dynamic body's velocity is drawn toward the wind's at a rate of
+  the drag times the body's area over its mass, so a light, broad body
+  drifts and a dense one barely moves, and none passes the wind's
+  speed. A body's area
+  comes from its shapes. The drag is 0 by default, so rigid bodies feel
+  no wind until a game sets one, and the wind wakes no sleeping body.
+  `m3World_GetWindDrag` reads the drag back, `m3World_GetWind` the
+  wind's direction, speed and gust, and `m3World_GetWindVelocity` the
+  gusting velocity the next step blows toward, for foliage, cloth or
+  particles drawn with the physics' own wind. Rigid bodies and soft
+  particles now take the same gust in a step: soft particles in a
+  gusting wind feel each gust one step earlier than in 1.4.x, and a
+  steady wind steps as before.
+  ([#487](https://github.com/Rawframe-Project/maul3d/pull/487))
+- **Height fields take holes and material groups.**
+  `m3HeightFieldShape_SetMaterials` paints a height field with up to 8
+  surface materials and one byte per cell: a material group, or
+  `M3_HEIGHTFIELD_HOLE` to leave the cell open. A hole gives nothing to
+  contacts, rays, casts, overlaps, characters or soft bodies, so a
+  terrain can have a cave mouth without becoming a triangle mesh. A
+  painted cell's contacts take its group's friction, restitution,
+  rolling resistance and surface velocity, and a cast hit reports the
+  group in `m3CastHit.material`. Painting wakes the bodies resting on
+  the field. A height field starts unpainted, and an unpainted one
+  steps as before.
+  ([#488](https://github.com/Rawframe-Project/maul3d/pull/488))
+- **A cast hit names the mesh material it struck.** `m3CastHit` gains
+  `material`: the material group of the mesh triangle a ray, an
+  all-hits ray or a shape cast struck, as `m3MeshShape_SetMaterials`
+  painted it, or the group of the height field cell it struck, and 0 on
+  a shape with no paint. A game can tell grass from rock on one terrain
+  for a footstep or an impact. The struct grows
+  from 48 to 56 bytes; code that fills one positionally adds the field.
+  ([#485](https://github.com/Rawframe-Project/maul3d/pull/485))
+
+### Fixed
+
+- **A full frozen buffer keeps the same pairs whatever the broadphase
+  tree's shape.** The buffer holds the pairs between shapes on static
+  or sleeping bodies. When it was full, a freeze dropped whichever pair
+  it met last, in the tree's order. So a world whose tree had been
+  rebuilt, which the documentation says changes no result, could keep
+  other pairs and step differently. A full buffer now keeps the lowest
+  keys, as the pair table does. A world that overflows its frozen
+  buffer steps differently from 1.4.x, and `pairsDropped` no longer
+  counts a pair a full buffer already holds. A world that never fills
+  it steps as before.
+  ([#479](https://github.com/Rawframe-Project/maul3d/pull/479))
+
+### Changed
+
+- **The broadphase tree rebuilds itself as it wears.** The tree counts
+  the leaves inserted, moved or removed since its last rebuild. Once
+  that count reaches its leaf count, a step rebuilds it as a balanced
+  tree, so a world built one shape at a time rebuilds on its first step
+  and a world at rest never does. In 10,000 settled boxes, a
+  closest-hit ray takes 2,883 instructions instead of 12,493 and a
+  sphere cast 20,000 instead of 31,884, while a step costs what it did.
+  The tree's shape changes no result, and no world hash moves; the
+  count is snapshot state, so a restored world rebuilds on the same
+  step.
+  ([#477](https://github.com/Rawframe-Project/maul3d/pull/477))
+- **A closest shape cast tests only the shapes it could reach first.**
+  `m3World_CastSphereClosest`, `m3World_CastBoxClosest`,
+  `m3World_CastCapsuleClosest` and `m3World_CastHullClosest` walk the
+  broadphase tree nearest first and stop short of any part they would
+  reach only after the hit they hold. And a cast's time of impact
+  no longer turns its rotations again at every step of its advance. In
+  10,000 settled boxes a sphere cast takes 17,597 instructions instead
+  of 20,000. Results do not change: every cast answers as testing every
+  shape did, and no golden value moves.
+  ([#490](https://github.com/Rawframe-Project/maul3d/pull/490))
+
 ## [1.4.3](https://github.com/Rawframe-Project/maul3d/compare/v1.4.2...v1.4.3) (2026-11-29)
 
 ### Changed
