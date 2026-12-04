@@ -798,6 +798,16 @@ typedef struct m3GenericSprings
     float target[6];
 } m3GenericSprings;
 
+// A generic joint's soft limits, one per axis as the springs are: past a
+// limited axis's bound, a spring of this frequency and damping ratio
+// pushes it back instead of a rigid stop. A zero frequency is a rigid
+// limit, and an axis that is not limited keeps zeros.
+typedef struct m3GenericLimitSoftness
+{
+    float hertz[6];
+    float dampingRatio[6];
+} m3GenericLimitSoftness;
+
 // One axis's spring, as a setter and its journal record carry it.
 typedef struct m3GenericSpring
 {
@@ -826,6 +836,7 @@ typedef struct m3Joints
     // joint; folded into the hash only off that default.
     uint8_t* jointGenSpringOn;
     m3GenericSprings* jointGenSprings;
+    m3GenericLimitSoftness* jointGenLimitSoft;
     // Pulley world anchors: fixed points the two rope
     // segments hang from, double like every world position. Folded
     // into the hash only for pulley-typed joints.

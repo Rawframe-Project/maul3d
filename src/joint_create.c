@@ -217,6 +217,10 @@ static void GenericFull(const m3GenericJointDef* def, m3JointDef* full)
         full->genericSpringDampingRatio[3 + k] = def->angularSpringDampingRatio[k];
         full->genericTarget[k] = def->linearTarget[k];
         full->genericTarget[3 + k] = def->angularTarget[k];
+        full->genericLimitHertz[k] = def->linearLimitHertz[k];
+        full->genericLimitHertz[3 + k] = def->angularLimitHertz[k];
+        full->genericLimitDampingRatio[k] = def->linearLimitDampingRatio[k];
+        full->genericLimitDampingRatio[3 + k] = def->angularLimitDampingRatio[k];
     }
     full->genericMotorAxis = def->motorAxis;
     full->enableMotor = def->enableMotor;

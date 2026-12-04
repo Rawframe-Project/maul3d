@@ -34,6 +34,16 @@ static void PrepareGeneric(m3World* world, m3JointConstraint* c, const m3JointFr
     c->genAngLower = world->joints.jointGenAngLower[j];
     c->genAngUpper = world->joints.jointGenAngUpper[j];
     c->genSprings = world->joints.jointGenSpringOn[j];
+    c->genSoftLimits = 0;
+    const m3GenericLimitSoftness* soft = &world->joints.jointGenLimitSoft[j];
+    for (int32_t a = 0; a < 6; ++a)
+    {
+        if (soft->hertz[a] > 0.0f)
+        {
+            c->genSoftLimits |= (uint8_t)(1u << a);
+            c->genLimitSoft[a] = m3MakeSoft(soft->hertz[a], soft->dampingRatio[a], f->h);
+        }
+    }
     const m3GenericSprings* springs = &world->joints.jointGenSprings[j];
     for (int32_t a = 0; a < 6; ++a)
     {
@@ -219,7 +229,14 @@ static void SolveLinearLimits(m3JointConstraint* c, const m3JointPose* pose, con
         m3Vec3 axis = m3FrameAxis(f->a, k);
         m3JointRow row = m3SlideRow(pose, axis);
         float coord = m3Dot3(axis, pose->gap);
-        if (mode == MODE_LIMITED)
+        if (mode == MODE_LIMITED && ((c->genSoftLimits >> k) & 1u) != 0)
+        {
+            m3SolveSoftLimits(&row, coord, *m3Component(&c->genLinLower, k),
+                              *m3Component(&c->genLinUpper, k), c->genLimitSoft[k],
+                              m3Component(&c->impulse, k), m3Component(&c->perpImpulse, k), b,
+                              pass);
+        }
+        else if (mode == MODE_LIMITED)
         {
             m3SolveLimits(&row, coord, *m3Component(&c->genLinLower, k),
                           *m3Component(&c->genLinUpper, k), c->softness,
@@ -244,9 +261,18 @@ static void SolveAngularLimits(m3JointConstraint* c, const m3JointFrames* f, m3J
         if (mode == MODE_LIMITED)
         {
             float angle = 2.0f * m3Atan2(*m3Component(&part, k), rel.w);
-            m3SolveLimits(&row, angle, *m3Component(&c->genAngLower, k),
-                          *m3Component(&c->genAngUpper, k), c->softness,
-                          m3Component(&c->angularImpulse, k), &c->limitImpulse.x, b, pass);
+            float lower = *m3Component(&c->genAngLower, k);
+            float upper = *m3Component(&c->genAngUpper, k);
+            if (((c->genSoftLimits >> (3 + k)) & 1u) != 0)
+            {
+                m3SolveSoftLimits(&row, angle, lower, upper, c->genLimitSoft[3 + k],
+                                  m3Component(&c->angularImpulse, k), &c->limitImpulse.x, b, pass);
+            }
+            else
+            {
+                m3SolveLimits(&row, angle, lower, upper, c->softness,
+                              m3Component(&c->angularImpulse, k), &c->limitImpulse.x, b, pass);
+            }
         }
     }
 }

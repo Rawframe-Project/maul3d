@@ -417,6 +417,8 @@ static const m3StateArray s_state[] = {
     M3_STATE_ARRAY(joints.jointGenSpringOn, uint8_t, joint, M3_STATE_SNAPSHOT),
     M3_STATE_CHECKED(joints.jointGenSprings, m3GenericSprings, joint, M3_STATE_SNAPSHOT, finite32,
                      one),
+    M3_STATE_CHECKED(joints.jointGenLimitSoft, m3GenericLimitSoftness, joint, M3_STATE_SNAPSHOT,
+                     finite32, one),
     M3_STATE_CHECKED(joints.jointGroundA, m3Pos3, joint, M3_STATE_SNAPSHOT, finite64, one),
     M3_STATE_CHECKED(joints.jointGroundB, m3Pos3, joint, M3_STATE_SNAPSHOT, finite64, one),
     M3_STATE_INLINE_CHECKED(water.waterLo, M3_STATE_SNAPSHOT, finite64, one),

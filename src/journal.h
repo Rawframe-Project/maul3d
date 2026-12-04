@@ -54,7 +54,9 @@ typedef struct m3JointDef
     bool enableSpring;
     float springHertz;
     float springDampingRatio;
-    int32_t internalValue; // M3_JOINT_COOKIE
+    int32_t internalValue;      // M3_JOINT_COOKIE
+    float genericLimitHertz[6]; // each axis's soft limit, linear x, y, z then angular
+    float genericLimitDampingRatio[6];
 } m3JointDef;
 
 // Journal ops. The stream is [i32 op][i32 size][payload], replayed
@@ -144,15 +146,16 @@ typedef enum m3Op
     // them without the host's callback. Payload: the vetoed pair
     // keys, canonical ascending (count = bytes / 8).
     m3_opStepVetoes = 79,
-    m3_opSetFilter = 80,              // shape + category, mask and group
-    m3_opSetBodyParam = 81,           // body + parameter + value
-    m3_opSetBullet = 82,              // body + 0/1
-    m3_opSetBodyUserData = 83,        // body + user data
-    m3_opSetShapeUserData = 84,       // shape + user data
-    m3_opDistanceJointSetLength = 85, // joint + spring rest length
-    m3_opSphericalJointSetCone = 86,  // joint + cone switch and angle
-    m3_opGenericJointSetSpring = 87,  // joint + axis + that axis's whole spring
-    m3_opSetDominance = 88,           // body + contact dominance
+    m3_opSetFilter = 80,                    // shape + category, mask and group
+    m3_opSetBodyParam = 81,                 // body + parameter + value
+    m3_opSetBullet = 82,                    // body + 0/1
+    m3_opSetBodyUserData = 83,              // body + user data
+    m3_opSetShapeUserData = 84,             // shape + user data
+    m3_opDistanceJointSetLength = 85,       // joint + spring rest length
+    m3_opSphericalJointSetCone = 86,        // joint + cone switch and angle
+    m3_opGenericJointSetSpring = 87,        // joint + axis + that axis's whole spring
+    m3_opSetDominance = 88,                 // body + contact dominance
+    m3_opGenericJointSetLimitSoftness = 89, // joint + axis + that axis's soft limit
     m3_opCount
 } m3Op;
 
@@ -324,6 +327,14 @@ typedef struct m3OpGenericJointSetSpring
     int32_t axis;
     m3GenericSpring spring;
 } m3OpGenericJointSetSpring;
+
+typedef struct m3OpGenericJointSetLimitSoftness
+{
+    m3JointId id;
+    int32_t axis;
+    float hertz;
+    float dampingRatio;
+} m3OpGenericJointSetLimitSoftness;
 
 typedef struct m3OpJointVector
 {

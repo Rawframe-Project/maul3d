@@ -28,6 +28,16 @@ M3_NODISCARD bool m3GenericSpringAxisFits(uint16_t modes, int32_t axis);
 // spring, each spring's values in the setters' domains, and at most one
 // angular axis carrying one.
 m3Result m3GenericSpringsCheck(uint16_t modes, uint32_t on, const m3GenericSprings* springs);
+// A generic joint's soft limits as its create and setter keep them: values
+// only on a limited axis, each frequency in [0, 1e5] and damping ratio in
+// [0, 1e4]. A zero frequency is a rigid limit.
+m3Result m3GenericLimitSoftnessCheck(uint16_t modes, const m3GenericLimitSoftness* soft);
+// Sets one limited axis's soft limit of a generic joint, zeroing its
+// limit's stored impulses and waking both bodies; false, changing
+// nothing, for another type of joint, an axis past 5 or values the check
+// refuses.
+M3_NODISCARD bool m3GenericJointSetLimitSoftnessInternal(m3World* world, int32_t j, int32_t axis,
+                                                         float hertz, float dampingRatio);
 // Sets one axis's spring of a generic joint when the joint's springs with
 // it pass m3GenericSpringsCheck, zeroing its row's stored impulse and
 // waking both bodies; false, changing nothing, for another type of

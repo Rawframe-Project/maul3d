@@ -211,8 +211,8 @@ static inline bool FuzzBuild(m3World* world, FuzzScene* scene)
     scene->shoulder = NewJoint(world, &jdSpherical);
     FuzzCreated(scene, m3Joint_IsValid(world, scene->shoulder));
     // The crate and the ball also share a generic joint whose free axes
-    // carry drive springs, so the seeds hold springs the targets can
-    // corrupt.
+    // carry drive springs and whose limited axis has a soft limit, so the
+    // seeds hold values the targets can corrupt.
     m3GenericJointDef jdGeneric = m3DefaultGenericJointDef();
     jdGeneric.bodyIdA = scene->crate;
     jdGeneric.bodyIdB = scene->ball;
@@ -228,6 +228,11 @@ static inline bool FuzzBuild(m3World* world, FuzzScene* scene)
     jdGeneric.enableAngularSpring[2] = true;
     jdGeneric.angularSpringHertz[2] = 0.5f;
     jdGeneric.angularTarget[2] = 0.3f;
+    jdGeneric.linearModes[1] = m3_axisLimited;
+    jdGeneric.linearLower[1] = -0.5f;
+    jdGeneric.linearUpper[1] = 0.5f;
+    jdGeneric.linearLimitHertz[1] = 3.0f;
+    jdGeneric.linearLimitDampingRatio[1] = 0.4f;
     FuzzCreated(scene, m3Joint_IsValid(world, NewJoint(world, &jdGeneric)));
 
     m3BodyId chassis = FuzzBody(world, scene, m3_dynamicBody, 0.0, 1.0, -4.0);

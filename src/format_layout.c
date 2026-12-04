@@ -117,6 +117,11 @@ M3_PIN_SIZE(m3OpGenericJointSetSpring, 28);
 M3_PIN_AT(m3OpGenericJointSetSpring, id, 0);
 M3_PIN_AT(m3OpGenericJointSetSpring, axis, 8);
 M3_PIN_AT(m3OpGenericJointSetSpring, spring, 12);
+M3_PIN_SIZE(m3OpGenericJointSetLimitSoftness, 20);
+M3_PIN_AT(m3OpGenericJointSetLimitSoftness, id, 0);
+M3_PIN_AT(m3OpGenericJointSetLimitSoftness, axis, 8);
+M3_PIN_AT(m3OpGenericJointSetLimitSoftness, hertz, 12);
+M3_PIN_AT(m3OpGenericJointSetLimitSoftness, dampingRatio, 16);
 M3_PIN_SIZE(m3OpJointSetBreak, 16);
 M3_PIN_AT(m3OpJointSetBreak, id, 0);
 M3_PIN_AT(m3OpJointSetBreak, maxForce, 8);
@@ -320,9 +325,9 @@ M3_PIN_AT(m3CreateMeshShapeOp, expected, 112);
 M3_PIN_AT(m3CreateMeshShapeOp, vertexCount, 120);
 M3_PIN_AT(m3CreateMeshShapeOp, triangleCount, 124);
 
-M3_PIN_SIZE(m3CreateJointOp, 352);
+M3_PIN_SIZE(m3CreateJointOp, 400);
 M3_PIN_AT(m3CreateJointOp, def, 0);
-M3_PIN_AT(m3CreateJointOp, expected, 344);
+M3_PIN_AT(m3CreateJointOp, expected, 392);
 
 M3_PIN_SIZE(m3CreateHullShapeOp, 3200);
 M3_PIN_AT(m3CreateHullShapeOp, def, 0);
@@ -431,7 +436,7 @@ M3_PIN_AT(m3ShapeDef, localPosition, 68);
 M3_PIN_AT(m3ShapeDef, localRotation, 80);
 M3_PIN_AT(m3ShapeDef, internalValue, 96);
 
-M3_PIN_SIZE(m3JointDef, 344);
+M3_PIN_SIZE(m3JointDef, 392);
 M3_PIN_AT(m3JointDef, type, 0);
 M3_PIN_AT(m3JointDef, bodyIdA, 4);
 M3_PIN_AT(m3JointDef, bodyIdB, 12);
@@ -471,6 +476,8 @@ M3_PIN_AT(m3JointDef, enableSpring, 324);
 M3_PIN_AT(m3JointDef, springHertz, 328);
 M3_PIN_AT(m3JointDef, springDampingRatio, 332);
 M3_PIN_AT(m3JointDef, internalValue, 336);
+M3_PIN_AT(m3JointDef, genericLimitHertz, 340);
+M3_PIN_AT(m3JointDef, genericLimitDampingRatio, 364);
 
 M3_PIN_SIZE(m3DrivetrainDef, 132);
 M3_PIN_AT(m3DrivetrainDef, curveCount, 0);
@@ -527,6 +534,9 @@ M3_PIN_SIZE(m3GenericSprings, 72);
 M3_PIN_AT(m3GenericSprings, hertz, 0);
 M3_PIN_AT(m3GenericSprings, dampingRatio, 24);
 M3_PIN_AT(m3GenericSprings, target, 48);
+M3_PIN_SIZE(m3GenericLimitSoftness, 48);
+M3_PIN_AT(m3GenericLimitSoftness, hertz, 0);
+M3_PIN_AT(m3GenericLimitSoftness, dampingRatio, 24);
 
 M3_PIN_SIZE(m3HullData, 5808);
 M3_PIN_AT(m3HullData, vertexCount, 0);

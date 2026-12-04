@@ -752,7 +752,7 @@ typedef struct Tour
     m3ShapeId ballShape;
     m3ShapeId deck;
     m3JointId spare;
-    m3JointId ghost; // a generic joint with every axis free: no rows
+    m3JointId ghost; // a generic joint free but for one far limit: no rows bite
     m3JointId shoulder;
     m3VehicleId tank;
     m3CharacterId guest;
@@ -878,6 +878,10 @@ static void TourCreate(Tour* t)
         jdGeneric.linearModes[k] = m3_axisFree;
         jdGeneric.angularModes[k] = m3_axisFree;
     }
+    // One axis limited far beyond its reach, for the soft limit call.
+    jdGeneric.linearModes[2] = m3_axisLimited;
+    jdGeneric.linearLower[2] = -100.0f;
+    jdGeneric.linearUpper[2] = 100.0f;
     t->ghost = NewJoint(world, &jdGeneric);
     CHECK(m3Vehicle_IsValid(world, t->tank) && m3SoftBody_IsValid(world, t->tet) &&
               m3SoftBody_IsValid(world, t->rope) && m3Character_IsValid(world, t->guest) &&
@@ -973,6 +977,7 @@ static void TourJointsAndSoft(const Tour* t)
     m3GenericJoint_EnableSpring(t->world, t->ghost, 1, true);
     m3GenericJoint_SetSpringHertz(t->world, t->ghost, 5, 1.0f);
     m3GenericJoint_EnableSpring(t->world, t->ghost, 5, true);
+    m3GenericJoint_SetLimitSoftness(t->world, t->ghost, 2, 2.0f, 0.5f);
     m3SphericalJoint_EnableCone(t->world, t->shoulder, false);
     m3SphericalJoint_SetConeAngle(t->world, t->shoulder, 0.6f);
     m3SphericalJoint_EnableCone(t->world, t->shoulder, true);

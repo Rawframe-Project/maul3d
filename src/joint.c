@@ -290,8 +290,16 @@ static m3GenericSprings GenericSprings(const m3JointDef* def)
     return springs;
 }
 
+static m3GenericLimitSoftness GenericLimitSoftness(const m3JointDef* def)
+{
+    m3GenericLimitSoftness soft;
+    memcpy(soft.hertz, def->genericLimitHertz, sizeof(soft.hertz));
+    memcpy(soft.dampingRatio, def->genericLimitDampingRatio, sizeof(soft.dampingRatio));
+    return soft;
+}
+
 // Whether the generic joint's fields keep their defaults: locked axes, no
-// ranges, no springs and no motor axis.
+// ranges, no springs, rigid limits and no motor axis.
 M3_NODISCARD static bool GenericFieldsDefault(const m3JointDef* def)
 {
     if (def->genericMotorAxis != 255 || def->genericSpring != 0)
@@ -301,7 +309,8 @@ M3_NODISCARD static bool GenericFieldsDefault(const m3JointDef* def)
     for (int32_t a = 0; a < 6; ++a)
     {
         if (def->genericSpringHertz[a] != 0.0f || def->genericSpringDampingRatio[a] != 0.0f ||
-            def->genericTarget[a] != 0.0f)
+            def->genericTarget[a] != 0.0f || def->genericLimitHertz[a] != 0.0f ||
+            def->genericLimitDampingRatio[a] != 0.0f)
         {
             return false;
         }
@@ -375,7 +384,10 @@ static m3Result JointDefCheck(const m3JointDef* def)
         if (typeValid)
         {
             m3GenericSprings values = GenericSprings(def);
-            springs = m3GenericSpringsCheck(GenericModes(def), def->genericSpring, &values);
+            m3GenericLimitSoftness soft = GenericLimitSoftness(def);
+            springs =
+                m3BothChecks(m3GenericSpringsCheck(GenericModes(def), def->genericSpring, &values),
+                             m3GenericLimitSoftnessCheck(GenericModes(def), &soft));
         }
         break;
     case m3_distanceJoint:
@@ -548,6 +560,7 @@ static void InitGenericJoint(m3World* world, int32_t index, const m3JointDef* de
     j->jointGenericModes[index] = GenericModes(def);
     j->jointGenSpringOn[index] = def->genericSpring;
     j->jointGenSprings[index] = GenericSprings(def);
+    j->jointGenLimitSoft[index] = GenericLimitSoftness(def);
     j->jointGenLinLower[index] = (m3Vec3){def->genericLinearLower[0], def->genericLinearLower[1],
                                           def->genericLinearLower[2]};
     j->jointGenLinUpper[index] = (m3Vec3){def->genericLinearUpper[0], def->genericLinearUpper[1],
@@ -616,6 +629,7 @@ int32_t m3CreateJointInternal(m3World* world, const m3JointDef* def, int32_t bod
     j->jointGenericModes[index] = 0;
     j->jointGenSpringOn[index] = 0;
     memset(&j->jointGenSprings[index], 0, sizeof(m3GenericSprings));
+    memset(&j->jointGenLimitSoft[index], 0, sizeof(m3GenericLimitSoftness));
     j->jointGenLinLower[index] = zero;
     j->jointGenLinUpper[index] = zero;
     j->jointGenAngLower[index] = zero;
@@ -697,6 +711,7 @@ void m3DestroyJointInternal(m3World* world, int32_t index)
     world->joints.jointGenericModes[index] = 0;
     world->joints.jointGenSpringOn[index] = 0;
     memset(&world->joints.jointGenSprings[index], 0, sizeof(m3GenericSprings));
+    memset(&world->joints.jointGenLimitSoft[index], 0, sizeof(m3GenericLimitSoftness));
     world->joints.jointGenLinLower[index] = (m3Vec3){0.0f, 0.0f, 0.0f};
     world->joints.jointGenLinUpper[index] = (m3Vec3){0.0f, 0.0f, 0.0f};
     world->joints.jointGenAngLower[index] = (m3Vec3){0.0f, 0.0f, 0.0f};

@@ -272,9 +272,10 @@ static inline bool FuzzJointValues(m3World* world, m3JointId joint)
 // setters take them all without a misuse, and the values they cannot take
 // meet the create's rule. The character id is the scene's; a world without
 // it skips it.
-// A generic joint's springs, axis by axis: each value goes back to its
-// setter and then the switch, on every axis that carries any. An axis
-// that cannot carry a spring holds zeros, which no setter is asked for.
+// A generic joint's springs and soft limits, axis by axis: each value goes
+// back to its setter, a spring's switch last, on every axis that carries
+// any. An axis that cannot carry one holds zeros, which no setter is asked
+// for.
 static inline void FuzzGenericSprings(m3World* world, m3JointId joint)
 {
     if (m3Joint_GetType(world, joint) != m3_genericJoint)
@@ -293,6 +294,12 @@ static inline void FuzzGenericSprings(m3World* world, m3JointId joint)
             m3GenericJoint_SetSpringDampingRatio(world, joint, axis, damping);
             m3GenericJoint_SetTarget(world, joint, axis, target);
             m3GenericJoint_EnableSpring(world, joint, axis, on);
+        }
+        float limitHertz = m3GenericJoint_GetLimitHertz(world, joint, axis);
+        float limitDamping = m3GenericJoint_GetLimitDampingRatio(world, joint, axis);
+        if (limitHertz != 0.0f || limitDamping != 0.0f)
+        {
+            m3GenericJoint_SetLimitSoftness(world, joint, axis, limitHertz, limitDamping);
         }
     }
 }

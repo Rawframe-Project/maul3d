@@ -64,7 +64,8 @@ enum
     M3_HASH_KEY_MESH_PAINT = 3,
     M3_HASH_KEY_POOL_IDS = 4,
     M3_HASH_KEY_GENERIC_SPRINGS = 5,
-    M3_HASH_KEY_DOMINANCE = 6
+    M3_HASH_KEY_DOMINANCE = 6,
+    M3_HASH_KEY_GENERIC_LIMIT_SOFTNESS = 7
 };
 
 static uint64_t HashKey(uint64_t h, int32_t slot, uint8_t field)
@@ -92,6 +93,24 @@ static uint64_t HashGenericSprings(const m3World* world, int32_t slot, uint64_t 
     h = HashKey(h, slot, M3_HASH_KEY_GENERIC_SPRINGS);
     h = m3Hash64(h, &world->joints.jointGenSpringOn[slot], 1);
     return m3Hash64(h, springs, (int64_t)sizeof(m3GenericSprings));
+}
+
+// A generic joint's soft limits fold off their default (every limit rigid),
+// keyed by slot: the step reads them.
+static uint64_t HashGenericLimitSoftness(const m3World* world, int32_t slot, uint64_t h)
+{
+    const m3GenericLimitSoftness* soft = &world->joints.jointGenLimitSoft[slot];
+    bool set = false;
+    for (int32_t a = 0; a < 6 && !set; ++a)
+    {
+        set = soft->hertz[a] != 0.0f || soft->dampingRatio[a] != 0.0f;
+    }
+    if (!set)
+    {
+        return h;
+    }
+    h = HashKey(h, slot, M3_HASH_KEY_GENERIC_LIMIT_SOFTNESS);
+    return m3Hash64(h, soft, (int64_t)sizeof(m3GenericLimitSoftness));
 }
 
 // A pool's identity: which slots live, their generations, the free ring
@@ -598,6 +617,7 @@ static uint64_t HashJoints(const m3World* world, uint64_t h)
             h = m3Hash64(h, &world->joints.jointGenAngLower[i], (int64_t)sizeof(m3Vec3));
             h = m3Hash64(h, &world->joints.jointGenAngUpper[i], (int64_t)sizeof(m3Vec3));
             h = HashGenericSprings(world, i, h);
+            h = HashGenericLimitSoftness(world, i, h);
         }
         if (world->joints.jointType[i] == (uint8_t)m3_pulleyJoint)
         {
