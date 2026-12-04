@@ -382,10 +382,11 @@ static void ShapeCastTestPlane(m3ShapeCastContext* ctx, int32_t shape)
     }
 }
 
-M3_NODISCARD static bool ShapeCastCallback(int32_t shape, void* userContext)
+static float ShapeCastCallback(int32_t shape, void* userContext)
 {
-    ShapeCastTestShape((m3ShapeCastContext*)userContext, shape);
-    return true;
+    m3ShapeCastContext* ctx = (m3ShapeCastContext*)userContext;
+    ShapeCastTestShape(ctx, shape);
+    return ctx->best.hit ? ctx->best.fraction : 1.0f;
 }
 
 static m3CastResult CastConvexFiltered(const m3World* worldPtr, m3Pos3 base, const m3Vec3* points,
@@ -427,24 +428,19 @@ static m3CastResult CastConvexFiltered(const m3World* worldPtr, m3Pos3 base, con
     ctx.translation = translation;
     ctx.bestShape = INT32_MAX;
 
-    // Candidates: the swept box padded by radius and point extent.
+    // Candidates: the leaves the cast's reach sweeps into, nearest first,
+    // each cutting the sweep at its hit. The reach is the cast's extent
+    // and m3SweepPad's margin, so a skipped leaf could only have been hit
+    // later than the hit kept.
     float extent = radius;
     for (int32_t k = 0; k < pointCount; ++k)
     {
         extent = m3MaxF(extent, sqrtf(m3Dot3(points[k], points[k])) + radius);
     }
-    double lo[3];
-    double hi[3];
-    double ex = base.x + (double)translation.x;
-    double ey = base.y + (double)translation.y;
-    double ez = base.z + (double)translation.z;
-    lo[0] = (base.x < ex ? base.x : ex) - (double)extent;
-    lo[1] = (base.y < ey ? base.y : ey) - (double)extent;
-    lo[2] = (base.z < ez ? base.z : ez) - (double)extent;
-    hi[0] = (base.x > ex ? base.x : ex) + (double)extent;
-    hi[1] = (base.y > ey ? base.y : ey) + (double)extent;
-    hi[2] = (base.z > ez ? base.z : ez) + (double)extent;
-    m3TreeQuery(&world->broadphase.tree, lo, hi, ShapeCastCallback, &ctx);
+    double origin[3] = {base.x, base.y, base.z};
+    double delta[3] = {(double)translation.x, (double)translation.y, (double)translation.z};
+    m3TreeSweep(&world->broadphase.tree, origin, delta, m3SweepPad(delta, (double)extent), 1.0f,
+                ShapeCastCallback, &ctx);
 
     for (int32_t k = 0; k < world->shapes.planeCount; ++k)
     {
