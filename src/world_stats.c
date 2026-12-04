@@ -45,6 +45,7 @@ static M3_NOINLINE m3MemoryUsage WorldGetMemoryUsageWorker(const m3World* world)
     {
         const m3HeightFieldData* hf = &world->heightFields.hfData[h];
         usage.contentBytes += (int64_t)hf->nx * (int64_t)hf->nz * (int64_t)sizeof(float);
+        usage.contentBytes += m3HeightFieldCellCount(hf); // the paint
     }
     for (int32_t v = 0; v < world->voxels.voxelCapacity; ++v)
     {

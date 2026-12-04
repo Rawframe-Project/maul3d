@@ -14,6 +14,7 @@
 #include "snapshot.h"
 
 #include "fpenv.h"
+#include "heightfield_paint.h"
 #include "hull.h"
 #include "misuse.h"
 #include "shape.h"
@@ -384,6 +385,24 @@ static int64_t HullTailEnd(const m3World* world, const uint8_t* raw, int64_t siz
     return cursor;
 }
 
+// A height field's paint as m3HeightFieldShape_SetMaterials leaves it:
+// the count, the table with its entries past the count zero, and a byte
+// per cell, each a group below the count or a hole.
+M3_NODISCARD static bool HeightFieldPaintFits(const uint8_t* paint, int32_t cellCount)
+{
+    int32_t materialCount;
+    memcpy(&materialCount, paint, sizeof(materialCount));
+    m3MeshSurfaceMaterial materials[M3_MAX_MESH_MATERIALS];
+    memcpy(materials, paint + sizeof(materialCount), sizeof(materials));
+    const uint8_t* cells = paint + sizeof(materialCount) + sizeof(materials);
+    if (!m3HeightFieldPaintValid(materials, materialCount, cells, cellCount))
+    {
+        return false;
+    }
+    size_t used = (size_t)materialCount * sizeof(m3MeshSurfaceMaterial);
+    return BytesZero(paint + sizeof(materialCount) + used, sizeof(materials) - used);
+}
+
 static int64_t HeightFieldTailEnd(const m3World* world, const uint8_t* raw, int64_t size,
                                   int64_t cursor)
 {
@@ -415,7 +434,9 @@ static int64_t HeightFieldTailEnd(const m3World* world, const uint8_t* raw, int6
             }
             continue;
         }
-        int64_t content = 8 + (int64_t)hnx * hnz * 4; // min/max + samples
+        int64_t cells = (int64_t)(hnx - 1) * (hnz - 1);
+        int64_t paint = 4 + (int64_t)sizeof(m3MeshSurfaceMaterial) * M3_MAX_MESH_MATERIALS + cells;
+        int64_t content = 8 + (int64_t)hnx * hnz * 4 + paint; // min/max, samples, paint
         if (size - cursor < content)
         {
             return -1;
@@ -429,7 +450,8 @@ static int64_t HeightFieldTailEnd(const m3World* world, const uint8_t* raw, int6
         float lo;
         float hi;
         if (m3HeightFieldSamplesCheck(hnx, hnz, hcell, raw + cursor + 8, &lo, &hi) != m3_success ||
-            storedMin != lo || storedMax != hi)
+            storedMin != lo || storedMax != hi ||
+            !HeightFieldPaintFits(raw + cursor + 8 + (int64_t)hnx * hnz * 4, (int32_t)cells))
         {
             return -1;
         }

@@ -221,7 +221,7 @@ static void SweepHeightField(Sweeper* sw, int32_t shape, int32_t body)
     SurfaceSweep ss;
     SurfaceSweepBegin(sw, shape, body, &ss);
     m3HeightFieldVisitPath(&world->heightFields.hfData[world->shapes.shapeHfIndex[shape]], &ss.path,
-                           SweepTriangle, &ss);
+                           SweepTriangle, &ss, NULL);
 }
 
 // Whether the fast shape sweeps against shape at all: only a pair the

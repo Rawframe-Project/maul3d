@@ -11,6 +11,7 @@
 // format. A change to one of these types is a format change: update its
 // numbers here and say so in the changelog.
 
+#include "heightfield_paint.h"
 #include "journal.h"
 #include "world_internal.h"
 
@@ -295,6 +296,11 @@ M3_PIN_AT(m3SetMeshMaterialsOp, id, 0);
 M3_PIN_AT(m3SetMeshMaterialsOp, materialCount, 8);
 M3_PIN_AT(m3SetMeshMaterialsOp, triangleCount, 12);
 M3_PIN_AT(m3SetMeshMaterialsOp, materials, 16);
+M3_PIN_SIZE(m3SetHeightFieldMaterialsOp, 208);
+M3_PIN_AT(m3SetHeightFieldMaterialsOp, id, 0);
+M3_PIN_AT(m3SetHeightFieldMaterialsOp, materialCount, 8);
+M3_PIN_AT(m3SetHeightFieldMaterialsOp, cellCount, 12);
+M3_PIN_AT(m3SetHeightFieldMaterialsOp, materials, 16);
 
 M3_PIN_SIZE(m3CreateSoftBodyTetOp, 96);
 M3_PIN_AT(m3CreateSoftBodyTetOp, def, 0);

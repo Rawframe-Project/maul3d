@@ -179,7 +179,31 @@ typedef struct m3HeightFieldData
     float minHeight; // baked at create: the AABB floor
     float maxHeight; // baked at create: the AABB ceiling
     float* heights;  // nx * nz samples, row-major, x fastest
+    // Paint, as m3HeightFieldShape_SetMaterials leaves it: per cell, x
+    // fastest, a material group below materialCount (0 when there are
+    // none) or M3_HEIGHTFIELD_HOLE, whose two triangles nothing meets.
+    uint8_t* cellMaterials; // (nx - 1) * (nz - 1)
+    int32_t materialCount;
+    m3MeshSurfaceMaterial materials[M3_MAX_MESH_MATERIALS]; // zeros past the count
 } m3HeightFieldData;
+
+// A height field's cells, and one cell's paint byte.
+static inline int32_t m3HeightFieldCellCount(const m3HeightFieldData* hf)
+{
+    return hf->nx > 1 && hf->nz > 1 ? (hf->nx - 1) * (hf->nz - 1) : 0;
+}
+
+static inline uint8_t m3HeightFieldCellByte(const m3HeightFieldData* hf, int32_t cx, int32_t cz)
+{
+    return hf->cellMaterials != NULL ? hf->cellMaterials[cz * (hf->nx - 1) + cx] : 0u;
+}
+
+// Whether a cell has its two triangles: false for a hole.
+M3_NODISCARD static inline bool m3HeightFieldCellOpen(const m3HeightFieldData* hf, int32_t cx,
+                                                      int32_t cz)
+{
+    return m3HeightFieldCellByte(hf, cx, cz) != M3_HEIGHTFIELD_HOLE;
+}
 
 // Count-derived ownership: Alloc sizes from the counts already in the
 // struct, Free releases and zeroes.
@@ -284,9 +308,11 @@ M3_NODISCARD static inline bool m3ClipSlab(double s, double d, double lo, double
 // the path that comes within reach of it, and the cells across that
 // stretch's box. A path's cost follows its length, not its box: a
 // diagonal across a grid tries a band of cells, not every cell. visit
-// may lower path->until; each later row reads it.
+// may lower path->until; each later row reads it. Hole cells are skipped,
+// and cellOut, when not null, holds the index of the cell whose triangles
+// visit is given.
 void m3HeightFieldVisitPath(const m3HeightFieldData* hf, const m3SurfacePath* path,
-                            m3TriangleVisit* visit, void* context);
+                            m3TriangleVisit* visit, void* context, int32_t* cellOut);
 
 // Static per-mesh BVH: median split on the longest centroid
 // axis, ties broken by triangle index, leaves of up to four

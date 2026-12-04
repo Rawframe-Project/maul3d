@@ -5,6 +5,7 @@
 // edits, materials, flags and geometry updates.
 
 #include "body_state.h"
+#include "heightfield_paint.h"
 #include "journal.h"
 #include "journal_replay.h"
 #include "quickhull.h"
@@ -436,6 +437,33 @@ bool m3ReplaySetMeshMaterials(m3World* world, const m3ReplayRecord* r)
         return false; // hostile paint fails loudly
     }
     return true;
+}
+
+bool m3ReplaySetHeightFieldMaterials(m3World* world, const m3ReplayRecord* r)
+{
+    const uint8_t* payload = r->payload;
+    int32_t bytes = r->bytes;
+    m3SetHeightFieldMaterialsOp head;
+    if (bytes < (int32_t)sizeof(head))
+    {
+        return false;
+    }
+    memcpy(&head, payload, sizeof(head));
+    int32_t slot = m3ShapeSlot(world, head.id);
+    if (slot < 0 || world->shapes.shapeType[slot] != (uint8_t)m3_heightFieldShape)
+    {
+        return false;
+    }
+    const m3HeightFieldData* hf = &world->heightFields.hfData[world->shapes.shapeHfIndex[slot]];
+    if (head.cellCount != m3HeightFieldCellCount(hf) ||
+        bytes != (int32_t)sizeof(head) + head.cellCount)
+    {
+        return false; // the byte array must match THIS grid
+    }
+    // The internal setter holds the paint to the check; hostile paint
+    // fails loudly.
+    return m3SetHeightFieldPaintInternal(world, slot, head.materials, head.materialCount,
+                                         payload + sizeof(head));
 }
 
 bool m3ReplaySetShapeGeom(m3World* world, const m3ReplayRecord* r)

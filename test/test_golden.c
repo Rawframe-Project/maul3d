@@ -751,6 +751,7 @@ typedef struct Tour
     m3ShapeId crateLid;
     m3ShapeId ballShape;
     m3ShapeId deck;
+    m3ShapeId bumps; // a native height field, painted with a hole
     m3JointId spare;
     m3JointId ghost; // a generic joint free but for one far limit: no rows bite
     m3JointId shoulder;
@@ -816,8 +817,8 @@ static void TourCreate(Tour* t)
                            quad, 2);
     static float bumps[4 * 4] = {0.0f, 0.1f, 0.1f, 0.0f, 0.1f, 0.3f, 0.2f, 0.1f,
                                  0.1f, 0.2f, 0.3f, 0.1f, 0.0f, 0.1f, 0.1f, 0.0f};
-    NewHeightFieldShape(world, AddBody(world, m3_staticBody, 58.0, 0.0, -2.0), &sd, bumps, 4, 4,
-                        1.0f);
+    t->bumps = NewHeightFieldShape(world, AddBody(world, m3_staticBody, 58.0, 0.0, -2.0), &sd,
+                                   bumps, 4, 4, 1.0f);
 
     m3BodyId tankBody = AddBody(world, m3_dynamicBody, 40.0, 1.0, 60.0);
     NewBoxShape(world, tankBody, &sd, (m3Vec3){1.0f, 0.25f, 0.5f});
@@ -959,6 +960,8 @@ static void TourShapes(const Tour* t)
                                                    {0.2f, 0.3f, 0.0f, {0.0f, 0.0f, 0.4f}}};
     static const uint8_t groups[2] = {0, 1};
     m3MeshShape_SetMaterials(t->world, t->deck, paint, 2, groups);
+    static const uint8_t cells[9] = {0, 1, 0, 1, M3_HEIGHTFIELD_HOLE, 1, 0, 1, 0};
+    m3HeightFieldShape_SetMaterials(t->world, t->bumps, paint, 2, cells);
     m3Sphere bigger = {{0.0f, 0.0f, 0.0f}, 0.35f};
     CHECK(m3Shape_SetSphere(t->world, t->ballShape, &bigger) == m3_success, "the ball grows");
 }

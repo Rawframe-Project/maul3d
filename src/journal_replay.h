@@ -66,6 +66,7 @@ m3ReplayApplyFunction m3ReplayShapeScalar;
 m3ReplayApplyFunction m3ReplaySetShapeDensity;
 m3ReplayApplyFunction m3ReplayCreateHeightFieldGrid;
 m3ReplayApplyFunction m3ReplaySetMeshMaterials;
+m3ReplayApplyFunction m3ReplaySetHeightFieldMaterials;
 m3ReplayApplyFunction m3ReplaySetShapeGeom;
 m3ReplayApplyFunction m3ReplaySetSurfaceVelocity;
 m3ReplayApplyFunction m3ReplaySetFilter;

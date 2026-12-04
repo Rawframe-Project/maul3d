@@ -54,7 +54,9 @@ typedef struct SurfaceCast
 {
     m3ShapeCastContext* ctx;
     int32_t shape;
-    int32_t material; // the piece's material group: a mesh triangle's, else 0
+    int32_t material;            // the piece's material group: a mesh triangle's, else 0
+    const m3HeightFieldData* hf; // a height field target, for its cells' paint
+    int32_t cell;                // the height field cell being tried
     m3Sweep surface;
     m3Sweep cast;
     // The cast's base from fraction 0 to 1 in the surface's frame, its
@@ -69,6 +71,8 @@ static void SurfaceCastBegin(m3ShapeCastContext* ctx, int32_t shape, SurfaceCast
     sc->ctx = ctx;
     sc->shape = shape;
     sc->material = 0;
+    sc->hf = NULL;
+    sc->cell = 0;
     sc->surface.localCenter = (m3Vec3){0.0f, 0.0f, 0.0f};
     sc->surface.c1 = (m3Vec3){(float)(xf.p.x - ctx->base.x), (float)(xf.p.y - ctx->base.y),
                               (float)(xf.p.z - ctx->base.z)};
@@ -178,6 +182,14 @@ static void CastMesh(m3ShapeCastContext* ctx, int32_t shape)
     }
 }
 
+// A height field cell's triangle, wearing its cell's material group.
+M3_NODISCARD static bool CastCellTriangle(const m3Vec3 tri[3], void* context)
+{
+    SurfaceCast* sc = (SurfaceCast*)context;
+    sc->material = sc->hf->materialCount > 0 ? sc->hf->cellMaterials[sc->cell] : 0;
+    return CastTriangle(tri, context);
+}
+
 // Height field grid targets: the same recipe over the triangles of the
 // cells near the cast's path.
 static void CastHeightField(m3ShapeCastContext* ctx, int32_t shape)
@@ -185,8 +197,9 @@ static void CastHeightField(m3ShapeCastContext* ctx, int32_t shape)
     const m3World* world = ctx->world;
     SurfaceCast sc;
     SurfaceCastBegin(ctx, shape, &sc);
-    m3HeightFieldVisitPath(&world->heightFields.hfData[world->shapes.shapeHfIndex[shape]], &sc.path,
-                           CastTriangle, &sc);
+    sc.hf = &world->heightFields.hfData[world->shapes.shapeHfIndex[shape]];
+    sc.cell = 0;
+    m3HeightFieldVisitPath(sc.hf, &sc.path, CastCellTriangle, &sc, &sc.cell);
 }
 
 // Voxel targets: per-box TOI against the merged surface, unextended

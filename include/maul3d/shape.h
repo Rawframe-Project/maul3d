@@ -490,6 +490,37 @@ extern "C"
                                          const m3MeshSurfaceMaterial* materials,
                                          int32_t materialCount, const uint8_t* triangleMaterials);
 
+    /// Paint a height field shape: up to 8 material entries and one byte
+    /// per cell (cellMaterials, (nx - 1) * (nz - 1) of them, x fastest),
+    /// each a group below materialCount or M3_HEIGHTFIELD_HOLE. A group's
+    /// material replaces the shape's in a contact on that cell, and a cast
+    /// hit reports it; with no materials (materialCount 0) every byte is 0
+    /// or a hole. A hole's two triangles are gone: no contact, cast,
+    /// overlap, sweep or draw meets them, so a cave entrance can open in
+    /// the terrain. A height field starts unpainted, its cells all group 0
+    /// with no materials. Every sleeping body the shape overlaps wakes.
+    /// Journaled.
+    /// A stale or null id, a shape that is not a height field, null cells,
+    /// null materials with a count above 0, a count past 8, a material
+    /// whose friction, restitution or rolling resistance is negative or not
+    /// finite or whose surface velocity is not finite, a cell byte past the
+    /// count that is not a hole, or a call from host code the world is
+    /// running changes nothing, is not journaled and counts one misuse.
+    ///
+    /// @param world          The world.
+    /// @param shape          The height field shape.
+    /// @param materials      The materials, materialCount of them; may be
+    ///                       null when materialCount is 0.
+    /// @param materialCount  The number of materials, 0 to
+    ///                       M3_MAX_MESH_MATERIALS.
+    /// @param cellMaterials  One group or M3_HEIGHTFIELD_HOLE per cell.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time.
+    M3_API void m3HeightFieldShape_SetMaterials(m3World* world, m3ShapeId shape,
+                                                const m3MeshSurfaceMaterial* materials,
+                                                int32_t materialCount,
+                                                const uint8_t* cellMaterials);
+
     /// A heightfield chunk: an nx by nz grid of heights (row-major,
     /// x fastest) spaced `cellSize` apart in x and z, triangulated
     /// into a static mesh through the same welded triangle path.

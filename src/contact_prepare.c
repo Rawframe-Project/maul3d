@@ -124,6 +124,18 @@ static Surface ShapeSurface(const m3World* world, int32_t shape, const m3Manifol
             s = (Surface){m->friction, m->restitution, m->rollingResistance, m->surfaceVelocity};
         }
     }
+    else if (world->shapes.shapeType[shape] == (uint8_t)m3_heightFieldShape)
+    {
+        // A painted height field's cells, likewise.
+        const m3HeightFieldData* hf =
+            &world->heightFields.hfData[world->shapes.shapeHfIndex[shape]];
+        if (hf->materialCount > 0)
+        {
+            int32_t group = manifold->points[0].flags >> 12;
+            const m3MeshSurfaceMaterial* m = &hf->materials[group < hf->materialCount ? group : 0];
+            s = (Surface){m->friction, m->restitution, m->rollingResistance, m->surfaceVelocity};
+        }
+    }
     return s;
 }
 

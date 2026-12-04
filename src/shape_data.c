@@ -158,13 +158,16 @@ m3Result m3HeightFieldSamplesCheck(int32_t nx, int32_t nz, float cellSize, const
 bool m3HeightFieldDataAlloc(m3Heap* heap, m3HeightFieldData* hf)
 {
     m3Free(heap, hf->heights);
+    m3Free(heap, hf->cellMaterials);
     hf->heights = NULL;
+    hf->cellMaterials = NULL;
     if (hf->nx <= 0 || hf->nz <= 0)
     {
         return hf->nx == 0 && hf->nz == 0; // an empty slot is legal
     }
     hf->heights = (float*)m3AllocZeroed(heap, hf->nx * hf->nz * (int32_t)sizeof(float));
-    if (hf->heights == NULL)
+    hf->cellMaterials = (uint8_t*)m3AllocZeroed(heap, m3HeightFieldCellCount(hf));
+    if (hf->heights == NULL || hf->cellMaterials == NULL)
     {
         m3HeightFieldDataFree(heap, hf);
         return false;
@@ -175,6 +178,7 @@ bool m3HeightFieldDataAlloc(m3Heap* heap, m3HeightFieldData* hf)
 void m3HeightFieldDataFree(m3Heap* heap, m3HeightFieldData* hf)
 {
     m3Free(heap, hf->heights);
+    m3Free(heap, hf->cellMaterials);
     memset(hf, 0, sizeof(*hf));
 }
 
@@ -203,6 +207,10 @@ void m3HeightFieldVisit(const m3HeightFieldData* hf, m3Vec3 lo, m3Vec3 hi, m3Tri
     {
         for (int32_t cx = cells[0]; cx <= cells[1]; ++cx)
         {
+            if (!m3HeightFieldCellOpen(hf, cx, cz))
+            {
+                continue; // a hole
+            }
             m3Vec3 cell[2][3];
             m3HeightFieldCellTris(hf, cx, cz, cell);
             for (int32_t t = 0; t < 2; ++t)
@@ -236,7 +244,7 @@ static void PathStretchBox(const m3SurfacePath* path, double t0, double t1, m3Ve
 }
 
 void m3HeightFieldVisitPath(const m3HeightFieldData* hf, const m3SurfacePath* path,
-                            m3TriangleVisit* visit, void* context)
+                            m3TriangleVisit* visit, void* context, int32_t* cellOut)
 {
     m3Vec3 lo;
     m3Vec3 hi;
@@ -264,6 +272,14 @@ void m3HeightFieldVisitPath(const m3HeightFieldData* hf, const m3SurfacePath* pa
         CellRange(hf, rowLo, rowHi, cells);
         for (int32_t cx = cells[0]; cx <= cells[1]; ++cx)
         {
+            if (!m3HeightFieldCellOpen(hf, cx, cz))
+            {
+                continue; // a hole
+            }
+            if (cellOut != NULL)
+            {
+                *cellOut = cz * (hf->nx - 1) + cx;
+            }
             m3Vec3 cell[2][3];
             m3HeightFieldCellTris(hf, cx, cz, cell);
             for (int32_t t = 0; t < 2; ++t)
@@ -294,6 +310,10 @@ int32_t m3HeightFieldGather(const m3HeightFieldData* hf, m3Vec3 lo, m3Vec3 hi, m
             if (count + 2 > cap)
             {
                 return count; // bounded by contract
+            }
+            if (!m3HeightFieldCellOpen(hf, cx, cz))
+            {
+                continue; // a hole
             }
             m3Vec3 cell[2][3];
             m3HeightFieldCellTris(hf, cx, cz, cell);

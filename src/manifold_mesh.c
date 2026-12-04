@@ -453,19 +453,21 @@ typedef struct m3HfWindowBuffer
     m3Vec3 verts[M3_HF_WINDOW_CORNERS];
     uint16_t tris[3 * M3_HF_WINDOW_TRIANGLES];
     uint8_t flags[M3_HF_WINDOW_TRIANGLES];
+    uint8_t groups[M3_HF_WINDOW_TRIANGLES]; // each triangle's cell's material group
     int32_t bake[2 * M3_HF_WINDOW_CORNERS + 1 + 3 * M3_HF_WINDOW_TRIANGLES];
 } m3HfWindowBuffer;
 
 // The height field cells [cx0, cx1] x [cz0, cz1], at most M3_HF_WINDOW a
 // side, as a small mesh in the buffer, split by the diagonal parity rule,
-// its edge flags baked.
+// its edge flags baked. A hole cell gives no triangles, so the edges
+// around it bake as the rim they are, and every triangle wears its cell's
+// material group.
 static void HeightFieldWindow(const m3HeightFieldData* hf, int32_t cx0, int32_t cz0, int32_t cx1,
                               int32_t cz1, m3HfWindowBuffer* buffer, m3MeshData* window)
 {
     int32_t wx = cx1 - cx0 + 2; // window corners per axis
     int32_t wz = cz1 - cz0 + 2;
     int32_t vertCount = wx * wz;
-    int32_t triCount = 2 * (wx - 1) * (wz - 1);
 
     m3Vec3* verts = buffer->verts;
     uint16_t* tris = buffer->tris;
@@ -484,6 +486,13 @@ static void HeightFieldWindow(const m3HeightFieldData* hf, int32_t cx0, int32_t 
     {
         for (int32_t x = 0; x + 1 < wx; ++x)
         {
+            uint8_t paint = m3HeightFieldCellByte(hf, cx0 + x, cz0 + z);
+            if (paint == M3_HEIGHTFIELD_HOLE)
+            {
+                continue; // a hole: no triangles
+            }
+            buffer->groups[tw / 3] = paint;
+            buffer->groups[tw / 3 + 1] = paint;
             uint16_t a = (uint16_t)(z * wx + x);
             uint16_t bIdx = (uint16_t)(z * wx + x + 1);
             uint16_t c = (uint16_t)((z + 1) * wx + x + 1);
@@ -510,11 +519,12 @@ static void HeightFieldWindow(const m3HeightFieldData* hf, int32_t cx0, int32_t 
     }
     memset(window, 0, sizeof(*window));
     window->vertexCount = vertCount;
-    window->triangleCount = triCount;
+    window->triangleCount = tw / 3;
     window->vertices = verts;
     window->indices = tris;
     window->edgeFlags = buffer->flags;
-    window->triMaterials = NULL; // no painted terrain (yet): materialCount is 0
+    window->materialCount = hf->materialCount; // the groups ride the contact points
+    window->triMaterials = buffer->groups;
     m3BakeMeshEdgeFlags(window, buffer->bake);
 }
 

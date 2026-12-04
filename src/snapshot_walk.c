@@ -140,6 +140,14 @@ bool m3WalkHeightField(m3Heap* heap, m3Walk* walk, m3HeightFieldData* hf)
         Block(walk, &hf->minHeight, 4);
         Block(walk, &hf->maxHeight, 4);
         Block(walk, hf->heights, hf->nx * hf->nz * (int32_t)sizeof(float));
+        Block(walk, &hf->materialCount, 4);
+        if (walk->mode == m3_walkRead &&
+            (hf->materialCount < 0 || hf->materialCount > M3_MAX_MESH_MATERIALS))
+        {
+            return false;
+        }
+        Block(walk, hf->materials, (int32_t)sizeof(hf->materials));
+        Block(walk, hf->cellMaterials, m3HeightFieldCellCount(hf));
     }
     return true;
 }

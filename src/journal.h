@@ -157,6 +157,7 @@ typedef enum m3Op
     m3_opSetDominance = 88,                 // body + contact dominance
     m3_opGenericJointSetLimitSoftness = 89, // joint + axis + that axis's soft limit
     m3_opSetWindDrag = 90,                  // world wind drag on rigid bodies
+    m3_opSetHeightFieldMaterials = 91,      // shape + paint table + a byte per cell
     m3_opCount
 } m3Op;
 
