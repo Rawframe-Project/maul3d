@@ -31,6 +31,19 @@ typedef struct m3ShapeCastContext
     m3QueryFilter filter;
 } m3ShapeCastContext;
 
+// Keeps a hit as the cast's best: the shape, its fraction and normal, and
+// the material group of the piece struck.
+static void KeepHit(m3ShapeCastContext* ctx, int32_t shape, float fraction, m3Vec3 normal,
+                    int32_t material)
+{
+    ctx->best.hit = true;
+    ctx->best.fraction = fraction;
+    ctx->best.normal = normal;
+    ctx->best.shapeId = (m3ShapeId){shape + 1, ctx->world->shapes.shapePool.generations[shape]};
+    ctx->best.material = material;
+    ctx->bestShape = shape;
+}
+
 // A cast against a static surface's pieces: its triangles, or a voxel
 // chunk's boxes. The sweeps of the surface and of the cast are relative
 // to the cast's start, and the cast's path is kept in the surface's frame
@@ -41,6 +54,7 @@ typedef struct SurfaceCast
 {
     m3ShapeCastContext* ctx;
     int32_t shape;
+    int32_t material; // the piece's material group: a mesh triangle's, else 0
     m3Sweep surface;
     m3Sweep cast;
     // The cast's base from fraction 0 to 1 in the surface's frame, its
@@ -54,6 +68,7 @@ static void SurfaceCastBegin(m3ShapeCastContext* ctx, int32_t shape, SurfaceCast
     m3Transform xf = m3ShapeWorldTransform(ctx->world, shape);
     sc->ctx = ctx;
     sc->shape = shape;
+    sc->material = 0;
     sc->surface.localCenter = (m3Vec3){0.0f, 0.0f, 0.0f};
     sc->surface.c1 = (m3Vec3){(float)(xf.p.x - ctx->base.x), (float)(xf.p.y - ctx->base.y),
                               (float)(xf.p.z - ctx->base.z)};
@@ -94,7 +109,6 @@ static void SurfaceCastBox(const SurfaceCast* sc, float fraction, m3Vec3* lo, m3
 static void CastPiece(SurfaceCast* sc, const m3Vec3* points, int32_t count, m3Vec3 lo, m3Vec3 hi)
 {
     m3ShapeCastContext* ctx = sc->ctx;
-    const m3World* world = ctx->world;
     int32_t shape = sc->shape;
     m3Vec3 pathLo;
     m3Vec3 pathHi;
@@ -119,21 +133,13 @@ static void CastPiece(SurfaceCast* sc, const m3Vec3* points, int32_t count, m3Ve
         (!ctx->best.hit || out.fraction < ctx->best.fraction ||
          (out.fraction == ctx->best.fraction && shape < ctx->bestShape)))
     {
-        ctx->best.hit = true;
-        ctx->best.fraction = out.fraction;
-        ctx->best.normal = out.normal;
-        ctx->best.shapeId = (m3ShapeId){shape + 1, world->shapes.shapePool.generations[shape]};
-        ctx->bestShape = shape;
+        KeepHit(ctx, shape, out.fraction, out.normal, sc->material);
     }
     else if (out.state == m3_toiStateOverlapped &&
              (!ctx->best.hit || 0.0f < ctx->best.fraction ||
               (0.0f == ctx->best.fraction && shape < ctx->bestShape)))
     {
-        ctx->best.hit = true;
-        ctx->best.fraction = 0.0f;
-        ctx->best.normal = (m3Vec3){0.0f, 0.0f, 0.0f};
-        ctx->best.shapeId = (m3ShapeId){shape + 1, world->shapes.shapePool.generations[shape]};
-        ctx->bestShape = shape;
+        KeepHit(ctx, shape, 0.0f, (m3Vec3){0.0f, 0.0f, 0.0f}, sc->material);
     }
     sc->path.until = ctx->best.hit ? ctx->best.fraction : 1.0f;
 }
@@ -167,6 +173,7 @@ static void CastMesh(m3ShapeCastContext* ctx, int32_t shape)
         m3Vec3 tv[3] = {mesh->vertices[mesh->indices[3 * t + 0]],
                         mesh->vertices[mesh->indices[3 * t + 1]],
                         mesh->vertices[mesh->indices[3 * t + 2]]};
+        sc.material = mesh->triMaterials[t];
         (void)CastTriangle(tv, &sc);
     }
 }
@@ -273,22 +280,15 @@ static void ShapeCastTestShape(m3ShapeCastContext* ctx, int32_t shape)
         (!ctx->best.hit || out.fraction < ctx->best.fraction ||
          (out.fraction == ctx->best.fraction && shape < ctx->bestShape)))
     {
-        ctx->best.hit = true;
-        ctx->best.fraction = out.fraction;
-        ctx->best.normal = out.normal;
-        ctx->best.shapeId = (m3ShapeId){shape + 1, world->shapes.shapePool.generations[shape]};
-        ctx->bestShape = shape;
+        KeepHit(ctx, shape, out.fraction, out.normal, 0);
     }
     else if (out.state == m3_toiStateOverlapped)
     {
         if (!ctx->best.hit || 0.0f < ctx->best.fraction ||
             (0.0f == ctx->best.fraction && shape < ctx->bestShape))
         {
-            ctx->best.hit = true;
-            ctx->best.fraction = 0.0f; // the start-overlapped contract
-            ctx->best.normal = (m3Vec3){0.0f, 0.0f, 0.0f};
-            ctx->best.shapeId = (m3ShapeId){shape + 1, world->shapes.shapePool.generations[shape]};
-            ctx->bestShape = shape;
+            KeepHit(ctx, shape, 0.0f, (m3Vec3){0.0f, 0.0f, 0.0f},
+                    0); // the start-overlapped contract
         }
     }
 }
@@ -348,12 +348,7 @@ static void ShapeCastTestPlane(m3ShapeCastContext* ctx, int32_t shape)
                 if (!ctx->best.hit || 0.0f < ctx->best.fraction ||
                     (0.0f == ctx->best.fraction && shape < ctx->bestShape))
                 {
-                    ctx->best.hit = true;
-                    ctx->best.fraction = 0.0f;
-                    ctx->best.normal = (m3Vec3){0.0f, 0.0f, 0.0f};
-                    ctx->best.shapeId =
-                        (m3ShapeId){shape + 1, world->shapes.shapePool.generations[shape]};
-                    ctx->bestShape = shape;
+                    KeepHit(ctx, shape, 0.0f, (m3Vec3){0.0f, 0.0f, 0.0f}, 0);
                 }
             }
             return;
@@ -362,12 +357,7 @@ static void ShapeCastTestPlane(m3ShapeCastContext* ctx, int32_t shape)
         {
             if (t < maxFraction || (t == maxFraction && (!ctx->best.hit || shape < ctx->bestShape)))
             {
-                ctx->best.hit = true;
-                ctx->best.fraction = t;
-                ctx->best.normal = n;
-                ctx->best.shapeId =
-                    (m3ShapeId){shape + 1, world->shapes.shapePool.generations[shape]};
-                ctx->bestShape = shape;
+                KeepHit(ctx, shape, t, n, 0);
             }
             return;
         }
