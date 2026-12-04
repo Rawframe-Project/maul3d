@@ -163,11 +163,104 @@ static void TestOriginOnSimplex(void)
     }
 }
 
+// The distance between the two cores of a cast at a fraction, its normal
+// turned into the world.
+static m3DistanceOutput CoreGapAt(const m3TOIInput* in, float t)
+{
+    m3DistanceInput d;
+    memset(&d, 0, sizeof(d));
+    d.proxyA = in->proxyA;
+    d.proxyB = in->proxyB;
+    m3Quat conjA = {-in->sweepA.q1.x, -in->sweepA.q1.y, -in->sweepA.q1.z, in->sweepA.q1.w};
+    d.q = m3MulQuat(conjA, in->sweepB.q1);
+    m3Vec3 b = m3Add3(in->sweepB.c1, m3MulSV3(t, m3Sub3(in->sweepB.c2, in->sweepB.c1)));
+    d.p = m3InvRotateVec3(in->sweepA.q1, m3Sub3(b, in->sweepA.c1));
+    m3DistanceOutput out = m3ShapeDistance(&d);
+    out.normal = m3RotateVec3(in->sweepA.q1, out.normal);
+    return out;
+}
+
+// A shape cast's time of impact by ray cast against conservative
+// advancement, on random boxes struck by spheres, capsules and boxes:
+// both hit or both miss, and a hit stops where the cores are the target
+// apart, up to the tolerance, with the normal of the gap there.
+static void TestCastAgreesWithAdvance(void)
+{
+    static m3HullData slab;
+    static m3HullData cube;
+    m3BuildBoxHull(&slab, (m3Vec3){0.8f, 0.5f, 1.2f});
+    m3BuildBoxHull(&cube, (m3Vec3){0.3f, 0.2f, 0.25f});
+    const m3Vec3 rod[2] = {{0.0f, -0.4f, 0.0f}, {0.0f, 0.4f, 0.0f}};
+    const m3Vec3 dot[1] = {{0.0f, 0.0f, 0.0f}};
+    int32_t hits = 0;
+    int32_t misses = 0;
+    int32_t parted = 0;
+    int32_t far = 0;
+    for (int32_t iter = 0; iter < 3000; ++iter)
+    {
+        m3TOIInput in;
+        memset(&in, 0, sizeof(in));
+        in.proxyA = (m3DistanceProxy){slab.vertices, slab.vertexCount, 0.0f};
+        int32_t kind = iter % 3;
+        in.proxyB = kind == 0   ? (m3DistanceProxy){dot, 1, 0.3f}
+                    : kind == 1 ? (m3DistanceProxy){rod, 2, 0.2f}
+                                : (m3DistanceProxy){cube.vertices, cube.vertexCount, 0.0f};
+        in.sweepA.q1 = m3NormalizeQuat((m3Quat){NextF(-1.0f, 1.0f), NextF(-1.0f, 1.0f),
+                                                NextF(-1.0f, 1.0f), NextF(-1.0f, 1.0f)});
+        in.sweepA.q2 = in.sweepA.q1;
+        in.sweepA.c1 = (m3Vec3){NextF(-1.0f, 1.0f), NextF(-1.0f, 1.0f), NextF(-1.0f, 1.0f)};
+        in.sweepA.c2 = in.sweepA.c1;
+        in.sweepB.q1 = m3NormalizeQuat((m3Quat){NextF(-1.0f, 1.0f), NextF(-1.0f, 1.0f),
+                                                NextF(-1.0f, 1.0f), NextF(-1.0f, 1.0f)});
+        in.sweepB.q2 = in.sweepB.q1;
+        in.sweepB.c1 = (m3Vec3){NextF(-6.0f, 6.0f), NextF(-6.0f, 6.0f), NextF(-6.0f, 6.0f)};
+        m3Vec3 aim = {NextF(-1.0f, 1.0f), NextF(-1.0f, 1.0f), NextF(-1.0f, 1.0f)};
+        in.sweepB.c2 = m3Add3(in.sweepB.c1, m3MulSV3(2.0f, m3Sub3(aim, in.sweepB.c1)));
+        in.maxFraction = 1.0f;
+        m3TOIOutput advance = m3TimeOfImpact(&in);
+        m3TOIOutput ray = m3CastTimeOfImpact(&in);
+        bool hitA = advance.state == m3_toiStateHit;
+        bool hitR = ray.state == m3_toiStateHit;
+        if (hitA != hitR ||
+            (advance.state == m3_toiStateOverlapped) != (ray.state == m3_toiStateOverlapped))
+        {
+            if (parted++ == 0)
+            {
+                printf("  case %d (kind %d): advance state %d at %.6f, ray state %d at %.6f\n",
+                       iter, kind, (int)advance.state, (double)advance.fraction, (int)ray.state,
+                       (double)ray.fraction);
+            }
+            continue;
+        }
+        if (!hitR)
+        {
+            misses += 1;
+            continue;
+        }
+        hits += 1;
+        float target = in.proxyB.radius > 0.005f ? in.proxyB.radius - 0.005f : 0.005f;
+        m3DistanceOutput gap = CoreGapAt(&in, ray.fraction);
+        bool close = gap.distance > target - 2.0e-3f &&
+                     gap.distance < target + 0.25f * 0.005f + 1.0e-4f &&
+                     m3Dot3(ray.normal, gap.normal) > 0.99f;
+        if (!close && far++ == 0)
+        {
+            printf("  case %d (kind %d): the ray stops at a gap of %.6f for a target of %.6f\n",
+                   iter, kind, (double)gap.distance, (double)target);
+        }
+    }
+    printf("  %d casts hit and %d miss alike\n", hits, misses);
+    CHECK(hits > 300 && misses > 300, "the casts both hit and miss");
+    CHECK(parted == 0, "the ray cast hits, misses and overlaps where the advance does");
+    CHECK(far == 0, "and stops the target apart, with the normal of the gap there");
+}
+
 int main(void)
 {
     TestOriginOnSimplex();
     TestAnalytic();
     TestOracle();
+    TestCastAgreesWithAdvance();
     if (s_failures == 0)
     {
         printf("test_distance: all checks passed\n");

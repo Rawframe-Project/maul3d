@@ -51,7 +51,11 @@ these descriptions, never copied from other implementations (see
 - B. Mirtich, *Impulse-based Dynamic Simulation of Rigid Body
   Systems*, PhD thesis, University of California, Berkeley, 1996.
   Conservative advancement: a moving shape advances by its gap over its
-  approach speed until it touches; used by the shape casts.
+  approach speed until it touches; used by continuous collision.
+- G. van den Bergen, "Ray Casting against General Convex Objects with
+  Application to Continuous Collision Detection", 2004. A ray cast
+  against the Minkowski sum of two convex shapes by one GJK whose
+  simplex carries over as the ray advances; used by the shape casts.
 - I. E. Sutherland and G. W. Hodgman, "Reentrant Polygon Clipping",
   *Communications of the ACM* 17(1), 1974. Clipping against half
   planes; the polygon manifold clips the incident edge to the
