@@ -51,7 +51,7 @@ static inline int32_t m3CellFromF(float f, float nanPark)
 // integration order, constants). It is part of the snapshot config hash,
 // so a snapshot from another behavior revision is refused instead of
 // silently diverging.
-#define M3_SOLVER_REV 25
+#define M3_SOLVER_REV 26
 
 // Def cookies: a def that did not come from its m3Default*Def factory
 // is rejected loudly (the Maul2D pattern).

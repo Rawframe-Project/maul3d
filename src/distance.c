@@ -507,7 +507,37 @@ typedef struct RayCast
     float target;
     float tolerance;
     float maxFraction;
+    bool boxA;         // A is a box hull in m3BuildBoxHull's order
+    bool placed;       // B's points are placed below: it has at most two
+    m3Vec3 placedB[2]; // B's points in A's frame at fraction 0
 } RayCast;
+
+// Whether a proxy is a box hull as m3BuildBoxHull lays it out: eight
+// corners at the signs of its half extents, in that order.
+M3_NODISCARD static bool IsBoxHull(const m3DistanceProxy* proxy)
+{
+    if (proxy->count != 8 || proxy->radius != 0.0f)
+    {
+        return false;
+    }
+    const m3Vec3* p = proxy->points;
+    m3Vec3 h = p[6];
+    if (!(h.x > 0.0f && h.y > 0.0f && h.z > 0.0f))
+    {
+        return false;
+    }
+    static const int32_t corner[8] = {0, 1, 3, 2, 4, 5, 7, 6};
+    for (int32_t bits = 0; bits < 8; ++bits)
+    {
+        m3Vec3 q = p[corner[bits]];
+        if (q.x != ((bits & 1) != 0 ? h.x : -h.x) || q.y != ((bits & 2) != 0 ? h.y : -h.y) ||
+            q.z != ((bits & 4) != 0 ? h.z : -h.z))
+        {
+            return false;
+        }
+    }
+    return true;
+}
 
 static RayCast MakeRayCast(const m3TOIInput* input, const SweepFrame* fa, const SweepFrame* fb)
 {
@@ -528,7 +558,61 @@ static RayCast MakeRayCast(const m3TOIInput* input, const SweepFrame* fa, const 
     rc.target = m3MaxF(linearSlop, input->proxyA.radius + input->proxyB.radius - linearSlop);
     rc.tolerance = 0.25f * linearSlop;
     rc.maxFraction = input->maxFraction;
+    rc.boxA = IsBoxHull(&input->proxyA);
+    // A cast's B is mostly a sphere or a capsule: its points are placed
+    // once, as MakeVertex places them, instead of at every support.
+    rc.placed = input->proxyB.count <= 2;
+    for (int32_t i = 0; rc.placed && i < input->proxyB.count; ++i)
+    {
+        rc.placedB[i] = m3Add3(m3RotateVec3(rc.in.q, input->proxyB.points[i]), rc.in.p);
+    }
     return rc;
+}
+
+// The corner of a box hull in m3BuildBoxHull's order on the side of each
+// axis d points to. Where d is 0 on an axis both sides tie, and the
+// corner is the lowest of the tied ones, as a scan of the corners in
+// order picks. So the two pick the same corner except where rounding
+// makes a scan's dot products tie or cross.
+static int32_t BoxSupport(m3Vec3 d)
+{
+    static const int8_t corner[27] = {0, 0, 1, 0, 0, 1, 3, 2, 2, 0, 0, 1, 0, 0,
+                                      1, 3, 2, 2, 4, 4, 5, 4, 4, 5, 7, 6, 6};
+    int32_t sx = d.x > 0.0f ? 2 : d.x < 0.0f ? 0 : 1;
+    int32_t sy = d.y > 0.0f ? 2 : d.y < 0.0f ? 0 : 1;
+    int32_t sz = d.z > 0.0f ? 2 : d.z < 0.0f ? 0 : 1;
+    return corner[sx + 3 * sy + 9 * sz];
+}
+
+// MakeVertex for a ray cast, with B's points placed once.
+static Vertex CastVertex(const RayCast* rc, int32_t ia, int32_t ib)
+{
+    if (!rc->placed)
+    {
+        return MakeVertex(&rc->in, ia, ib);
+    }
+    Vertex v;
+    v.a = rc->in.proxyA.points[ia];
+    v.b = rc->placedB[ib];
+    v.w = m3Sub3(v.b, v.a);
+    v.weight = 1.0f;
+    v.ia = ia;
+    v.ib = ib;
+    return v;
+}
+
+// The support points of A along v and of B against it. A proxy of one
+// point supports with it whatever the direction, so its direction is not
+// turned into its frame.
+static Vertex CastSupport(const RayCast* rc, m3Vec3 v)
+{
+    int32_t ia = rc->boxA                   ? BoxSupport(v)
+                 : rc->in.proxyA.count == 1 ? 0
+                                            : Support(&rc->in.proxyA, v);
+    int32_t ib = rc->in.proxyB.count == 1
+                     ? 0
+                     : Support(&rc->in.proxyB, m3InvRotateVec3(rc->in.q, m3Neg3(v)));
+    return CastVertex(rc, ia, ib);
 }
 
 // A vertex's difference point with B moved along the path to the
@@ -566,11 +650,9 @@ static m3Vec3 SettleGap(const RayCast* rc, Simplex* s, m3Vec3 v, m3Vec3 offset)
         {
             break;
         }
-        int32_t ia = Support(&rc->in.proxyA, v);
-        int32_t ib = Support(&rc->in.proxyB, m3InvRotateVec3(rc->in.q, m3Neg3(v)));
-        Vertex w = MakeVertex(&rc->in, ia, ib);
+        Vertex w = CastSupport(rc, v);
         PlaceVertex(&w, offset);
-        if (Repeats(s, ia, ib) || vv - m3Dot3(v, w.w) <= 1.0e-6f * vv)
+        if (Repeats(s, w.ia, w.ib) || vv - m3Dot3(v, w.w) <= 1.0e-6f * vv)
         {
             break;
         }
@@ -630,7 +712,7 @@ static m3TOIOutput CastRay(const RayCast* rc)
     float lambda = 0.0f;
     Simplex s;
     s.count = 0;
-    m3Vec3 v = MakeVertex(&rc->in, 0, 0).w;
+    m3Vec3 v = CastVertex(rc, 0, 0).w;
     float limit = rc->target + rc->tolerance;
     for (int32_t iteration = 0; iteration < 64; ++iteration)
     {
@@ -642,13 +724,11 @@ static m3TOIOutput CastRay(const RayCast* rc)
             m3Vec3 gap = lambda > 0.0f ? SettleGap(rc, &s, v, m3MulSV3(lambda, rc->path)) : v;
             return EndCast(rc, lambda, s.count == 4 ? (m3Vec3){0.0f, 0.0f, 0.0f} : gap);
         }
-        int32_t ia = Support(&rc->in.proxyA, v);
-        int32_t ib = Support(&rc->in.proxyB, m3InvRotateVec3(rc->in.q, m3Neg3(v)));
-        Vertex w = MakeVertex(&rc->in, ia, ib);
+        Vertex w = CastSupport(rc, v);
         PlaceVertex(&w, m3MulSV3(lambda, rc->path));
         float length = sqrtf(vv);
         float vw = m3Dot3(v, w.w);
-        bool repeats = Repeats(&s, ia, ib);
+        bool repeats = Repeats(&s, w.ia, w.ib);
         bool spent = repeats || vv - vw <= 1.0e-6f * vv;
         bool separated = vw > rc->target * length;
         // The gap's reach along v, times |v|: the support plane's once it
