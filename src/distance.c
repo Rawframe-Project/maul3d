@@ -512,9 +512,7 @@ typedef struct RayCast
     m3Vec3 placedB[2]; // B's points in A's frame at fraction 0
 } RayCast;
 
-// Whether a proxy is a box hull as m3BuildBoxHull lays it out: eight
-// corners at the signs of its half extents, in that order.
-M3_NODISCARD static bool IsBoxHull(const m3DistanceProxy* proxy)
+bool m3ProxyIsBox(const m3DistanceProxy* proxy)
 {
     if (proxy->count != 8 || proxy->radius != 0.0f)
     {
@@ -558,7 +556,7 @@ static RayCast MakeRayCast(const m3TOIInput* input, const SweepFrame* fa, const 
     rc.target = m3MaxF(linearSlop, input->proxyA.radius + input->proxyB.radius - linearSlop);
     rc.tolerance = 0.25f * linearSlop;
     rc.maxFraction = input->maxFraction;
-    rc.boxA = IsBoxHull(&input->proxyA);
+    rc.boxA = m3ProxyIsBox(&input->proxyA);
     // A cast's B is mostly a sphere or a capsule: its points are placed
     // once, as MakeVertex places them, instead of at every support.
     rc.placed = input->proxyB.count <= 2;

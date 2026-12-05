@@ -96,4 +96,9 @@ m3TOIOutput m3TimeOfImpact(const m3TOIInput* input);
 // m3TimeOfImpact.
 m3TOIOutput m3CastTimeOfImpact(const m3TOIInput* input);
 
+// Whether a proxy is a box hull as m3BuildBoxHull lays it out: eight
+// corners at the signs of its half extents, in that order. The half
+// extents are its corner 6.
+M3_NODISCARD bool m3ProxyIsBox(const m3DistanceProxy* proxy);
+
 #endif // MAUL3D_SRC_DISTANCE_H
