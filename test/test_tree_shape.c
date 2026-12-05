@@ -392,6 +392,79 @@ static void TestClosestCastsSkipOnlyWhatCannotWin(void)
     m3DestroyWorld(world);
 }
 
+// A skinless cast past a sphere onto a box 18 km wide, turned about the
+// vertical. The sphere's leaf is met first and gives the best hit so far;
+// the box's own face lies up to 8 mm above that hit, so the box is hit
+// first and must not be skipped. Its corners lie 13 km out, where a float
+// rounds by a millimetre, and a skinless cast has 3.75 mm of margin.
+static void TestClosestCastsReachAWideTurnedBox(void)
+{
+    int32_t mismatches = 0;
+    int32_t boxWins = 0;
+    for (int32_t round = 0; round < 8; ++round)
+    {
+        m3WorldDef def = YardDef();
+        m3World* world = NewWorld(&def);
+        m3BodyDef bd = m3DefaultBodyDef();
+        float yaw = Uniform(0.1f, 1.4f);
+        bd.rotation = (m3Quat){0.0f, sinf(0.5f * yaw), 0.0f, cosf(0.5f * yaw)};
+        m3BodyId slab = NewBody(world, &bd);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        sd.categoryBits = 1ull;
+        (void)NewBoxShape(world, slab, &sd, (m3Vec3){9000.0f, 1.0f, 9000.0f});
+        m3Pos3 from[k_crowd];
+        for (int32_t i = 1; i < k_crowd; ++i)
+        {
+            // A sphere whose rim, 0.27 to 0.299 m off the cast's line,
+            // meets the line up to 8 mm below the box's face at 1 m.
+            float side = Uniform(0.27f, 0.299f);
+            float rim = sqrtf(0.09f - side * side);
+            double x = (double)Uniform(-6000.0f, 6000.0f);
+            double z = (double)Uniform(-6000.0f, 6000.0f);
+            bd.rotation = m3MakeIdentityQuat();
+            bd.position = (m3Pos3){x, 1.0 - (double)Uniform(0.0f, 0.008f) - (double)rim, z};
+            m3BodyId body = NewBody(world, &bd);
+            sd.categoryBits = 1ull << i;
+            m3Sphere ball = {{0.0f, 0.0f, 0.0f}, 0.3f};
+            (void)NewSphereShape(world, body, &sd, &ball);
+            from[i] = (m3Pos3){x + (double)side, 2.0, z};
+        }
+        CHECK(m3World_Step(world, 1.0f / 60.0f, 4) == m3_success, "the wide yard steps");
+        m3QueryFilter all = m3DefaultQueryFilter();
+        m3Vec3 half = {0.004f, 0.004f, 0.004f};
+        m3Vec3 down = {0.0f, -2.0f, 0.0f};
+        for (int32_t i = 1; i < k_crowd; ++i)
+        {
+            m3CastHit full;
+            m3CastHit onBox;
+            m3CastHit onBall;
+            m3QueryFilter boxOnly = {all.categoryBits, 1ull};
+            m3QueryFilter ballOnly = {all.categoryBits, 1ull << i};
+            bool hit = m3World_CastBoxClosest(world, from[i], half, m3MakeIdentityQuat(), down, all,
+                                              &full);
+            bool hitBox = m3World_CastBoxClosest(world, from[i], half, m3MakeIdentityQuat(), down,
+                                                 boxOnly, &onBox);
+            bool hitBall = m3World_CastBoxClosest(world, from[i], half, m3MakeIdentityQuat(), down,
+                                                  ballOnly, &onBall);
+            // Ties go to the box, the lower shape.
+            bool box = hitBox && (!hitBall || onBox.fraction <= onBall.fraction);
+            const m3CastHit* expect = box ? &onBox : &onBall;
+            boxWins += box ? 1 : 0;
+            bool same = hit == (hitBox || hitBall) && (!hit || SameHit(&full, expect));
+            if (!same && mismatches++ == 0)
+            {
+                printf("  round %d, cast %d: the closest cast skips the box it meets %.3g m"
+                       " sooner\n",
+                       round, i, 2.0 * (double)(onBall.fraction - onBox.fraction));
+            }
+        }
+        m3DestroyWorld(world);
+    }
+    printf("  the wide box is the closest hit in %d casts\n", boxWins);
+    CHECK(boxWins > 100, "the wide box is often met first");
+    CHECK(mismatches == 0, "a closest cast never skips a wide turned box it meets first");
+}
+
 static unsigned char* TakeSnapshot(const m3World* world, int64_t* sizeOut)
 {
     int64_t size = m3World_GetSnapshotSize(world);
@@ -471,6 +544,7 @@ int main(void)
 {
     TestTreeShapeChangesNothing();
     TestClosestCastsSkipOnlyWhatCannotWin();
+    TestClosestCastsReachAWideTurnedBox();
     TestRestoreRebuildsOnTheSameStep();
     if (s_failures == 0)
     {

@@ -236,7 +236,11 @@ static void CastVoxels(m3ShapeCastContext* ctx, int32_t shape)
 // grown by the reach. The tree sweep tests the leaf's box the same way;
 // the shape's own box, turned with its body, is tighter. Its time of
 // impact could then only be a miss, since it stops at most a slop short
-// of the box, and a fraction at maxFraction is still tested.
+// of the box, and a fraction at maxFraction is still tested. The box
+// grows by a hundred-thousandth of the sizes in play too: the turn into
+// the body's frame, the growth and the time of impact itself each round
+// in proportion to them, a millimetre at 10 km, and the reach's own
+// margin is a few millimetres.
 M3_NODISCARD static bool BoxOutOfReach(const m3ShapeCastContext* ctx, m3Vec3 half,
                                        const m3Transform* xf, float maxFraction)
 {
@@ -246,7 +250,11 @@ M3_NODISCARD static bool BoxOutOfReach(const m3ShapeCastContext* ctx, m3Vec3 hal
     m3Vec3 d = m3InvRotateVec3(xf->q, ctx->translation);
     const float origin[3] = {o.x, o.y, o.z};
     const float path[3] = {d.x, d.y, d.z};
-    const float extent[3] = {half.x + ctx->reach, half.y + ctx->reach, half.z + ctx->reach};
+    float size = m3MaxF(m3MaxF(half.x, half.y), half.z) +
+                 m3MaxF(m3MaxF(m3AbsF(o.x), m3AbsF(o.y)), m3AbsF(o.z)) + m3AbsF(d.x) + m3AbsF(d.y) +
+                 m3AbsF(d.z);
+    float grow = ctx->reach + 1.0e-5f * size;
+    const float extent[3] = {half.x + grow, half.y + grow, half.z + grow};
     float enter = 0.0f;
     float leave = maxFraction;
     for (int32_t k = 0; k < 3; ++k)
