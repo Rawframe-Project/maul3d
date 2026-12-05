@@ -255,12 +255,63 @@ static void TestCastAgreesWithAdvance(void)
     CHECK(far == 0, "and stops the target apart, with the normal of the gap there");
 }
 
+// A sphere cast straight down onto a wide floor box that does not turn.
+// The simplex's corners lie 100 m out, so its nearest point to the
+// origin carries their rounding: it can read the gap a millimetre and
+// more short of the truth, and a cast that trusted it stopped short of
+// the target. Case 1199 did, by 1.7 mm. The gap's direction is also often
+// exactly an axis, so the floor's corners tie on the other two. The first
+// case is a cast of the Jolt differential's queries scene.
+static void TestCastOntoAWideFloor(void)
+{
+    static m3HullData floor;
+    m3BuildBoxHull(&floor, (m3Vec3){100.0f, 1.0f, 100.0f});
+    const m3Vec3 dot[1] = {{0.0f, 0.0f, 0.0f}};
+    int32_t stray = 0;
+    for (int32_t iter = 0; iter < 2000; ++iter)
+    {
+        m3TOIInput in;
+        memset(&in, 0, sizeof(in));
+        in.proxyA = (m3DistanceProxy){floor.vertices, floor.vertexCount, 0.0f};
+        in.proxyB = (m3DistanceProxy){dot, 1, 0.3f};
+        in.sweepA.q1 = m3MakeIdentityQuat();
+        in.sweepA.q2 = in.sweepA.q1;
+        in.sweepB.q1 = m3MakeIdentityQuat();
+        in.sweepB.q2 = in.sweepB.q1;
+        float x = 0x1.4f94b6p+5f;
+        float z = 0x1.5018cap+5f;
+        if (iter > 0)
+        {
+            // Half on whole and half metres, half anywhere.
+            x = iter % 2 == 0 ? (float)(int32_t)NextF(-198.0f, 198.0f) * 0.5f
+                              : NextF(-99.0f, 99.0f);
+            z = iter % 4 < 2 ? (float)(int32_t)NextF(-198.0f, 198.0f) * 0.5f : NextF(-99.0f, 99.0f);
+        }
+        in.sweepB.c1 = (m3Vec3){x, 31.0f, z};
+        in.sweepB.c2 = (m3Vec3){x, -4.0f, z};
+        in.maxFraction = 1.0f;
+        m3TOIOutput ray = m3CastTimeOfImpact(&in);
+        m3DistanceOutput gap =
+            ray.state == m3_toiStateHit ? CoreGapAt(&in, ray.fraction) : (m3DistanceOutput){0};
+        bool landed = ray.state == m3_toiStateHit && gap.distance > 0.295f - 2.0e-3f &&
+                      gap.distance < 0.295f + 0.25f * 0.005f + 1.0e-4f && ray.normal.y > 0.99f;
+        if (!landed && stray++ == 0)
+        {
+            printf("  case %d at (%a, %a): state %d at %.6f, gap %.6f, normal y %.6f\n", iter,
+                   (double)x, (double)z, (int)ray.state, (double)ray.fraction, (double)gap.distance,
+                   (double)ray.normal.y);
+        }
+    }
+    CHECK(stray == 0, "a sphere cast straight down lands on a wide floor wherever it falls");
+}
+
 int main(void)
 {
     TestOriginOnSimplex();
     TestAnalytic();
     TestOracle();
     TestCastAgreesWithAdvance();
+    TestCastOntoAWideFloor();
     if (s_failures == 0)
     {
         printf("test_distance: all checks passed\n");
