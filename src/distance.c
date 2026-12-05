@@ -321,9 +321,10 @@ m3DistanceOutput m3ShapeDistance(const m3DistanceInput* input)
 
 // --- Time of impact --------------------------------------------------
 
-m3Transform m3GetSweepTransform(const m3Sweep* sweep, float time)
+// Normalized linear interpolation of a sweep's rotation, on the short
+// arc.
+static m3Quat SweepRotationAt(const m3Sweep* sweep, float time)
 {
-    // Normalized linear interpolation of the rotation, on the short arc.
     m3Quat q1 = sweep->q1;
     m3Quat q2 = sweep->q2;
     if (q1.x * q2.x + q1.y * q2.y + q1.z * q2.z + q1.w * q2.w < 0.0f)
@@ -332,8 +333,13 @@ m3Transform m3GetSweepTransform(const m3Sweep* sweep, float time)
     }
     m3Quat q = {q1.x + time * (q2.x - q1.x), q1.y + time * (q2.y - q1.y),
                 q1.z + time * (q2.z - q1.z), q1.w + time * (q2.w - q1.w)};
+    return m3NormalizeQuat(q);
+}
+
+m3Transform m3GetSweepTransform(const m3Sweep* sweep, float time)
+{
     m3Transform transform;
-    transform.q = m3NormalizeQuat(q);
+    transform.q = SweepRotationAt(sweep, time);
     m3Vec3 c = m3Add3(sweep->c1, m3MulSV3(time, m3Sub3(sweep->c2, sweep->c1)));
     m3Vec3 r = m3RotateVec3(transform.q, sweep->localCenter);
     transform.p.x = (double)(c.x - r.x);
@@ -387,7 +393,7 @@ static SweepFrame MakeSweepFrame(const m3Sweep* sweep)
     m3Quat q1 = sweep->q1;
     m3Quat q2 = sweep->q2;
     frame.still = q1.x == q2.x && q1.y == q2.y && q1.z == q2.z && q1.w == q2.w;
-    frame.q = m3GetSweepTransform(sweep, 0.0f).q;
+    frame.q = SweepRotationAt(sweep, 0.0f);
     frame.r = m3RotateVec3(frame.q, sweep->localCenter);
     return frame;
 }

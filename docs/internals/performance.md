@@ -42,7 +42,7 @@ Instructions are the calling thread's user instructions from the kernel's counte
 | `sleep`, a step | 136,125,133 | 29,707,813 | 4.58 | 11.5 ms | 4.9 ms | 2.36 | not met ([#466](https://github.com/Rawframe-Project/maul3d/issues/466)) |
 | `vehicles`, a step | 2,644,839 | 3,011,489 | 0.88 | 215 µs | 281 µs | 0.77 | met |
 | `rays`, a ray | 2,891 | 2,301 | 1.26 | 0.5 µs | 0.4 µs | 1.25 | not met ([#467](https://github.com/Rawframe-Project/maul3d/issues/467)) |
-| `sphere casts`, a cast | 11,921 | 6,920 | 1.72 | 1.0 µs | 0.8 µs | 1.25 | not met ([#468](https://github.com/Rawframe-Project/maul3d/issues/468)) |
+| `sphere casts`, a cast | 10,918 | 6,920 | 1.58 | 1.2 µs | 0.9 µs | 1.35 | not met ([#468](https://github.com/Rawframe-Project/maul3d/issues/468)) |
 
 ### Eight threads
 
