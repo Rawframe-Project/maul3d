@@ -7,6 +7,14 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.7.1](https://github.com/Rawframe-Project/maul3d/compare/v1.7.0...v1.7.1) (2026-12-05)
+
+
+### Changed
+
+* **query:** a cast asks whether a shape is a box once ([#501](https://github.com/Rawframe-Project/maul3d/issues/501)) ([c0f6caf](https://github.com/Rawframe-Project/maul3d/commit/c0f6cafb5083e091ddc8a538aad76f997edd0667)), closes [#468](https://github.com/Rawframe-Project/maul3d/issues/468)
+* **query:** a cast skips a box it cannot reach before its best hit ([#499](https://github.com/Rawframe-Project/maul3d/issues/499)) ([88ddcf5](https://github.com/Rawframe-Project/maul3d/commit/88ddcf534f32b025560df53beae8270f67de2084)), closes [#468](https://github.com/Rawframe-Project/maul3d/issues/468)
+
 ## [1.7.0](https://github.com/Rawframe-Project/maul3d/compare/v1.6.0...v1.7.0) (2026-12-05)
 
 This release changes where some shape casts stop, so casts, characters
