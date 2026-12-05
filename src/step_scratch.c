@@ -32,6 +32,7 @@ int64_t m3StepScratchBytes(const m3World* world)
         m3StackBytes(bodies, (int64_t)sizeof(int32_t)) +    // movers
         3 * m3StackBytes(bodies, (int64_t)sizeof(m3Vec3)) + // buoyancy force, torque, flow
         2 * m3StackBytes(bodies, (int64_t)sizeof(float));   // buoyancy drag
-    int64_t pairUpdate = m3PairUpdateScratchBytes(world->shapes.shapeCapacity);
+    int64_t pairUpdate =
+        m3PairUpdateScratchBytes(world->shapes.shapeCapacity, world->contacts.pairCapacity);
     return solve > pairUpdate ? solve : pairUpdate;
 }

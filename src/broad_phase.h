@@ -15,7 +15,7 @@
 void m3UpdatePairs(m3World* world);
 // The step scratch the pair update takes for a world of shapeCapacity
 // shapes.
-int64_t m3PairUpdateScratchBytes(int32_t shapeCapacity);
+int64_t m3PairUpdateScratchBytes(int32_t shapeCapacity, int32_t pairCapacity);
 
 void m3FreezeDiscoverPairs(m3World* world, int32_t body);
 

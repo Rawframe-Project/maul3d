@@ -6,7 +6,7 @@ body_motion: body body_state fpenv journal misuse solver_math world_internal
 body_read: body_state broad_phase fpenv misuse world_internal
 body_sleep: body body_state fpenv journal misuse world_internal
 body_state: broad_phase misuse world_internal
-broad_phase: shape_bounds shape_state tree_rebuild world_internal
+broad_phase: key_sort shape_bounds shape_state tree_rebuild world_internal
 character: body fpenv journal misuse query raycast shape solver_math world_internal
 contact_constraint: solver_math world_internal
 contact_kernel: contact_constraint simd world_internal
@@ -51,6 +51,7 @@ journal_replay: body body_state fpenv journal misuse query shape_state snapshot 
 journal_replay_actors: body_state character journal journal_replay softbody vehicle water world_internal
 journal_replay_joints: body_state joint journal journal_replay world_internal
 journal_replay_shapes: body_state heightfield_paint journal journal_replay quickhull shape shape_state snapshot_walk voxel world_internal
+key_sort:
 manifold: distance shape_state world_internal
 manifold_mesh: manifold shape_state triangle_contact voxel world_internal
 math_functions: core fpenv
