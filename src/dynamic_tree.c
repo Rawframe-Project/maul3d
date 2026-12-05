@@ -24,6 +24,7 @@
 
 #include "allocator.h"
 
+#include <float.h>
 #include <string.h>
 
 static void Union(const m3TreeNode* a, const double lo[3], const double hi[3], double outLo[3],
@@ -468,13 +469,11 @@ typedef struct SweepPath
 {
     int32_t moving[3]; // the axes the path moves along
     int32_t movingCount;
-    int32_t still[3]; // the axes it does not
-    int32_t stillCount;
     int32_t enterSide[3]; // 0 when it enters by the low face, 1 by the high
     double enterFrom[3];  // the origin less or more the pad, by that face
     double leaveFrom[3];
     double inverse[3];
-    double lowest[3];  // a still axis' origin less the pad
+    double lowest[3];  // a still axis' origin less the pad, else open
     double highest[3]; // and more it
 } SweepPath;
 
@@ -486,11 +485,12 @@ static SweepPath MakeSweepPath(const double origin[3], const double delta[3], do
     {
         double below = origin[k] - pad;
         double above = origin[k] + pad;
+        path.lowest[k] = -DBL_MAX;
+        path.highest[k] = DBL_MAX;
         if (delta[k] == 0.0)
         {
             path.lowest[k] = below;
             path.highest[k] = above;
-            path.still[path.stillCount++] = k;
             continue;
         }
         path.inverse[k] = 1.0 / delta[k];
@@ -506,13 +506,14 @@ static SweepPath MakeSweepPath(const double origin[3], const double delta[3], do
 // grown by the pad, or a value past limit when it never does.
 static inline double SweepEntry(const m3TreeNode* node, const SweepPath* path, double limit)
 {
-    for (int32_t i = 0; i < path->stillCount; ++i)
+    // The axes the path does not move along, unrolled; a moving axis'
+    // bounds are open, so it passes.
+    bool outside = (node->lo[0] > path->highest[0]) | (node->hi[0] < path->lowest[0]) |
+                   (node->lo[1] > path->highest[1]) | (node->hi[1] < path->lowest[1]) |
+                   (node->lo[2] > path->highest[2]) | (node->hi[2] < path->lowest[2]);
+    if (outside)
     {
-        int32_t k = path->still[i];
-        if (node->lo[k] > path->highest[k] || node->hi[k] < path->lowest[k])
-        {
-            return limit + 1.0;
-        }
+        return limit + 1.0;
     }
     const double* faces[2] = {node->lo, node->hi};
     double enter = 0.0;
