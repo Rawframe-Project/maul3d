@@ -93,8 +93,9 @@ m3TOIOutput m3TimeOfImpact(const m3TOIInput* input);
 // GJK ray cast (van den Bergen) of B's path against A's core grown by
 // the target distance. It keeps m3TimeOfImpact's target, tolerance and
 // stop rule and returns its states; a sweep that turns goes to
-// m3TimeOfImpact.
-m3TOIOutput m3CastTimeOfImpact(const m3TOIInput* input);
+// m3TimeOfImpact. boxA is m3ProxyIsBox(&input->proxyA), which a caller
+// that culls by the box has already worked out.
+m3TOIOutput m3CastTimeOfImpact(const m3TOIInput* input, bool boxA);
 
 // Whether a proxy is a box hull as m3BuildBoxHull lays it out: eight
 // corners at the signs of its half extents, in that order. The half
