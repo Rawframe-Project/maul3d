@@ -26,6 +26,7 @@ typedef struct m3ShapeCastContext
     int32_t castPointCount;
     float castRadius;
     m3Vec3 translation;
+    float reach; // the cast's extent and m3SweepPad's margin
     m3CastResult best;
     int32_t bestShape;
     m3QueryFilter filter;
@@ -230,6 +231,47 @@ static void CastVoxels(m3ShapeCastContext* ctx, int32_t shape)
     }
 }
 
+// Whether the cast's reach misses a box shape before maxFraction: its
+// path, in the body's frame where the box is centered, against the box
+// grown by the reach. The tree sweep tests the leaf's box the same way;
+// the shape's own box, turned with its body, is tighter. Its time of
+// impact could then only be a miss, since it stops at most a slop short
+// of the box, and a fraction at maxFraction is still tested.
+M3_NODISCARD static bool BoxOutOfReach(const m3ShapeCastContext* ctx, m3Vec3 half,
+                                       const m3Transform* xf, float maxFraction)
+{
+    m3Vec3 rel = {(float)(ctx->base.x - xf->p.x), (float)(ctx->base.y - xf->p.y),
+                  (float)(ctx->base.z - xf->p.z)};
+    m3Vec3 o = m3InvRotateVec3(xf->q, rel);
+    m3Vec3 d = m3InvRotateVec3(xf->q, ctx->translation);
+    const float origin[3] = {o.x, o.y, o.z};
+    const float path[3] = {d.x, d.y, d.z};
+    const float extent[3] = {half.x + ctx->reach, half.y + ctx->reach, half.z + ctx->reach};
+    float enter = 0.0f;
+    float leave = maxFraction;
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        if (path[k] == 0.0f)
+        {
+            if (origin[k] < -extent[k] || origin[k] > extent[k])
+            {
+                return true;
+            }
+            continue;
+        }
+        float inverse = 1.0f / path[k];
+        float t1 = (-extent[k] - origin[k]) * inverse;
+        float t2 = (extent[k] - origin[k]) * inverse;
+        enter = m3MaxF(enter, m3MinF(t1, t2));
+        leave = m3MinF(leave, m3MaxF(t1, t2));
+        if (enter > leave)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void ShapeCastTestShape(m3ShapeCastContext* ctx, int32_t shape)
 {
     const m3World* world = ctx->world;
@@ -267,11 +309,16 @@ static void ShapeCastTestShape(m3ShapeCastContext* ctx, int32_t shape)
     m3Vec3 scratch[2];
     m3TOIInput input;
     input.proxyA = m3MakeShapeProxy(world, shape, scratch);
+    const m3Transform* xf = &world->bodies.transforms[body];
+    float maxFraction = ctx->best.hit ? ctx->best.fraction : 1.0f;
+    if (m3ProxyIsBox(&input.proxyA) && BoxOutOfReach(ctx, input.proxyA.points[6], xf, maxFraction))
+    {
+        return; // its time of impact could only be a miss
+    }
     input.proxyB.points = ctx->castPoints;
     input.proxyB.count = ctx->castPointCount;
     input.proxyB.radius = ctx->castRadius;
 
-    const m3Transform* xf = &world->bodies.transforms[body];
     m3Vec3 rlc = m3RotateVec3(xf->q, world->bodies.localCenters[body]);
     input.sweepA.localCenter = world->bodies.localCenters[body];
     input.sweepA.c1 = (m3Vec3){(float)(xf->p.x + (double)rlc.x - ctx->base.x),
@@ -286,7 +333,7 @@ static void ShapeCastTestShape(m3ShapeCastContext* ctx, int32_t shape)
     input.sweepB.c2 = ctx->translation;
     input.sweepB.q1 = m3MakeIdentityQuat();
     input.sweepB.q2 = m3MakeIdentityQuat();
-    input.maxFraction = ctx->best.hit ? ctx->best.fraction : 1.0f;
+    input.maxFraction = maxFraction;
 
     m3TOIOutput out = m3CastTimeOfImpact(&input);
     if (out.state == m3_toiStateHit &&
@@ -439,8 +486,9 @@ static m3CastResult CastConvexFiltered(const m3World* worldPtr, m3Pos3 base, con
     }
     double origin[3] = {base.x, base.y, base.z};
     double delta[3] = {(double)translation.x, (double)translation.y, (double)translation.z};
-    m3TreeSweep(&world->broadphase.tree, origin, delta, m3SweepPad(delta, (double)extent), 1.0f,
-                ShapeCastCallback, &ctx);
+    double pad = m3SweepPad(delta, (double)extent);
+    ctx.reach = (float)pad;
+    m3TreeSweep(&world->broadphase.tree, origin, delta, pad, 1.0f, ShapeCastCallback, &ctx);
 
     for (int32_t k = 0; k < world->shapes.planeCount; ++k)
     {
