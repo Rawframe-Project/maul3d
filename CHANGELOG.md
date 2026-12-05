@@ -7,6 +7,56 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.7.0](https://github.com/Rawframe-Project/maul3d/compare/v1.6.0...v1.7.0) (2026-12-05)
+
+This release changes where some shape casts stop, so casts, characters
+and the riders of moving floors can give slightly different results.
+The snapshot, tape and container formats stay as they were.
+
+### Changed
+
+- **1.7.0 refuses snapshots, tapes and containers from 1.6.x.** All
+  three formats carry `M3_ABI_VERSION`, which now names 1.7, so 1.7.0
+  refuses a snapshot, tape or container that 1.6.x wrote with
+  `m3_errorVersion`, and `m3CreateWorld` refuses a def from 1.6
+  headers the same way: rebuild against the 1.7 headers. The shared
+  library's `SOVERSION` is `1.7`.
+- **A shape cast picks a box's corner by the signs of its direction.**
+  When a cast meets a box, its GJK ray cast takes the box's support
+  corner from the signs of the direction instead of scanning all eight
+  corners. Where a sign is zero it takes the lowest of the tied
+  corners, as the scan did. The two differ only where rounding makes
+  two corners' dot products tie or cross, so a cast's fraction or
+  normal can change in its last bits. In 10,000 settled boxes, about
+  one time of impact in 36 changed, and none changed between a hit, a
+  miss and a start overlap. This covers the closest casts,
+  `m3World_CastMover`, `m3Character_Move` and `m3Character_SetStance`;
+  contacts and continuous collision keep the scan. With the other work
+  on the cast, a sphere cast there takes 9,943 instructions instead of
+  10,939.
+  ([#498](https://github.com/Rawframe-Project/maul3d/pull/498))
+- **A closest shape cast walks the broadphase tree with less work.**
+  The sweep sets up its path once, so each box it tests costs a few
+  loads, and a cast's time of impact takes only the rotation it needs.
+  In 10,000 settled boxes a sphere cast takes 10,918 instructions
+  instead of 11,921. Results do not change.
+  ([#494](https://github.com/Rawframe-Project/maul3d/pull/494))
+
+### Fixed
+
+- **A shape cast onto a wide box stops at the target.** On a box or
+  hull whose corners lie tens of metres away, a cast could stop up to a
+  few millimetres short of its target distance, more than its quarter
+  slop of tolerance: a sphere cast onto a floor 200 m wide stopped
+  1.7 mm short. The cast ended once GJK had settled with its support
+  plane within the target, and that plane's bound loses rounding in
+  proportion to the size of the shapes. Now a cast whose GJK has
+  settled with the gap still past the target and the tolerance advances
+  by that gap, as continuous collision advances by the distance. So too
+  at the start: a cast whose shapes start apart by more than that no
+  longer reports a start overlap there, and goes on to hit or miss.
+  ([#497](https://github.com/Rawframe-Project/maul3d/pull/497))
+
 ## [1.6.0](https://github.com/Rawframe-Project/maul3d/compare/v1.5.0...v1.6.0) (2026-12-04)
 
 This release changes where shape casts stop, so casts, characters and
