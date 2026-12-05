@@ -519,25 +519,29 @@ bool m3ProxyIsBox(const m3DistanceProxy* proxy)
         return false;
     }
     const m3Vec3* p = proxy->points;
-    m3Vec3 h = p[6];
-    if (!(h.x > 0.0f && h.y > 0.0f && h.z > 0.0f))
+    float x = p[6].x;
+    float y = p[6].y;
+    float z = p[6].z;
+    if (!(x > 0.0f && y > 0.0f && z > 0.0f))
     {
         return false;
     }
-    static const int32_t corner[8] = {0, 1, 3, 2, 4, 5, 7, 6};
-    for (int32_t bits = 0; bits < 8; ++bits)
-    {
-        m3Vec3 q = p[corner[bits]];
-        if (q.x != ((bits & 1) != 0 ? h.x : -h.x) || q.y != ((bits & 2) != 0 ? h.y : -h.y) ||
-            q.z != ((bits & 4) != 0 ? h.z : -h.z))
-        {
-            return false;
-        }
-    }
-    return true;
+    // The corners in order are --- +-- ++- -+- --+ +-+ +++ -++ (x, y, z),
+    // compared all at once: a cast asks this of every shape it reaches.
+    float nx = -x;
+    float ny = -y;
+    float nz = -z;
+    bool xs = (p[0].x == nx) & (p[1].x == x) & (p[2].x == x) & (p[3].x == nx) & (p[4].x == nx) &
+              (p[5].x == x) & (p[7].x == nx);
+    bool ys = (p[0].y == ny) & (p[1].y == ny) & (p[2].y == y) & (p[3].y == y) & (p[4].y == ny) &
+              (p[5].y == ny) & (p[7].y == y);
+    bool zs = (p[0].z == nz) & (p[1].z == nz) & (p[2].z == nz) & (p[3].z == nz) & (p[4].z == z) &
+              (p[5].z == z) & (p[7].z == z);
+    return xs & ys & zs;
 }
 
-static RayCast MakeRayCast(const m3TOIInput* input, const SweepFrame* fa, const SweepFrame* fb)
+static RayCast MakeRayCast(const m3TOIInput* input, const SweepFrame* fa, const SweepFrame* fb,
+                           bool boxA)
 {
     RayCast rc;
     rc.in.proxyA = input->proxyA;
@@ -556,7 +560,8 @@ static RayCast MakeRayCast(const m3TOIInput* input, const SweepFrame* fa, const 
     rc.target = m3MaxF(linearSlop, input->proxyA.radius + input->proxyB.radius - linearSlop);
     rc.tolerance = 0.25f * linearSlop;
     rc.maxFraction = input->maxFraction;
-    rc.boxA = m3ProxyIsBox(&input->proxyA);
+    M3_ASSERT(boxA == m3ProxyIsBox(&input->proxyA));
+    rc.boxA = boxA;
     // A cast's B is mostly a sphere or a capsule: its points are placed
     // once, as MakeVertex places them, instead of at every support.
     rc.placed = input->proxyB.count <= 2;
@@ -778,7 +783,7 @@ static m3TOIOutput CastRay(const RayCast* rc)
     return output;
 }
 
-m3TOIOutput m3CastTimeOfImpact(const m3TOIInput* input)
+m3TOIOutput m3CastTimeOfImpact(const m3TOIInput* input, bool boxA)
 {
     SweepFrame fa = MakeSweepFrame(&input->sweepA);
     SweepFrame fb = MakeSweepFrame(&input->sweepB);
@@ -786,6 +791,6 @@ m3TOIOutput m3CastTimeOfImpact(const m3TOIInput* input)
     {
         return m3TimeOfImpact(input);
     }
-    RayCast rc = MakeRayCast(input, &fa, &fb);
+    RayCast rc = MakeRayCast(input, &fa, &fb, boxA);
     return CastRay(&rc);
 }

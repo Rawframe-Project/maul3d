@@ -218,7 +218,7 @@ static void TestCastAgreesWithAdvance(void)
         in.sweepB.c2 = m3Add3(in.sweepB.c1, m3MulSV3(2.0f, m3Sub3(aim, in.sweepB.c1)));
         in.maxFraction = 1.0f;
         m3TOIOutput advance = m3TimeOfImpact(&in);
-        m3TOIOutput ray = m3CastTimeOfImpact(&in);
+        m3TOIOutput ray = m3CastTimeOfImpact(&in, m3ProxyIsBox(&in.proxyA));
         bool hitA = advance.state == m3_toiStateHit;
         bool hitR = ray.state == m3_toiStateHit;
         if (hitA != hitR ||
@@ -290,7 +290,7 @@ static void TestCastOntoAWideFloor(void)
         in.sweepB.c1 = (m3Vec3){x, 31.0f, z};
         in.sweepB.c2 = (m3Vec3){x, -4.0f, z};
         in.maxFraction = 1.0f;
-        m3TOIOutput ray = m3CastTimeOfImpact(&in);
+        m3TOIOutput ray = m3CastTimeOfImpact(&in, m3ProxyIsBox(&in.proxyA));
         m3DistanceOutput gap =
             ray.state == m3_toiStateHit ? CoreGapAt(&in, ray.fraction) : (m3DistanceOutput){0};
         bool landed = ray.state == m3_toiStateHit && gap.distance > 0.295f - 2.0e-3f &&
@@ -305,8 +305,45 @@ static void TestCastOntoAWideFloor(void)
     CHECK(stray == 0, "a sphere cast straight down lands on a wide floor wherever it falls");
 }
 
+// m3ProxyIsBox knows m3BuildBoxHull's box and nothing else: a box with
+// any one coordinate's sign flipped, two corners swapped or a radius is
+// not one.
+static void TestProxyIsBox(void)
+{
+    static m3HullData box;
+    m3BuildBoxHull(&box, (m3Vec3){0.5f, 2.0f, 3.0f});
+    m3Vec3 points[8];
+    memcpy(points, box.vertices, sizeof(points));
+    m3DistanceProxy proxy = {points, 8, 0.0f};
+    CHECK(m3ProxyIsBox(&proxy), "the box m3BuildBoxHull makes is a box");
+    int32_t wrong = 0;
+    for (int32_t i = 0; i < 8; ++i)
+    {
+        for (int32_t k = 0; k < 3; ++k)
+        {
+            float* c = k == 0 ? &points[i].x : k == 1 ? &points[i].y : &points[i].z;
+            *c = -*c;
+            wrong += m3ProxyIsBox(&proxy) ? 1 : 0;
+            *c = -*c;
+        }
+    }
+    CHECK(wrong == 0, "a box with one coordinate's sign flipped is not a box");
+    m3Vec3 swap = points[2];
+    points[2] = points[3];
+    points[3] = swap;
+    CHECK(!m3ProxyIsBox(&proxy), "a box with two corners swapped is not a box");
+    points[3] = points[2];
+    points[2] = swap;
+    proxy.radius = 0.1f;
+    CHECK(!m3ProxyIsBox(&proxy), "a rounded box is not a box");
+    proxy.radius = 0.0f;
+    proxy.count = 7;
+    CHECK(!m3ProxyIsBox(&proxy), "seven corners are not a box");
+}
+
 int main(void)
 {
+    TestProxyIsBox();
     TestOriginOnSimplex();
     TestAnalytic();
     TestOracle();

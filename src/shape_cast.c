@@ -133,7 +133,7 @@ static void CastPiece(SurfaceCast* sc, const m3Vec3* points, int32_t count, m3Ve
     input.sweepA = sc->surface;
     input.sweepB = sc->cast;
     input.maxFraction = ctx->best.hit ? ctx->best.fraction : 1.0f;
-    m3TOIOutput out = m3CastTimeOfImpact(&input);
+    m3TOIOutput out = m3CastTimeOfImpact(&input, m3ProxyIsBox(&input.proxyA));
     if (out.state == m3_toiStateHit &&
         (!ctx->best.hit || out.fraction < ctx->best.fraction ||
          (out.fraction == ctx->best.fraction && shape < ctx->bestShape)))
@@ -319,7 +319,8 @@ static void ShapeCastTestShape(m3ShapeCastContext* ctx, int32_t shape)
     input.proxyA = m3MakeShapeProxy(world, shape, scratch);
     const m3Transform* xf = &world->bodies.transforms[body];
     float maxFraction = ctx->best.hit ? ctx->best.fraction : 1.0f;
-    if (m3ProxyIsBox(&input.proxyA) && BoxOutOfReach(ctx, input.proxyA.points[6], xf, maxFraction))
+    bool box = m3ProxyIsBox(&input.proxyA);
+    if (box && BoxOutOfReach(ctx, input.proxyA.points[6], xf, maxFraction))
     {
         return; // its time of impact could only be a miss
     }
@@ -343,7 +344,7 @@ static void ShapeCastTestShape(m3ShapeCastContext* ctx, int32_t shape)
     input.sweepB.q2 = m3MakeIdentityQuat();
     input.maxFraction = maxFraction;
 
-    m3TOIOutput out = m3CastTimeOfImpact(&input);
+    m3TOIOutput out = m3CastTimeOfImpact(&input, box);
     if (out.state == m3_toiStateHit &&
         (!ctx->best.hit || out.fraction < ctx->best.fraction ||
          (out.fraction == ctx->best.fraction && shape < ctx->bestShape)))
