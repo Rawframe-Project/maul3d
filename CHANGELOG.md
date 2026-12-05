@@ -7,6 +7,23 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.7.0](https://github.com/Rawframe-Project/maul3d/compare/v1.6.0...v1.7.0) (2026-12-05)
+
+
+### Added
+
+* **query:** a cast picks a box's corner by the signs of its direction ([#498](https://github.com/Rawframe-Project/maul3d/issues/498)) ([636c73c](https://github.com/Rawframe-Project/maul3d/commit/636c73c38d0b214528b2484aff85d4e7bdc84662)), closes [#468](https://github.com/Rawframe-Project/maul3d/issues/468)
+
+
+### Fixed
+
+* **query:** a cast settled past the target advances by its gap ([#497](https://github.com/Rawframe-Project/maul3d/issues/497)) ([f50c35a](https://github.com/Rawframe-Project/maul3d/commit/f50c35a4cd0a6b7dca3e04cf43d64b7fe8214356)), closes [#496](https://github.com/Rawframe-Project/maul3d/issues/496)
+
+
+### Changed
+
+* **query:** a shape cast's tree walk and frames do less work ([#494](https://github.com/Rawframe-Project/maul3d/issues/494)) ([2db61dc](https://github.com/Rawframe-Project/maul3d/commit/2db61dc7191dc55cd68c7916abc7a918d73ad785)), closes [#468](https://github.com/Rawframe-Project/maul3d/issues/468)
+
 ## [1.6.0](https://github.com/Rawframe-Project/maul3d/compare/v1.5.0...v1.6.0) (2026-12-04)
 
 This release changes where shape casts stop, so casts, characters and
