@@ -581,6 +581,37 @@ static m3Vec3 SettleGap(const RayCast* rc, Simplex* s, m3Vec3 v, m3Vec3 offset)
     return s->count == 4 ? (m3Vec3){0.0f, 0.0f, 0.0f} : v;
 }
 
+typedef enum CastStep
+{
+    castMoved, // the fraction moved on
+    castStill, // the step is below the fraction's rounding
+    castMiss,  // the gap cannot shrink, or shrinks only past maxFraction
+} CastStep;
+
+// Moves the fraction to where B's path brings a gap that reaches reach
+// / |v| along v down to the target. The reach is the support plane's or,
+// once GJK has settled with the plane within the target, v's own: the
+// plane's bound loses v's rounding times the size of the cores, a
+// millimetre on a box 100 m wide, and v does not. So the cast advances
+// by v there, as m3TimeOfImpact advances by the distance.
+static CastStep Advance(const RayCast* rc, m3Vec3 v, float reach, float length, float* lambda)
+{
+    float closing = -m3Dot3(v, rc->path);
+    if (!(closing > 0.0f))
+    {
+        return castMiss;
+    }
+    float next = *lambda + (reach - rc->target * length) / closing;
+    if (next == *lambda)
+    {
+        return castStill;
+    }
+    *lambda = next;
+    // Only past maxFraction: a hit at exactly that fraction is a tie with
+    // the caller's best, which its own rule breaks.
+    return next > rc->maxFraction ? castMiss : castMoved;
+}
+
 // The GJK ray cast: v is the nearest point of the simplex, B's moved core
 // less A's, to the origin, so |v| bounds the gap from above and v.w / |v|
 // from below, w the support point opposite v. A plane that keeps the
@@ -620,25 +651,32 @@ static m3TOIOutput CastRay(const RayCast* rc)
         bool repeats = Repeats(&s, ia, ib);
         bool spent = repeats || vv - vw <= 1.0e-6f * vv;
         bool separated = vw > rc->target * length;
+        // The gap's reach along v, times |v|: the support plane's once it
+        // keeps the cores more than the target apart, else, once GJK has
+        // settled, v's own while v is past the limit (see Advance).
+        float reach = -1.0f;
         if (separated && (lambda > 0.0f || vw >= limit * length || spent))
         {
-            float closing = -m3Dot3(v, rc->path);
-            if (!(closing > 0.0f))
+            reach = vw;
+        }
+        else if (spent)
+        {
+            if (!(vv > limit * limit))
             {
-                output.state = m3_toiStateSeparated; // the gap cannot shrink
+                return EndCast(rc, lambda, v); // v is the gap, within the target
+            }
+            reach = vv;
+        }
+        if (reach >= 0.0f)
+        {
+            CastStep step = Advance(rc, v, reach, length, &lambda);
+            if (step == castMiss)
+            {
+                output.state = m3_toiStateSeparated;
                 return output;
             }
-            float next = lambda + (vw - rc->target * length) / closing;
-            if (next != lambda)
+            if (step == castMoved)
             {
-                lambda = next;
-                // Only past maxFraction: a hit at exactly that fraction is
-                // a tie with the caller's best, which its own rule breaks.
-                if (lambda > rc->maxFraction)
-                {
-                    output.state = m3_toiStateSeparated;
-                    return output;
-                }
                 m3Vec3 offset = m3MulSV3(lambda, rc->path);
                 for (int32_t i = 0; i < s.count; ++i)
                 {
@@ -648,12 +686,8 @@ static m3TOIOutput CastRay(const RayCast* rc)
             }
             else if (spent)
             {
-                return EndCast(rc, lambda, v); // the plane is the target, to rounding
+                return EndCast(rc, lambda, v); // the rest is below a step
             }
-        }
-        else if (spent && !separated)
-        {
-            return EndCast(rc, lambda, v); // v is the gap, within the target
         }
         if (!repeats)
         {
