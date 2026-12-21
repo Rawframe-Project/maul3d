@@ -12,14 +12,15 @@ It never compromises on:
 ## Commands
 
 ```sh
-tools/check.sh changed          # before every push: rules, format, the asan preset for the tests the change reaches (< 2 min)
+tools/check.sh quick            # rules and format of the changed files, no build; the pre-push hook runs it
+tools/check.sh changed          # adds the asan preset for the tests the change reaches (< 2 min)
 tools/check.sh pr               # what the pull request check runs (< 10 min)
 tools/check.sh full             # adds the other Linux presets, the bench scenes and a minute of fuzzing
 cmake --preset linux-clang-20-asan && cmake --build --preset linux-clang-20-asan   # one CI cell
 ctest --preset linux-clang-20-asan -L joints   # one suite, by label
 ```
 
-`git config core.hooksPath tools/hooks` makes every push run the `changed` tier first. Run the `pr` and `full` tiers through the workspace's heavy-job wrapper on the shared machine. Every CI cell is a preset in `CMakePresets.json`; add a cell there, never as commands in a workflow. Each suite is `test/test_<label>.c`, registered with `maul_add_test` in `test/CMakeLists.txt` and labeled with its name. [docs/operations/development.md](docs/operations/development.md) has the toolchain, the build options and how to regenerate the golden values.
+`git config core.hooksPath tools/hooks` makes every push run the `quick` tier first; CI runs the rest, and nothing merges until it is green. Run the `pr` and `full` tiers through the workspace's heavy-job wrapper on the shared machine. Every CI cell is a preset in `CMakePresets.json`; add a cell there, never as commands in a workflow. Each suite is `test/test_<label>.c`, registered with `maul_add_test` in `test/CMakeLists.txt` and labeled with its name. [docs/operations/development.md](docs/operations/development.md) has the toolchain, the build options and how to regenerate the golden values.
 
 ## Ways to hurt yourself
 
