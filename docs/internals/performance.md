@@ -29,7 +29,7 @@ Maul3D hands its host two tasks a step: the narrow phase, and the solver's subst
 
 ## Where the targets stand
 
-Measured on `main` at 1.4.1, on an AMD Ryzen 9 9950X (32 logical CPUs) under WSL2 (Linux 6.6), with the `linux-differential` preset (Clang 20, Release). The machine was shared, at a load average of 9 to 25.
+Measured on `main` at 1.4.1, on an AMD Ryzen 9 9950X (32 logical CPUs) under WSL2 (Linux 6.6), with the `linux-differential` preset (Clang 20, Release). The machine was shared, at a load average of 9 to 25. On one thread, `stack`, `ragdolls`, `sleep` and the queries were measured again since, each with the last change to it.
 
 Instructions are the calling thread's user instructions from the kernel's counter on one thread. The load does not change them, so they are the measure of work. Times are the best of three runs and move with the load. A ratio is Maul3D's over Jolt's, so above 1 is slower.
 
@@ -37,9 +37,9 @@ Instructions are the calling thread's user instructions from the kernel's counte
 
 | Scene | Maul3D instructions | Jolt instructions | Ratio | Maul3D time | Jolt time | Ratio | Target |
 |---|---|---|---|---|---|---|---|
-| `stack`, a step | 152,411,330 | 54,384,427 | 2.80 | 11.4 ms | 7.1 ms | 1.61 | not met ([#464](https://github.com/Rawframe-Project/maul3d/issues/464)) |
-| `ragdolls`, a step | 91,628,938 | 25,791,281 | 3.55 | 10.6 ms | 3.3 ms | 3.16 | not met ([#465](https://github.com/Rawframe-Project/maul3d/issues/465)) |
-| `sleep`, a step | 136,125,133 | 29,707,813 | 4.58 | 11.5 ms | 4.9 ms | 2.36 | not met ([#466](https://github.com/Rawframe-Project/maul3d/issues/466)) |
+| `stack`, a step | 151,315,973 | 54,385,944 | 2.78 | 12.3 ms | 8.9 ms | 1.38 | not met ([#464](https://github.com/Rawframe-Project/maul3d/issues/464)) |
+| `ragdolls`, a step | 84,326,856 | 25,791,484 | 3.27 | 11.6 ms | 5.6 ms | 2.09 | not met ([#465](https://github.com/Rawframe-Project/maul3d/issues/465)) |
+| `sleep`, a step | 132,603,046 | 29,706,262 | 4.46 | 14.7 ms | 6.0 ms | 2.45 | not met ([#466](https://github.com/Rawframe-Project/maul3d/issues/466)) |
 | `vehicles`, a step | 2,644,839 | 3,011,489 | 0.88 | 215 µs | 281 µs | 0.77 | met |
 | `rays`, a ray | 2,891 | 2,301 | 1.26 | 0.5 µs | 0.4 µs | 1.25 | not met ([#467](https://github.com/Rawframe-Project/maul3d/issues/467)) |
 | `sphere casts`, a cast | 9,215 | 6,920 | 1.33 | 1.0 µs | 1.0 µs | 0.97 | not met ([#468](https://github.com/Rawframe-Project/maul3d/issues/468)) |
