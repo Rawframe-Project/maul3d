@@ -12,12 +12,12 @@
 
 #include "broad_phase.h"
 
+#include "key_sort.h"
 #include "shape_bounds.h"
 #include "shape_state.h"
 #include "tree_rebuild.h"
 #include "world_internal.h"
 
-#include <stdlib.h>
 #include <string.h>
 
 // A moved leaf is reinserted this far beyond its fresh bounds, so a
@@ -26,10 +26,11 @@
 // bounds, so it moves no result.
 #define M3_TREE_MARGIN 0.1
 
-int64_t m3PairUpdateScratchBytes(int32_t shapeCapacity)
+int64_t m3PairUpdateScratchBytes(int32_t shapeCapacity, int32_t pairCapacity)
 {
     return m3StackBytes(shapeCapacity, (int64_t)sizeof(m3Aabb3d)) + m3StackBytes(shapeCapacity, 1) +
-           m3TreeRebuildScratchBytes(shapeCapacity);
+           m3TreeRebuildScratchBytes(shapeCapacity) +
+           m3StackBytes(pairCapacity, (int64_t)sizeof(uint64_t)); // the sort's spare keys
 }
 
 uint32_t m3ProxyMask(const m3World* world, int32_t shape)
@@ -173,28 +174,6 @@ static int PairHot(const m3World* world, int32_t i, int32_t j)
     return world->bodies.types[bodyJ] != (uint8_t)m3_staticBody && world->bodies.awake[bodyJ] != 0;
 }
 
-// Moves the key at slot down a max-heap of count keys until no child is
-// higher.
-static void SiftDown(uint64_t* keys, int32_t count, int32_t slot)
-{
-    for (;;)
-    {
-        int32_t high = slot;
-        int32_t left = 2 * slot + 1;
-        int32_t right = left + 1;
-        high = left < count && keys[left] > keys[high] ? left : high;
-        high = right < count && keys[right] > keys[high] ? right : high;
-        if (high == slot)
-        {
-            return;
-        }
-        uint64_t swap = keys[slot];
-        keys[slot] = keys[high];
-        keys[high] = swap;
-        slot = high;
-    }
-}
-
 // Adds a pair to the table. A full table keeps the lowest keys: it turns
 // into a max-heap once, and from then on a lower key takes the highest
 // one's place and the higher of the two is dropped. Which pairs are kept
@@ -210,17 +189,14 @@ static void PushPair(m3World* world, uint64_t key)
     }
     if (contacts->pairsHeaped == 0)
     {
-        for (int32_t slot = contacts->pairCount / 2 - 1; slot >= 0; --slot)
-        {
-            SiftDown(contacts->pairKeys, contacts->pairCount, slot);
-        }
+        m3HeapKeys(contacts->pairKeys, contacts->pairCount);
         contacts->pairsHeaped = 1;
     }
     contacts->pairsDropped += 1;
     if (contacts->pairCount > 0 && key < contacts->pairKeys[0])
     {
         contacts->pairKeys[0] = key;
-        SiftDown(contacts->pairKeys, contacts->pairCount, 0);
+        m3SiftDownKey(contacts->pairKeys, contacts->pairCount, 0);
     }
 }
 
@@ -228,13 +204,6 @@ static void EmitPair(m3World* world, int32_t i, int32_t j)
 {
     PushPair(world,
              i < j ? (((uint64_t)i << 32) | (uint64_t)j) : (((uint64_t)j << 32) | (uint64_t)i));
-}
-
-static int CompareKeys(const void* a, const void* b)
-{
-    uint64_t ka = *(const uint64_t*)a;
-    uint64_t kb = *(const uint64_t*)b;
-    return ka < kb ? -1 : (ka > kb ? 1 : 0);
 }
 
 typedef struct m3QueryCtx
@@ -446,16 +415,16 @@ static void DropDeadFrozenKeys(m3World* world)
 
 // Discoveries append unsorted and may duplicate (both sides of a pair can
 // freeze in different events); one canonical sort plus unique restores
-// the invariant. Rare: only steps with freeze events pay it.
-static void SortFrozenKeys(m3World* world)
+// the invariant. Rare: only steps with freeze events pay it. spare is the
+// sort's second buffer, or null outside the pair update.
+static void SortFrozenKeys(m3World* world, uint64_t* spare)
 {
     m3Contacts* contacts = &world->contacts;
     if (contacts->frozenDirty == 0)
     {
         return;
     }
-    qsort(contacts->sleepingPairKeys, (size_t)contacts->sleepingPairCount, sizeof(uint64_t),
-          CompareKeys);
+    m3SortKeys(contacts->sleepingPairKeys, spare, contacts->sleepingPairCount);
     int32_t w = 0;
     for (int32_t k = 0; k < contacts->sleepingPairCount; ++k)
     {
@@ -479,7 +448,7 @@ static void FileFrozenKey(m3World* world, uint64_t key)
     if (contacts->sleepingPairCount == contacts->pairCapacity)
     {
         DropDeadFrozenKeys(world);
-        SortFrozenKeys(world);
+        SortFrozenKeys(world, NULL);
     }
     int32_t count = contacts->sleepingPairCount;
     if (count < contacts->pairCapacity)
@@ -761,7 +730,11 @@ void m3UpdatePairs(m3World* world)
         }
         world->contacts.pairsFullQuery = 0;
     }
-    SortFrozenKeys(world);
+    // Both key buffers sort through one spare, which
+    // m3PairUpdateScratchBytes counts.
+    uint64_t* spare = (uint64_t*)m3StackAlloc(&world->scratch, world->contacts.pairCapacity *
+                                                                   (int32_t)sizeof(uint64_t));
+    SortFrozenKeys(world, spare);
     world->contacts.pairCount = 0;
     world->contacts.pairsHeaped = 0;
     int32_t maxShape = world->shapes.shapePool.maxIndex;
@@ -889,9 +862,8 @@ void m3UpdatePairs(m3World* world)
     }
 
     // One sort restores the canonical ascending order. Keys are
-    // unique, so the result is independent of the sort implementation.
-    qsort(world->contacts.pairKeys, (size_t)world->contacts.pairCount, sizeof(uint64_t),
-          CompareKeys);
+    // integers, so the order is the one any sort gives.
+    m3SortKeys(world->contacts.pairKeys, spare, world->contacts.pairCount);
     world->contacts.pairIndexFresh = 0;
 }
 
@@ -933,6 +905,6 @@ void m3UpdatePairsBruteForce(m3World* world)
             }
         }
     }
-    qsort(world->contacts.pairKeys, (size_t)world->contacts.pairCount, sizeof(uint64_t),
-          CompareKeys); // a full table leaves its heap's order
+    // A full table leaves its heap's order.
+    m3SortKeys(world->contacts.pairKeys, NULL, world->contacts.pairCount);
 }

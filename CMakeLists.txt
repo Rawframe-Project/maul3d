@@ -113,6 +113,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/journal_replay_actors.c
     src/journal_replay_joints.c
     src/journal_replay_shapes.c
+    src/key_sort.c
     src/manifold.c
     src/manifold_mesh.c
     src/math_functions.c
