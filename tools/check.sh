@@ -2,19 +2,22 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Sirac Ozmen
 #
-# The checks, in three tiers. Each tier includes the one before it.
+# The checks, in four tiers. Each tier includes the one before it.
 #
-#   tools/check.sh changed   the files changed against origin/main: the
-#                            source and test hygiene rules, formatting,
-#                            the bindings when the API or a binding
-#                            changed, clang-tidy on the changed sources
-#                            (on every source when a header changed),
-#                            and the linux-clang-20-asan preset
+#   tools/check.sh quick     the source and test hygiene rules, and the
+#                            format of the files changed against
+#                            origin/main. It builds nothing; the pre-push
+#                            hook runs it, and CI runs the rest.
+#   tools/check.sh changed   also, for the files changed against
+#                            origin/main: the bindings when the API or a
+#                            binding changed, clang-tidy on the changed
+#                            sources (on every source when a header
+#                            changed), the linux-clang-20-asan preset
 #                            (assertions on) for the tests the changes
 #                            reach, and five seconds of each fuzz target
 #                            when the library code, a build file or a
 #                            fuzz target changed. Under two minutes on a
-#                            warm build; run it before every push.
+#                            warm build.
 #   tools/check.sh pr        what the pull request check runs on this
 #                            machine: every rule, formatting of every file,
 #                            the bindings, the documentation site,
@@ -42,9 +45,9 @@ set -euo pipefail
 
 tier=${1:-changed}
 case "$tier" in
-changed | pr | full) ;;
+quick | changed | pr | full) ;;
 *)
-    echo "usage: tools/check.sh [changed|pr|full]" >&2
+    echo "usage: tools/check.sh [quick|changed|pr|full]" >&2
     exit 2
     ;;
 esac
@@ -193,7 +196,7 @@ formatted() {
     esac
 }
 
-if [ "$tier" = changed ]; then
+if [ "$tier" = quick ] || [ "$tier" = changed ]; then
     # Against HEAD the diff would hold only uncommitted work and check
     # nothing that is committed.
     if ! git rev-parse --verify --quiet origin/main >/dev/null; then
@@ -219,6 +222,9 @@ if [ "$tier" = changed ]; then
     if [ ${#present[@]} -gt 0 ]; then
         step "clang-format on ${#present[@]} changed files"
         clang-format --dry-run -Werror "${present[@]}"
+    fi
+    if [ "$tier" = quick ]; then
+        exit 0
     fi
     for f in "${changed[@]}"; do
         case "$f" in

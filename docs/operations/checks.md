@@ -4,18 +4,21 @@ What verifies a change, locally and in CI.
 
 ## Locally
 
-`tools/check.sh` runs the checks in three tiers; each includes the one
+`tools/check.sh` runs the checks in four tiers; each includes the one
 before it. Its builds are the CI cells' presets from `CMakePresets.json`,
 in `out/<preset>`, and its other trees go to `out/check-*`.
 
 | Tier | Runs |
 |---|---|
-| `changed` | On the files changed against `origin/main`: the source and test hygiene rules, formatting, the bindings when the API or a binding changed, clang-tidy on the changed sources (on every source when a header under `src/` or `include/` changed), the `linux-clang-20-asan` preset for the tests the changes reach, and five seconds of each fuzz target when the library code, a build file or a fuzz target changed. Under two minutes on a warm build. |
+| `quick` | The source and test hygiene rules, and the format of the files changed against `origin/main`. It builds nothing. |
+| `changed` | Also, for the files changed against `origin/main`: the bindings when the API or a binding changed, clang-tidy on the changed sources (on every source when a header under `src/` or `include/` changed), the `linux-clang-20-asan` preset for the tests the changes reach, and five seconds of each fuzz target when the library code, a build file or a fuzz target changed. Under two minutes on a warm build. |
 | `pr` | What the pull request check runs on one machine: every rule, formatting of every file, the bindings, the documentation site, clang-tidy on every source, the `linux-gcc-14` and `linux-clang-20-asan` presets, and ten seconds of each fuzz target. |
 | `full` | Also every other Linux preset (Clang Release, ThreadSanitizer, the shared library with the exports test, 32-bit x86 with GCC and Clang), the bench scenes and a minute of each fuzz target. |
 
-Run `changed` before every push and `pr` before opening a pull request.
-On the shared development machine, run `pr` and `full` through the
+`git config core.hooksPath tools/hooks` makes every push run `quick`
+first. CI is the full check: it builds and tests every pull request on
+every platform, and nothing merges until it is green. Run the other tiers
+to check a change before CI does. On the shared development machine, run `pr` and `full` through the
 workspace's heavy-job wrapper. clang-tidy runs on the Release build,
 where the assertions compile out, and on the Debug build, where they are
 live, since each hides findings the other shows; its header filter comes
