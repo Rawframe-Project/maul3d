@@ -347,31 +347,58 @@ static SeenVertex SeeVertex(const TriangleRay* ray, m3Vec3 v)
 
 // Twice the area between the ray and an edge from p to q, positive when the
 // ray is on the inner side, and 0 when it is outside by at most widen.
-static double EdgeWeight(SeenVertex p, SeenVertex q, float widen)
+static double EdgeWeight(SeenVertex p, SeenVertex q, double widen)
 {
     double w = p.x * q.y - p.y * q.x;
-    if (w >= 0.0 || widen == 0.0f)
+    if (w >= 0.0 || widen == 0.0)
     {
         return w;
     }
     double dx = q.x - p.x;
     double dy = q.y - p.y;
-    double miss = (double)widen * (double)widen * (dx * dx + dy * dy);
-    return w * w <= miss ? 0.0 : w;
+    return w * w <= widen * widen * (dx * dx + dy * dy) ? 0.0 : w;
+}
+
+static float LargestOf(m3Vec3 v)
+{
+    return m3MaxF(m3AbsF(v.x), m3MaxF(m3AbsF(v.y), m3AbsF(v.z)));
+}
+
+// The width under which rounding decides a triangle's shape: how far its
+// corners, rounded to floats, can lie off one line. Its own coordinates
+// set it, so a small triangle in a wide mesh keeps its area.
+static float ThinWidth(m3Vec3 a, m3Vec3 b, m3Vec3 c)
+{
+    return 2.0f * FLT_EPSILON * m3MaxF(LargestOf(a), m3MaxF(LargestOf(b), LargestOf(c)));
+}
+
+// How far a triangle reaches over a thin one beside it: twice that one's
+// width, as the plane of the ray can stretch it, and the rounding of its
+// own corners into that plane.
+static double ReachOver(m3Vec3 a, m3Vec3 b, m3Vec3 c, const SeenVertex seen[3])
+{
+    double farthest = 0.0;
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        double x = seen[k].x < 0.0 ? -seen[k].x : seen[k].x;
+        double y = seen[k].y < 0.0 ? -seen[k].y : seen[k].y;
+        farthest = x > farthest ? x : farthest;
+        farthest = y > farthest ? y : farthest;
+    }
+    return 2.0 * (double)ThinWidth(a, b, c) + 2.0 * (double)FLT_EPSILON * farthest;
 }
 
 // Keeps the triangle's hit when it is a front face the ray meets, edges and
-// corners included, before the best hit so far. The ray may pass outside
-// an edge by widen, in meters.
+// corners included, before the best hit so far. With over, the ray may
+// pass outside an edge by as much as a thin triangle there is wide.
 M3_NODISCARD static bool RayTriangle(const TriangleRay* ray, m3Vec3 a, m3Vec3 b, m3Vec3 c,
-                                     float widen, m3RayLocalHit* best)
+                                     bool over, m3RayLocalHit* best)
 {
-    SeenVertex sa = SeeVertex(ray, a);
-    SeenVertex sb = SeeVertex(ray, b);
-    SeenVertex sc = SeeVertex(ray, c);
-    double wa = EdgeWeight(sb, sc, widen);
-    double wb = EdgeWeight(sc, sa, widen);
-    double wc = EdgeWeight(sa, sb, widen);
+    const SeenVertex seen[3] = {SeeVertex(ray, a), SeeVertex(ray, b), SeeVertex(ray, c)};
+    double widen = over ? ReachOver(a, b, c, seen) : 0.0;
+    double wa = EdgeWeight(seen[1], seen[2], widen);
+    double wb = EdgeWeight(seen[2], seen[0], widen);
+    double wc = EdgeWeight(seen[0], seen[1], widen);
     if (!(wa >= 0.0 && wb >= 0.0 && wc >= 0.0))
     {
         return false; // outside, or a back face
@@ -381,7 +408,7 @@ M3_NODISCARD static bool RayTriangle(const TriangleRay* ray, m3Vec3 a, m3Vec3 b,
     {
         return false; // seen edge on
     }
-    double depth = (wa * sa.depth + wb * sb.depth + wc * sc.depth) / area;
+    double depth = (wa * seen[0].depth + wb * seen[1].depth + wc * seen[2].depth) / area;
     float t = (float)(depth / ray->along);
     if (!(t >= 0.0f && t <= 1.0f) || (best->hit && t >= best->fraction))
     {
@@ -401,10 +428,11 @@ static float BoxExtent(m3Vec3 lo, m3Vec3 hi)
     return m3MaxF(far.x, m3MaxF(far.y, far.z));
 }
 
-// Whether a triangle is no wider than width, all its corners on one line
-// but for rounding. Exporters close a T-junction with such a triangle.
-M3_NODISCARD static bool ThinTriangle(m3Vec3 a, m3Vec3 b, m3Vec3 c, float width)
+// Whether a triangle has all its corners on one line but for rounding.
+// Exporters close a T-junction with such a triangle.
+M3_NODISCARD static bool ThinTriangle(m3Vec3 a, m3Vec3 b, m3Vec3 c)
 {
+    double width = (double)ThinWidth(a, b, c);
     const double u[3] = {(double)b.x - (double)a.x, (double)b.y - (double)a.y,
                          (double)b.z - (double)a.z};
     const double v[3] = {(double)c.x - (double)a.x, (double)c.y - (double)a.y,
@@ -417,15 +445,14 @@ M3_NODISCARD static bool ThinTriangle(m3Vec3 a, m3Vec3 b, m3Vec3 c, float width)
     double uv = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
     double ww = uu + vv - 2.0 * uv;
     double longest = uu > vv ? (uu > ww ? uu : ww) : (vv > ww ? vv : ww);
-    return nx * nx + ny * ny + nz * nz <= (double)width * (double)width * longest;
+    return nx * nx + ny * ny + nz * nz <= width * width * longest;
 }
 
 // The gathered triangles, front faces only, in ascending order, so the
 // lower triangle wins a tie. A thin one has no normal to give and only
 // says so: true when one took the ray before the triangles tried so far.
 M3_NODISCARD static bool RayTriangles(const TriangleRay* ray, const m3MeshData* mesh,
-                                      const m3MeshBvhHits* gather, float thin, float widen,
-                                      m3RayLocalHit* best)
+                                      const m3MeshBvhHits* gather, bool over, m3RayLocalHit* best)
 {
     bool thinFirst = false;
     for (int32_t t = m3MeshBvhFirstHit(gather); t >= 0; t = m3MeshBvhNextHit(gather, t))
@@ -434,11 +461,11 @@ M3_NODISCARD static bool RayTriangles(const TriangleRay* ray, const m3MeshData* 
         m3Vec3 b = mesh->vertices[mesh->indices[3 * t + 1]];
         m3Vec3 c = mesh->vertices[mesh->indices[3 * t + 2]];
         m3RayLocalHit hit = *best;
-        if (!RayTriangle(ray, a, b, c, widen, &hit))
+        if (!RayTriangle(ray, a, b, c, over, &hit))
         {
             continue;
         }
-        if (ThinTriangle(a, b, c, thin))
+        if (ThinTriangle(a, b, c))
         {
             thinFirst = true;
             continue;
@@ -455,17 +482,17 @@ M3_NODISCARD static bool RayTriangles(const TriangleRay* ray, const m3MeshData* 
 static m3RayLocalHit RayMesh(m3Vec3 o, m3Vec3 d, const m3MeshData* mesh, const m3MeshBvh* bvh)
 {
     TriangleRay ray = MakeTriangleRay(o, d);
-    float extent = BoxExtent(bvh->rootLo, bvh->rootHi);
-    float thin = 4.0f * FLT_EPSILON * extent;
-    float slack = RaySlack(o, extent); // no less than thin
+    // The whole mesh sets only how wide the gather looks, no less than any
+    // triangle reaches; each triangle answers by its own size.
+    float slack = RaySlack(o, BoxExtent(bvh->rootLo, bvh->rootHi));
     m3SurfacePath path = {o, m3Add3(o, d), 4.0f * slack, 1.0f};
     m3MeshBvhHits gather;
     m3MeshBvhGatherPath(bvh, &path, &gather);
     m3RayLocalHit best = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
-    if (RayTriangles(&ray, mesh, &gather, thin, 0.0f, &best))
+    if (RayTriangles(&ray, mesh, &gather, false, &best))
     {
         best = (m3RayLocalHit){0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
-        (void)RayTriangles(&ray, mesh, &gather, thin, 3.0f * slack, &best);
+        (void)RayTriangles(&ray, mesh, &gather, true, &best);
     }
     return best;
 }
@@ -496,7 +523,7 @@ M3_NODISCARD static bool RayFieldTriangle(const m3Vec3 tri[3], void* context)
         v[k] = (m3Vec3){WidenBorder(tri[k].x, endX, field->slack), tri[k].y,
                         WidenBorder(tri[k].z, endZ, field->slack)};
     }
-    if (RayTriangle(&field->ray, v[0], v[1], v[2], 0.0f, &field->best))
+    if (RayTriangle(&field->ray, v[0], v[1], v[2], false, &field->best))
     {
         field->best.material = hf->materialCount > 0 ? hf->cellMaterials[field->cell] : 0;
         field->path.until = field->best.fraction;

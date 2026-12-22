@@ -624,8 +624,55 @@ static int32_t RaysThroughJunction(void)
     return wrong;
 }
 
+// Casts level rays at the axis of a pole 4.8 cm thick with 32 sides, in a
+// mesh that reaches 10 km, and counts those that go through: its sides, 5
+// mm wide, are as good as any.
+static int32_t RaysThroughPole(void)
+{
+    m3WorldDef wd = m3DefaultWorldDef();
+    m3World* world = NewWorld(&wd);
+    m3BodyDef gd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3Vec3 vertices[67] = {{0}};
+    uint16_t indices[65 * 3];
+    for (int32_t i = 0; i < 32; ++i)
+    {
+        float angle = 2.0f * M3_PI * (float)i / 32.0f;
+        vertices[i] = (m3Vec3){0.024f * cosf(angle), 0.0f, -0.024f * sinf(angle)};
+        vertices[32 + i] = m3Add3(vertices[i], (m3Vec3){0.0f, 2.0f, 0.0f});
+        int32_t next = (i + 1) % 32;
+        const int32_t side[6] = {i, next, 32 + next, i, 32 + next, 32 + i};
+        for (int32_t k = 0; k < 6; ++k)
+        {
+            indices[6 * i + k] = (uint16_t)side[k];
+        }
+    }
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        vertices[64 + k] = (m3Vec3){1.0e4f, k == 1 ? 9.0f : 0.0f, k == 2 ? 9.0f : 0.0f};
+        indices[64 * 3 + k] = (uint16_t)(64 + k);
+    }
+    NewMeshShape(world, NewBody(world, &gd), &sd, vertices, 67, indices, 65);
+    int32_t through = 0;
+    for (int32_t i = 0; i < 1000; ++i)
+    {
+        float angle = 2.0f * M3_PI * (float)i / 1000.0f;
+        m3Vec3 out = {cosf(angle), 0.0f, sinf(angle)};
+        m3CastHit hit;
+        if (!m3World_CastRayClosest(world, (m3Pos3){(double)out.x, 0.7, (double)out.z},
+                                    m3MulSV3(-1.0f, out), m3DefaultQueryFilter(), &hit) ||
+            m3Dot3(hit.normal, out) < 0.9f)
+        {
+            through += 1;
+        }
+    }
+    m3DestroyWorld(world);
+    return through;
+}
+
 static void TestRaysMeetSharedEdges(void)
 {
+    CHECK(RaysThroughPole() == 0, "a thin pole in a wide mesh stops every ray");
     CHECK(RaysThroughJunction() == 0, "a junction closed without area answers as the wall");
     static const m3Quat turn = {0.18257418f, 0.36514837f, 0.54772256f, 0.73029674f};
     static const EdgeGround kinds[3] = {EDGE_MESH, EDGE_FIELDS, EDGE_CHUNKS};
