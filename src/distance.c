@@ -287,7 +287,11 @@ m3DistanceOutput m3ShapeDistance(const m3DistanceInput* input)
         m3Vec3 backInB = m3InvRotateVec3(input->q, m3Neg3(v));
         int32_t ib = Support(&input->proxyB, backInB);
         Vertex w = MakeVertex(input, ia, ib);
-        if (Repeats(&before, ia, ib) || vv - m3Dot3(v, w.w) <= 1.0e-6f * vv)
+        // Rounding can send the search around in a circle at the answer. The
+        // last round adds no point, as one that Reduce has not weighed would
+        // spoil the answer.
+        if (Repeats(&before, ia, ib) || vv - m3Dot3(v, w.w) <= 1.0e-6f * vv ||
+            iteration == M3_MAX_GJK_ITERATIONS - 1)
         {
             break; // no further gain
         }
