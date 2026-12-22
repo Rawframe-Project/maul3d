@@ -54,9 +54,4 @@ typedef struct m3HfCells
 int32_t m3HeightFieldWindow(const m3World* world, int32_t hfShape, int32_t otherShape,
                             m3HfCells cells, m3HfWindowBuffer* buffer, m3MeshData* window);
 
-// Whether a window for body's shapes could reach the field's border in a
-// world where another field may go on past it, so that a pair's manifold
-// follows more than its two shapes.
-M3_NODISCARD bool m3HeightFieldAtBorder(const m3World* world, int32_t hfShape, int32_t body);
-
 #endif // MAUL3D_SRC_HEIGHTFIELD_WINDOW_H

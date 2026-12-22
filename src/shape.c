@@ -558,8 +558,10 @@ void m3RebuildPlaneList(m3World* world)
 
 void m3DestroyShapeInternal(m3World* world, int32_t index)
 {
-    // The id goes stale first: releasing the content may call the host's
-    // free hook, and host code that reads the shape back must find it gone.
+    m3RestartSeams(world, index);
+    // The id goes stale before the content goes: releasing it may call the
+    // host's free hook, and host code that reads the shape back must find
+    // it gone.
     m3IdPoolFree(&world->shapes.shapePool, index);
     int32_t bodyIndex = world->shapes.shapeBody[index];
     bool plane = world->shapes.shapeType[index] == (uint8_t)m3_planeShape;

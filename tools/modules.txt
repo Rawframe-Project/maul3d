@@ -60,7 +60,7 @@ mesh_bvh: world_internal
 misuse: world_internal
 motor_joint_params: fpenv joint joint_solver journal misuse world_internal
 mover: distance fpenv manifold misuse query shape_state world_internal
-narrowphase: distance heightfield_window manifold parallel shape_state world_internal
+narrowphase: distance manifold parallel shape_state world_internal
 parallel: fpenv world_internal
 query: body_state distance fpenv manifold misuse raycast shape_state world_internal
 query_proxy: distance fpenv manifold misuse query shape_state world_internal

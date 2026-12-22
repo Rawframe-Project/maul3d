@@ -14,6 +14,7 @@
 #include "world_internal.h"
 
 #include <float.h>
+#include <math.h>
 #include <string.h>
 
 #define M3_MESH_CANDIDATE_CAP 64
@@ -249,6 +250,21 @@ M3_NODISCARD static bool TrustedContact(const m3TriManifold* local)
     return m3Dot3(local->triNormal, local->normal) > 0.5f || deepest < -2.0f * 0.005f;
 }
 
+// The sort key of a ghost's waiting contact: its squared distance, a
+// rounding error farther. Two fields that share an edge judge the same
+// contact on it from their own frames. Were each to find the other's
+// triangle nearer by a rounding, both would leave the contact to the other
+// and none would hold the shape; so a near tie goes to a field's own
+// triangle, as an exact one does by its lower index, and both hold it.
+static float GhostDist2(const MeshProbe* probe, float dist2)
+{
+    float x = m3MaxF(m3AbsF(probe->lo.x), m3AbsF(probe->hi.x));
+    float y = m3MaxF(m3AbsF(probe->lo.y), m3AbsF(probe->hi.y));
+    float z = m3MaxF(m3AbsF(probe->lo.z), m3AbsF(probe->hi.z));
+    float tie = 1.0e-5f + 1.0e-6f * m3MaxF(x, m3MaxF(y, z));
+    return dist2 + tie * (2.0f * sqrtf(dist2) + tie);
+}
+
 // Nearest first, the lower triangle on ties.
 static void SortWaiting(m3MeshCandidate* waiting, int32_t count)
 {
@@ -313,6 +329,10 @@ static int32_t WeldTriangles(const m3MeshData* mesh, const m3MeshBvhHits* gather
         }
         else
         {
+            if (t >= own)
+            {
+                cand.local.dist2 = GhostDist2(probe, cand.local.dist2);
+            }
             waiting[waitingCount++] = cand;
         }
     }

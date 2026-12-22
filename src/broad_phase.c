@@ -575,8 +575,40 @@ M3_NODISCARD static bool WakeHit(int32_t other, void* context)
     return true;
 }
 
+M3_NODISCARD static bool SeamHit(int32_t other, void* context)
+{
+    m3FreezeCtx* ctx = (m3FreezeCtx*)context;
+    m3World* world = ctx->world;
+    if (other != ctx->self && world->shapes.shapeType[other] == (uint8_t)m3_heightFieldShape)
+    {
+        m3Aabb3d fresh = m3ShapeBounds(world, other);
+        if (Overlap(&ctx->selfBounds, &fresh))
+        {
+            m3RestartStillness(world, world->shapes.shapeBody[other]);
+        }
+    }
+    return true;
+}
+
+void m3RestartSeams(m3World* world, int32_t shape)
+{
+    if (world->shapes.shapeType[shape] != (uint8_t)m3_heightFieldShape)
+    {
+        return;
+    }
+    // A field whose box in the tree is out of date has moved since the
+    // last step, which restarted it already.
+    m3FreezeCtx ctx;
+    ctx.world = world;
+    ctx.self = shape;
+    ctx.selfBounds = m3ShapeBounds(world, shape);
+    m3TreeQueryMask(&world->broadphase.tree, ctx.selfBounds.lo, ctx.selfBounds.hi, M3_PROXY_STATIC,
+                    SeamHit, &ctx);
+}
+
 void m3WakeAroundShape(m3World* world, int32_t shape)
 {
+    m3RestartSeams(world, shape);
     if (world->shapes.shapeType[shape] == (uint8_t)m3_planeShape)
     {
         for (int32_t b = 0; b < world->bodies.bodyPool.maxIndex; ++b)

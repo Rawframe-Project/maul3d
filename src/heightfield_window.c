@@ -4,8 +4,9 @@
 // The height field window and its ghosts. Two fields share a corner where
 // a border sample of one lies on a border sample of the other, whatever
 // bodies they are on and however each is turned, so a seam needs no setup
-// and no state: it is found again from the poses at every pair that
-// reaches a border.
+// and no state: it is found again from the poses at every pair that is
+// built at a border. A pair at rest keeps its manifold, so a field that
+// comes, goes or changes restarts the ones it touches (m3RestartSeams).
 
 #include "heightfield_window.h"
 
@@ -350,29 +351,4 @@ int32_t m3HeightFieldWindow(const m3World* world, int32_t hfShape, int32_t other
     window->triMaterials = buffer->groups;
     m3BakeMeshEdgeFlags(window, buffer->bake);
     return own;
-}
-
-bool m3HeightFieldAtBorder(const m3World* world, int32_t hfShape, int32_t body)
-{
-    if (!SeveralFields(world))
-    {
-        return false;
-    }
-    if (world->bodies.types[body] != (uint8_t)m3_dynamicBody)
-    {
-        return true; // only a dynamic body knows its extent
-    }
-    const m3HeightFieldData* hf = &world->heightFields.hfData[world->shapes.shapeHfIndex[hfShape]];
-    m3Transform xf = m3ShapeWorldTransform(world, hfShape);
-    const m3Transform* at = &world->bodies.transforms[body];
-    m3Vec3 rlc = m3RotateVec3(at->q, world->bodies.localCenters[body]);
-    m3Vec3 c = m3InvRotateVec3(xf.q, (m3Vec3){(float)(at->p.x + (double)rlc.x - xf.p.x),
-                                              (float)(at->p.y + (double)rlc.y - xf.p.y),
-                                              (float)(at->p.z + (double)rlc.z - xf.p.z)});
-    // A window goes one cell past the shape's cells; the other two are
-    // room for rounding.
-    float reach = world->bodies.maxExtents[body] + M3_AABB_MARGIN + 3.0f * hf->cellSize;
-    return c.x - reach < 0.0f || c.z - reach < 0.0f ||
-           c.x + reach > (float)(hf->nx - 1) * hf->cellSize ||
-           c.z + reach > (float)(hf->nz - 1) * hf->cellSize;
 }
