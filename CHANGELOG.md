@@ -39,7 +39,7 @@ another state, without an error.
   1.8.2 it was 1 in 5. Balls and cubes do not.
   ([#552](https://github.com/Rawframe-Project/maul3d/issues/552))
 - **A body stopped at a thin solid can go through it in the next step**, in
-  this release as in 1.8.2 and 1.8.3. Of 6,187 that flew at posts, rails,
+  this release as in 1.8.2 and 1.8.3. Of 6,187 that met posts, rails,
   wall ends and plates, 74 did, most of them capsules and no ball.
   ([#556](https://github.com/Rawframe-Project/maul3d/issues/556))
 - **A ball that rolls fast lies deep in the ground**, as in 1.8.2: one of
