@@ -5,6 +5,8 @@
 
 #include "voxel_coverage.h"
 
+#include "shape_state.h"
+
 #include <string.h>
 
 void m3VoxelRebuildLinks(m3World* world)
@@ -22,10 +24,9 @@ void m3VoxelRebuildLinks(m3World* world)
         {
             continue;
         }
-        int32_t bodyA = world->shapes.shapeBody[world->voxels.voxelShape[a]];
-        const m3Transform* xfA = &world->bodies.transforms[bodyA];
+        m3Transform xfA = m3ShapeWorldTransform(world, world->voxels.voxelShape[a]);
         // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): bitwise identity
-        if (memcmp(&xfA->q, &identity, sizeof(m3Quat)) != 0)
+        if (memcmp(&xfA.q, &identity, sizeof(m3Quat)) != 0)
         {
             continue; // the welding contract wants grid alignment
         }
@@ -37,16 +38,15 @@ void m3VoxelRebuildLinks(m3World* world)
             {
                 continue;
             }
-            int32_t bodyB = world->shapes.shapeBody[world->voxels.voxelShape[b]];
-            const m3Transform* xfB = &world->bodies.transforms[bodyB];
+            m3Transform xfB = m3ShapeWorldTransform(world, world->voxels.voxelShape[b]);
             // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): bitwise identity
-            if (memcmp(&xfB->q, &identity, sizeof(m3Quat)) != 0)
+            if (memcmp(&xfB.q, &identity, sizeof(m3Quat)) != 0)
             {
                 continue;
             }
-            double dx = xfB->p.x - xfA->p.x;
-            double dy = xfB->p.y - xfA->p.y;
-            double dz = xfB->p.z - xfA->p.z;
+            double dx = xfB.p.x - xfA.p.x;
+            double dy = xfB.p.y - xfA.p.y;
+            double dz = xfB.p.z - xfA.p.z;
             // Exact adjacency on exactly one axis (the contract).
             if (dy == 0.0 && dz == 0.0 && dx == extentA)
             {
@@ -145,6 +145,30 @@ void m3VoxelCoverageRefreshAround(m3World* world, int32_t slot)
         {
             // The neighbor's border coverage reads THIS grid.
             m3VoxelCoverageBuild(world, neighbor);
+        }
+    }
+}
+
+void m3VoxelCoverageRefreshAll(m3World* world)
+{
+    m3VoxelRebuildLinks(world);
+    for (int32_t v = 0; v < world->voxels.voxelPool.maxIndex; ++v)
+    {
+        if (world->voxels.voxelPool.alive[v] != 0)
+        {
+            m3VoxelCoverageBuild(world, v);
+        }
+    }
+}
+
+void m3VoxelBodyMoved(m3World* world, int32_t body)
+{
+    for (int32_t s = world->bodies.bodyShapeHead[body]; s != -1; s = world->shapes.shapeNext[s])
+    {
+        if (world->shapes.shapeVoxelIndex[s] >= 0)
+        {
+            m3VoxelCoverageRefreshAll(world);
+            return;
         }
     }
 }

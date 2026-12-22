@@ -109,9 +109,11 @@ bounds still set.
 
 ## Chunks side by side
 
-Two chunks weld when both bodies have exactly the identity rotation,
-they have the same cell size, and one body sits exactly one chunk
-width from the other along a single axis. The faces they share then
+Two chunks weld when both stand in the world with exactly the identity
+rotation, they have the same cell size, and one sits exactly one chunk
+width from the other along a single axis. Their offsets count, so a
+level's chunks can share one body, and a chunk that `m3Body_SetTransform`
+moves welds anew where it lands. The faces they share then
 count as inside, so a ball rolls across the seam without a bump.
 Chunks that are rotated or off by any amount still collide, but do
 not weld.

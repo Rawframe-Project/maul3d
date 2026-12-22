@@ -629,8 +629,8 @@ extern "C"
                                                           int32_t nz, float cellSize,
                                                           m3ShapeId* shapeOut);
 
-    /// A voxel chunk: a dense 16x16x16 grid anchored at the body
-    /// origin, cells of `cellSize` meters, positive and within
+    /// A voxel chunk: a dense 16x16x16 grid anchored at the shape's
+    /// origin on its body, cells of `cellSize` meters, positive and within
     /// M3_CELL_LIMIT. `voxels` is one byte per
     /// voxel (zero = empty), x fastest then y then z; `payload` is
     /// an optional uint16 per voxel (material, health, type),
@@ -643,10 +643,11 @@ extern "C"
     /// one-voxel-thick wall stops a bullet, and a wall whose voxel
     /// was cleared last step is a REAL hole.
     ///
-    /// Seam welding: chunks weld automatically when both bodies
-    /// carry the exact identity rotation, cell sizes match, and
-    /// world positions differ by exactly one chunk extent along one
-    /// axis (grid-laid level geometry). Welded borders are interior
+    /// Seam welding: chunks weld automatically when both carry the
+    /// exact identity rotation in the world, cell sizes match, and
+    /// their world positions, offsets on their bodies included,
+    /// differ by exactly one chunk extent along one axis (grid-laid
+    /// level geometry, on one body or on several). Welded borders are interior
     /// geometry and never produce contact features, so bodies roll
     /// and slide across chunk boundaries without seam impulses.
     /// Rotated or misaligned chunks still collide correctly; they

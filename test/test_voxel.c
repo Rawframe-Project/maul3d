@@ -735,6 +735,105 @@ static void TestSeamWeldingCoverage(void)
     m3DestroyWorld(world);
 }
 
+// A chunk's offset on its body counts wherever the chunk is placed: in
+// what an edit wakes, where a fragment is reported and what it welds to.
+static void TestOffsetChunkWakesAndFragments(void)
+{
+    m3World* world = SmallWorld();
+    m3BodyDef gd = m3DefaultBodyDef();
+    m3BodyId ground = NewBody(world, &gd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    static uint8_t voxels[M3_VOXEL_COUNT];
+    FillSlab(voxels, 4);
+    voxels[2 + M3_VOXEL_DIM * (8 + M3_VOXEL_DIM * 2)] = 1; // falls out at the first edit
+    sd.localPosition = (m3Vec3){40.0f, 3.0f, -20.0f};
+    sd.localRotation = (m3Quat){0.0f, 0.70710678f, 0.0f, 0.70710678f}; // x to -z, z to x
+    m3ShapeId chunk = NewVoxelChunkShape(world, ground, &sd, voxels, NULL, 1.0f);
+    sd = m3DefaultShapeDef();
+    NewBoxShape(world, ground, &sd, (m3Vec3){16.0f, 0.5f, 16.0f});
+
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.type = m3_dynamicBody;
+    bd.position = (m3Pos3){48.0, 7.6, -28.0}; // over the chunk's middle
+    m3BodyId onChunk = NewBody(world, &bd);
+    NewBoxShape(world, onChunk, &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
+    bd.position = (m3Pos3){8.0, 1.1, 8.0}; // where the chunk would be without its offset
+    m3BodyId elsewhere = NewBody(world, &bd);
+    NewBoxShape(world, elsewhere, &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
+    for (int32_t i = 0; i < 240; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    }
+    CHECK(!m3Body_IsAwake(world, onChunk) && !m3Body_IsAwake(world, elsewhere), "both boxes sleep");
+
+    int32_t lo[3] = {6, 0, 6};
+    int32_t hi[3] = {9, 3, 9};
+    int32_t cleared = 0;
+    CHECK(m3VoxelChunkShape_ClearBox(world, chunk, lo, hi, &cleared) == m3_success && cleared == 64,
+          "a shaft opens under the box on the chunk");
+    CHECK(m3Body_IsAwake(world, onChunk), "the edit wakes the box over the cleared cells");
+    CHECK(!m3Body_IsAwake(world, elsewhere), "and none where the body alone would put them");
+    m3FragmentEvents events = m3World_GetFragmentEvents(world);
+    CHECK(events.fragmentCount == 1, "the loose cell is a fragment");
+    // Cell (2, 8, 2) has its center at (2.5, 8.5, 2.5): turned, (2.5, 8.5, -2.5).
+    m3Pos3 c = events.fragmentEvents[0].worldCenter;
+    CHECK(fabs(c.x - 42.5) < 1.0e-4 && fabs(c.y - 11.5) < 1.0e-4 && fabs(c.z + 22.5) < 1.0e-4,
+          "reported where the cell stood in the world");
+    for (int32_t i = 0; i < 60; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    }
+    CHECK(m3Body_GetPosition(world, onChunk).y < 5.0, "the box falls into the shaft");
+    m3DestroyWorld(world);
+}
+
+static bool WeldedTowardX(m3World* world, m3ShapeId chunk)
+{
+    return (SurfaceOf(world, chunk)->boxCovered[0] & 2u) != 0;
+}
+
+static void TestWeldsFollowTheChunks(void)
+{
+    static uint8_t voxels[M3_VOXEL_COUNT];
+    FillSlab(voxels, 4);
+    m3BodyDef gd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+
+    m3World* world = SmallWorld();
+    m3BodyId level = NewBody(world, &gd);
+    m3ShapeId a = NewVoxelChunkShape(world, level, &sd, voxels, NULL, 1.0f);
+    sd.localPosition = (m3Vec3){16.0f, 0.0f, 0.0f};
+    NewVoxelChunkShape(world, level, &sd, voxels, NULL, 1.0f);
+    CHECK(WeldedTowardX(world, a), "chunks side by side on one body weld");
+    m3DestroyWorld(world);
+
+    world = SmallWorld();
+    sd.localPosition = (m3Vec3){0.0f, 0.0f, 0.0f};
+    a = NewVoxelChunkShape(world, NewBody(world, &gd), &sd, voxels, NULL, 1.0f);
+    gd.position = (m3Pos3){16.0, 0.0, 0.0};
+    sd.localPosition = (m3Vec3){0.0f, 0.0f, 5.0f};
+    m3BodyId next = NewBody(world, &gd);
+    NewVoxelChunkShape(world, next, &sd, voxels, NULL, 1.0f);
+    CHECK(!WeldedTowardX(world, a), "chunks their offsets hold apart do not");
+
+    // Moving the neighbor welds and parts them, as a restore finds them.
+    for (int32_t step = 0; step < 2; ++step)
+    {
+        m3Body_SetTransform(world, next, (m3Pos3){16.0, 0.0, step == 0 ? -5.0 : 40.0},
+                            m3MakeIdentityQuat());
+        CHECK(WeldedTowardX(world, a) == (step == 0), "a weld follows a moved chunk");
+        int64_t size = m3World_GetSnapshotSize(world);
+        uint8_t* snap = (uint8_t*)malloc((size_t)size);
+        CHECK(snap != NULL && Snapshot(world, snap, size) == size, "a snapshot is taken");
+        m3World* again = SmallWorld();
+        CHECK(Restore(again, snap, size), "and restores");
+        CHECK(WeldedTowardX(again, a) == WeldedTowardX(world, a), "to the same welds");
+        free(snap);
+        m3DestroyWorld(again);
+    }
+    m3DestroyWorld(world);
+}
+
 static void TestEscapeStopsAtWeldedBorder(void)
 {
     // A point in the corner cell of chunk A, whose -x neighbor is a
@@ -1726,6 +1825,8 @@ int main(void)
     TestFractureBridge();
     TestFractureTwoIslands();
     TestSeamWeldingCoverage();
+    TestOffsetChunkWakesAndFragments();
+    TestWeldsFollowTheChunks();
     TestRollingAcrossSeams();
     TestVoxelMeetsHeightfield();
     TestBulletVsVoxelWall();
