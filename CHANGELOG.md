@@ -7,6 +7,97 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.8.0](https://github.com/Rawframe-Project/maul3d/compare/v1.7.0...v1.8.0) (2026-12-22)
+
+This release joins neighboring height fields into one ground, and finds
+shapes that an offset or a turned body used to hide. Steps, casts and
+overlaps give different results in worlds with such shapes. The snapshot,
+tape and container formats stay as they were.
+
+Coming from 1.4.1:
+
+- Rebuild against the 1.8 headers, and update the C# and Godot bindings
+  with the library. `m3CreateWorld` refuses a def from other minor
+  headers. `m3CastHit` has a new field `material` and is 56 bytes
+  instead of 48, and `m3GenericJointDef` has four new arrays; code that
+  fills either one positionally changes. No function was removed.
+- Snapshots, tapes and containers that 1.4.x wrote are refused with
+  `m3_errorVersion`. Take new ones.
+- Recorded results move: worlds that change static shapes or bodies near
+  sleeping ones since 1.4.2, soft bodies in a gusting wind and worlds
+  that overflow their frozen pair buffer since 1.5.0, closest casts and
+  character moves since 1.6.0, and what this release lists below.
+- A terrain made of `m3CreateHeightFieldShape` tiles needs no mesh in
+  its place any more: holes and materials came in 1.5.0, and seams, moved
+  tiles and turned tiles work from this release.
+
+### Added
+
+- **Bodies cross the seams between height fields without a bump.** Where
+  two neighboring height fields have their border samples on each other,
+  within 5 mm, the ground goes on from one into the other. Bodies,
+  characters and wheels cross a flat seam as they cross the inside of
+  one field, a ridge along a seam still collides, and one of the two
+  fields holds a body at every place beside the seam. A height field
+  needs the same cell size as its neighbors for this, and no other
+  setup: the fields may be on one body or on several and turned against
+  each other. A border beside other cells, a hole, a step or a field
+  the body does not collide with stays a rim. An awake box on a seam
+  costs 3 to 4 microseconds more a step, an awake box anywhere on a
+  height field 1.7% more instructions, and a sleeping one nothing.
+  ([#513](https://github.com/Rawframe-Project/maul3d/pull/513))
+
+### Changed
+
+- **1.8.0 refuses snapshots, tapes and containers from 1.7.x.** All
+  three formats carry `M3_ABI_VERSION`, which now names 1.8, so 1.8.0
+  refuses a snapshot, tape or container that 1.7.x wrote with
+  `m3_errorVersion`, and `m3CreateWorld` refuses a def from 1.7
+  headers the same way: rebuild against the 1.8 headers. The shared
+  library's `SOVERSION` is `1.8`.
+- **A closest shape cast skips a box it cannot reach.** Before it works
+  out where the shape would touch a box, a cast tests its path against
+  the box in the box's own frame, and skips one it enters only past its
+  best hit so far. It also asks once, not twice, whether a shape is a
+  box. In 10,000 settled boxes a sphere cast takes 9,215 instructions
+  instead of 9,943.
+  ([#499](https://github.com/Rawframe-Project/maul3d/pull/499),
+  [#501](https://github.com/Rawframe-Project/maul3d/pull/501))
+- **The step sorts its pairs faster.** It sorts the pair table with a
+  radix sort instead of the C library's `qsort`. A step takes 1.0% fewer
+  instructions for a pyramid of 1,240 boxes, 1.3% fewer for 160 ragdolls
+  and 2.6% fewer for 10,000 boxes settling to sleep.
+  ([#505](https://github.com/Rawframe-Project/maul3d/pull/505))
+
+### Fixed
+
+- **A height field is found where its shape and body put it.** A native
+  height field moved by its def's `localPosition`, turned by its
+  `localRotation`, or on a turned body, was missed by contacts, casts,
+  overlaps and movers, because its bounds followed only the body's
+  position. A voxel chunk with an offset collides where it is, but
+  still wakes, fragments and welds by its body's place
+  ([#514](https://github.com/Rawframe-Project/maul3d/issues/514)).
+  ([#512](https://github.com/Rawframe-Project/maul3d/pull/512))
+- **A shape cast strikes a convex shape where its offset puts it.** The
+  closest shape casts, `m3World_CastMover` and `m3Character_Move` tested
+  a sphere, capsule, box or hull at its body's pose and ignored the
+  shape's own offset, so a compound body's parts were missed or struck
+  in the wrong place. Riders of a moving floor use the same casts.
+  ([#512](https://github.com/Rawframe-Project/maul3d/pull/512))
+- **Overlaps reach every triangle of a mesh or height field.**
+  `m3World_OverlapSphere` measured to the triangles' corners only, so a
+  small sphere on the middle of a large triangle was not reported, and
+  overlaps of any shape looked at the first 256 cells of a height field
+  that they covered. Both now test every triangle in reach.
+  ([#512](https://github.com/Rawframe-Project/maul3d/pull/512))
+- **The step no longer allocates through `qsort`.** The GNU C library's
+  `qsort` takes its buffer from `malloc` for a list past a kilobyte, so a
+  step with that many pairs reached the C heap, whatever allocator the
+  world's def named. The sort's buffer now comes from the scratch the
+  world takes when it is created.
+  ([#505](https://github.com/Rawframe-Project/maul3d/pull/505))
+
 ## [1.7.0](https://github.com/Rawframe-Project/maul3d/compare/v1.6.0...v1.7.0) (2026-12-05)
 
 This release changes where some shape casts stop, so casts, characters
