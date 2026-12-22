@@ -295,6 +295,40 @@ static void TestWalksOnAfterADoor(void)
     }
 }
 
+// Triggers on its way, around it and under it leave a character where it
+// would be without them.
+static void TestWalksThroughTriggers(void)
+{
+    m3Pos3 ends[2];
+    for (int32_t triggers = 0; triggers < 2; ++triggers)
+    {
+        m3World* world = ArenaWorld();
+        m3ShapeDef sd = m3DefaultShapeDef();
+        sd.isSensor = true;
+        const m3Pos3 at[3] = {{2.0, 1.0, 0.0}, {-3.0, 1.0, 0.0}, {0.0, 0.1, 0.0}};
+        const m3Vec3 half[3] = {{0.5f, 1.0f, 2.0f}, {1.5f, 1.5f, 2.0f}, {4.0f, 0.1f, 2.0f}};
+        for (int32_t k = 0; k < 3 * triggers; ++k)
+        {
+            m3BodyDef bd = m3DefaultBodyDef();
+            bd.position = at[k];
+            NewBoxShape(world, NewBody(world, &bd), &sd, half[k]);
+        }
+        m3CharacterDef cd = m3DefaultCharacterDef();
+        cd.position = (m3Pos3){-3.0, 1.0, 0.0};
+        m3CharacterId hero = NewCharacter(world, &cd);
+        for (int32_t i = 0; i < 180; ++i)
+        {
+            m3Character_Move(world, hero, (m3Vec3){2.0f / 60.0f, -0.01f, 0.0f});
+            (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        }
+        ends[triggers] = m3Character_GetPosition(world, hero);
+        CHECK(m3Character_IsGrounded(world, hero), "it stands on the floor");
+        m3DestroyWorld(world);
+    }
+    CHECK(fabs(ends[0].x - 3.0) < 0.01, "it walks six meters");
+    CHECK(memcmp(&ends[0], &ends[1], sizeof(m3Pos3)) == 0, "and the same way through triggers");
+}
+
 // A sideways part too small to have a direction asks for no step, and is no
 // misuse, beside a face steep enough to step up.
 static void TestTinySidewaysPart(void)
@@ -1117,6 +1151,7 @@ int main(void)
     TestGuideLoopCoversItsWay();
     TestNarrowLanes();
     TestWalksOnAfterADoor();
+    TestWalksThroughTriggers();
     TestTinySidewaysPart();
     TestWallSlideAndCeiling();
     TestLedgeDropAndSnap();

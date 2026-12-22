@@ -66,8 +66,9 @@ if (found)
 
 Every query takes an `m3QueryFilter`, which works like a shape's filter
 ([collision filters](bodies-and-shapes.md#collision-filters));
-`m3DefaultQueryFilter` sees everything. Disabled bodies are invisible
-to every query.
+`m3DefaultQueryFilter` sees everything, sensors too. Disabled bodies are
+invisible to every query. Movers, characters and a vehicle's wheels take
+no filter and pass through sensors.
 
 A call that fills an array takes the array's capacity right after it,
 writes at most that many entries, and returns the total, which may be

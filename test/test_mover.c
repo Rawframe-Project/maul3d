@@ -178,6 +178,17 @@ int main(void)
     CHECK(found, "the falling mover strikes the floor");
     CHECK(hit.normal.y > 0.9f, "the strike normal points up");
 
+    CHECK(!m3World_CastMover(world, (m3Pos3){0.0, 1.0, 0.0}, 0.5f, 0.4f,
+                             (m3Vec3){-5.0f, 0.0f, 0.0f}, &hit),
+          "a sensor on the way does not stop a mover");
+    CHECK(!m3World_CastMover(world, (m3Pos3){-2.0, 1.0, 0.0}, 0.5f, 0.4f,
+                             (m3Vec3){-5.0f, 0.0f, 0.0f}, &hit),
+          "nor does one around it");
+    CHECK(m3World_CastCapsuleClosest(world, (m3Pos3){0.0, 1.0, 0.0}, (m3Vec3){0.0f, -0.5f, 0.0f},
+                                     (m3Vec3){0.0f, 0.5f, 0.0f}, 0.4f, (m3Vec3){-5.0f, 0.0f, 0.0f},
+                                     m3DefaultQueryFilter(), &hit),
+          "a query's cast still finds it");
+
     // Collide: standing on the floor beside the wall yields both
     // planes; the sensor contributes nothing.
     m3MoverPlane planes[8];

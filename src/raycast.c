@@ -612,6 +612,7 @@ typedef struct m3RayCastContext
     m3CastResult best;
     int32_t bestShape;
     int32_t ignoreBody;   // -1 none: the suspension casts' self filter
+    bool pastSensors;     // a character's or a wheel's ray: sensors do not stop it
     float margin;         // how far behind a face the ray may begin: 0 for a cast
     m3QueryFilter filter; // The query behaves like a shape
 } m3RayCastContext;
@@ -620,7 +621,7 @@ static void RayTestShape(m3RayCastContext* ctx, int32_t shape)
 {
     const m3World* world = ctx->world;
     int32_t body = world->shapes.shapeBody[shape];
-    if (body == ctx->ignoreBody)
+    if (body == ctx->ignoreBody || (ctx->pastSensors && world->shapes.shapeSensor[shape] != 0))
     {
         return; // the caller's own body never blocks its ray
     }
@@ -731,12 +732,13 @@ M3_NODISCARD static bool RayQueryCallback(int32_t shape, void* userContext)
     return true;
 }
 
-m3CastResult m3RayClosestFiltered(const m3World* world, m3Pos3 origin, m3Vec3 translation,
-                                  int32_t ignoreBody, m3QueryFilter filter)
+static m3CastResult RayClosest(const m3World* world, m3Pos3 origin, m3Vec3 translation,
+                               int32_t ignoreBody, bool pastSensors, m3QueryFilter filter)
 {
     m3RayCastContext ctx;
     memset(&ctx, 0, sizeof(ctx));
     ctx.ignoreBody = ignoreBody;
+    ctx.pastSensors = pastSensors;
     ctx.filter = filter;
     ctx.best.fraction = 1.0f;
     if (world == NULL || !m3FinitePos3(origin) ||
@@ -778,15 +780,21 @@ m3CastResult m3RayClosestFiltered(const m3World* world, m3Pos3 origin, m3Vec3 tr
     return ctx.best;
 }
 
+m3CastResult m3RayClosestFiltered(const m3World* world, m3Pos3 origin, m3Vec3 translation,
+                                  int32_t ignoreBody, m3QueryFilter filter)
+{
+    return RayClosest(world, origin, translation, ignoreBody, false, filter);
+}
+
 m3CastResult m3RayClosestExcept(m3World* world, m3Pos3 origin, m3Vec3 translation,
                                 int32_t ignoreBody)
 {
-    return m3RayClosestFiltered(world, origin, translation, ignoreBody, m3DefaultQueryFilter());
+    return RayClosest(world, origin, translation, ignoreBody, true, m3DefaultQueryFilter());
 }
 
 m3CastResult m3RayClosestInternal(m3World* world, m3Pos3 origin, m3Vec3 translation)
 {
-    return m3RayClosestFiltered(world, origin, translation, -1, m3DefaultQueryFilter());
+    return RayClosest(world, origin, translation, -1, true, m3DefaultQueryFilter());
 }
 
 M3_NODISCARD static M3_NOINLINE bool WorldCastRayClosestWorker(const m3World* world, m3Pos3 origin,

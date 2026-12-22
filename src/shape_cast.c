@@ -20,6 +20,7 @@ typedef struct m3ShapeCastContext
 {
     const m3World* world;
     int32_t ignoreBody;                   // -1 none: the character excludes itself
+    bool pastSensors;                     // a mover's cast: sensors do not stop it
     m3Pos3 base;                          // the cast start: TOI floats re-center here
     m3Vec3 castPoints[M3_HULL_MAX_VERTS]; // sphere 1, capsule 2,
                                           // box 8, hull up to 24
@@ -345,6 +346,10 @@ static void ShapeCastTestShape(m3ShapeCastContext* ctx, int32_t shape)
     {
         return; // the caster's own body never blocks its cast
     }
+    if (ctx->pastSensors && world->shapes.shapeSensor[shape] != 0)
+    {
+        return;
+    }
     if (world->bodies.bodyEnabled[body] == 0)
     {
         return; // disabled bodies vanish from queries
@@ -377,7 +382,8 @@ static void ShapeCastTestShape(m3ShapeCastContext* ctx, int32_t shape)
 static void ShapeCastTestPlane(m3ShapeCastContext* ctx, int32_t shape)
 {
     const m3World* world = ctx->world;
-    if (world->shapes.shapeBody[shape] == ctx->ignoreBody)
+    if (world->shapes.shapeBody[shape] == ctx->ignoreBody ||
+        (ctx->pastSensors && world->shapes.shapeSensor[shape] != 0))
     {
         return;
     }
@@ -457,11 +463,12 @@ static float ShapeCastCallback(int32_t shape, void* userContext)
 
 static m3CastResult CastConvexFiltered(const m3World* worldPtr, m3Pos3 base, const m3Vec3* points,
                                        int32_t pointCount, float radius, m3Vec3 translation,
-                                       int32_t ignoreBody, m3QueryFilter filter)
+                                       int32_t ignoreBody, bool pastSensors, m3QueryFilter filter)
 {
     m3ShapeCastContext ctx;
     memset(&ctx, 0, sizeof(ctx));
     ctx.ignoreBody = ignoreBody;
+    ctx.pastSensors = pastSensors;
     ctx.filter = filter;
     ctx.best.fraction = 1.0f;
     const m3World* world = worldPtr;
@@ -557,7 +564,8 @@ WorldCastBoxClosestWorker(const m3World* world, m3Pos3 center, m3Vec3 halfExtent
         return false;
     }
     return m3TakeCastHit(
-        CastConvexFiltered(world, center, corners, 8, 0.0f, translation, -1, filter), hitOut);
+        CastConvexFiltered(world, center, corners, 8, 0.0f, translation, -1, false, filter),
+        hitOut);
 }
 
 bool m3World_CastBoxClosest(const m3World* world, m3Pos3 center, m3Vec3 halfExtents,
@@ -601,7 +609,8 @@ WorldCastHullClosestWorker(const m3World* world, m3Pos3 base, const m3Vec3* poin
         return false;
     }
     return m3TakeCastHit(
-        CastConvexFiltered(world, base, points, count, 0.0f, translation, -1, filter), hitOut);
+        CastConvexFiltered(world, base, points, count, 0.0f, translation, -1, false, filter),
+        hitOut);
 }
 
 bool m3World_CastHullClosest(const m3World* world, m3Pos3 base, const m3Vec3* points, int32_t count,
@@ -619,7 +628,7 @@ m3CastResult m3CastConvexClosestEx(const m3World* worldPtr, m3Pos3 base, const m
                                    int32_t ignoreBody)
 {
     return CastConvexFiltered(worldPtr, base, points, pointCount, radius, translation, ignoreBody,
-                              m3DefaultQueryFilter());
+                              true, m3DefaultQueryFilter());
 }
 
 M3_NODISCARD static M3_NOINLINE bool
@@ -634,7 +643,8 @@ WorldCastSphereClosestWorker(const m3World* world, m3Pos3 center, float radius, 
     m3ClearCastHit(hitOut);
     m3Vec3 point = {0.0f, 0.0f, 0.0f};
     return m3TakeCastHit(
-        CastConvexFiltered(world, center, &point, 1, radius, translation, -1, filter), hitOut);
+        CastConvexFiltered(world, center, &point, 1, radius, translation, -1, false, filter),
+        hitOut);
 }
 
 bool m3World_CastSphereClosest(const m3World* world, m3Pos3 center, float radius,
@@ -659,7 +669,8 @@ WorldCastCapsuleClosestWorker(const m3World* world, m3Pos3 center, m3Vec3 point1
     m3ClearCastHit(hitOut);
     m3Vec3 points[2] = {point1, point2};
     return m3TakeCastHit(
-        CastConvexFiltered(world, center, points, 2, radius, translation, -1, filter), hitOut);
+        CastConvexFiltered(world, center, points, 2, radius, translation, -1, false, filter),
+        hitOut);
 }
 
 bool m3World_CastCapsuleClosest(const m3World* world, m3Pos3 center, m3Vec3 point1, m3Vec3 point2,
