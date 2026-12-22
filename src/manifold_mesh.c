@@ -250,8 +250,8 @@ M3_NODISCARD static bool TrustedContact(const m3TriManifold* local)
     return m3Dot3(local->triNormal, local->normal) > 0.5f || deepest < -2.0f * 0.005f;
 }
 
-// The sort key of a ghost's waiting contact: its squared distance, a
-// rounding error farther. Two fields that share an edge judge the same
+// A ghost's squared distance as a field's own contacts are compared with
+// it, a rounding error farther. Two fields that share an edge judge the same
 // contact on it from their own frames. Were each to find the other's
 // triangle nearer by a rounding, both would leave the contact to the other
 // and none would hold the shape; so a near tie goes to a field's own
@@ -263,6 +263,27 @@ static float GhostDist2(const MeshProbe* probe, float dist2)
     float z = m3MaxF(m3AbsF(probe->lo.z), m3AbsF(probe->hi.z));
     float tie = 1.0e-5f + 1.0e-6f * m3MaxF(x, m3MaxF(y, z));
     return dist2 + tie * (2.0f * sqrtf(dist2) + tie);
+}
+
+// Whether a sphere's or capsule's contact is as near as the nearest ghost
+// face that holds it. Over a flat seam a rounding decides which field's
+// face the shape is above, and each field may find it above the other's;
+// a field that has no contact of its own then keeps this one. A hull's
+// face reaches over the seam, so its pairs have contacts of their own.
+M3_NODISCARD static bool AsNearAsGhosts(const MeshProbe* probe, const m3MeshCandidate* trusted,
+                                        int32_t count, int32_t own, float dist2)
+{
+    float nearest = -1.0f;
+    for (int32_t i = 0; i < count && probe->hull == NULL; ++i)
+    {
+        if (trusted[i].triIndex < own)
+        {
+            return false;
+        }
+        float ghost = trusted[i].local.dist2;
+        nearest = nearest < 0.0f || ghost < nearest ? ghost : nearest;
+    }
+    return nearest >= 0.0f && dist2 <= GhostDist2(probe, nearest);
 }
 
 // Nearest first, the lower triangle on ties.
@@ -344,6 +365,7 @@ static int32_t WeldTriangles(const m3MeshData* mesh, const m3MeshBvhHits* gather
         (void)ClaimTriangle(&claims, mesh, accepted[k].triIndex);
     }
     int32_t trustedCount = acceptedCount;
+    bool ownHeld = false; // by a waiting contact
     SortWaiting(waiting, waitingCount);
     for (int32_t k = 0; k < waitingCount && acceptedCount < M3_MESH_CANDIDATE_CAP; ++k)
     {
@@ -354,9 +376,14 @@ static int32_t WeldTriangles(const m3MeshData* mesh, const m3MeshBvhHits* gather
         {
             convex &= (uint8_t)~EdgesHeldByGhosts(mesh, accepted, trustedCount, own, t);
         }
-        if (WaitingSurvives(waiting[k].local.feature, convex, fresh))
+        // The first contact of the field's own is the last chance: SortWaiting
+        // has the nearest first.
+        bool alone = t < own && !ownHeld &&
+                     AsNearAsGhosts(probe, accepted, trustedCount, own, waiting[k].local.dist2);
+        if (alone || WaitingSurvives(waiting[k].local.feature, convex, fresh))
         {
             accepted[acceptedCount++] = waiting[k];
+            ownHeld = ownHeld || t < own;
         }
     }
     return acceptedCount;

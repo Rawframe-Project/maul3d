@@ -494,7 +494,9 @@ typedef enum Change
     CHANGE_DISABLE,
     CHANGE_HOLE,
     CHANGE_FILTER,
-    CHANGE_ADD, // the field comes back beside the other
+    CHANGE_ADD,          // the field comes back beside the other
+    CHANGE_RIDER_FILTER, // the sphere no longer collides with the field
+    CHANGE_RIDER_JOINT,  // nor here, by a joint to the field's body
     CHANGE_COUNT
 } Change;
 
@@ -526,7 +528,8 @@ static bool KeptAsRebuilt(m3World* world, int32_t* points)
 
 // A sphere asleep beside a seam, on either side of it, and the field it
 // does or does not lie on changes. The pair with the other field keeps its
-// manifold while nothing happens, and never one a rebuild would not give.
+// manifold while nothing happens, and never one a rebuild would not give,
+// also when it is the sphere that changes and sleeps on.
 static void TestSleepersFollowTheirNeighbor(void)
 {
     static float samples[SIDE * SIDE];
@@ -542,6 +545,7 @@ static void TestSleepersFollowTheirNeighbor(void)
         NewHeightFieldShape(world, ground, &sd, samples, SIDE, SIDE, 1.0f);
         gd.position = (m3Pos3){32.0, 0.0, 0.0};
         m3BodyId next = NewBody(world, &gd);
+        sd.categoryBits = 2;
         m3ShapeId tile = NewHeightFieldShape(world, next, &sd, samples, SIDE, SIDE, 1.0f);
         // Beside the seam, over the field that changes or over the other;
         // over the other when the changing one is not there yet.
@@ -589,6 +593,24 @@ static void TestSleepersFollowTheirNeighbor(void)
             next = NewBody(world, &gd);
             NewHeightFieldShape(world, next, &sd, samples, SIDE, SIDE, 1.0f);
             break;
+        case CHANGE_RIDER_FILTER:
+        {
+            m3ShapeId shape = {world->bodies.bodyShapeHead[sphere.index1 - 1] + 1, 0};
+            shape.generation = world->shapes.shapePool.generations[shape.index1 - 1];
+            CHECK(m3Shape_SetFilter(world, shape, 1, ~(uint64_t)2, 0) == m3_success,
+                  "the sphere leaves the field");
+            m3Body_SetAwake(world, sphere, false);
+            break;
+        }
+        case CHANGE_RIDER_JOINT:
+        {
+            m3FilterJointDef jd = m3DefaultFilterJointDef();
+            jd.bodyIdA = next;
+            jd.bodyIdB = sphere;
+            CHECK(NewFilterJoint(world, &jd).index1 != 0, "the joint is made");
+            m3Body_SetAwake(world, sphere, false);
+            break;
+        }
         default:
             break;
         }
@@ -610,25 +632,31 @@ static void TestSleepersFollowTheirNeighbor(void)
     }
 }
 
-// The roof over a seam at x 32 for the search below: a low or a high ridge
-// along it, with a bump at every other sample.
+// The roof over a seam at x 32 for the search below: flat, or a low or a
+// high ridge along it, with a bump at every other sample.
 static float Roof(float x, float z, float slope)
 {
     return 1.0f - slope * fabsf(x - 32.0f) + (fmodf(z, 2.0f) < 0.5f ? 2.0f * slope : 0.0f);
 }
 
-// A sphere a millimeter deep in the crest of a seam, at many places along
-// it and leaning over by many angles: two fields that are turned or stand
-// at different heights judge it in different frames, and one of them holds
-// it every time.
+// A sphere or a capsule along the seam, a millimeter deep in its crest, at
+// many places along it, leaning over by many angles and off the seam by
+// millionths of a meter: two fields that are turned or stand at different
+// heights judge it in different frames, and one of them holds it every
+// time.
 static void TestNoContactIsLostOnACrest(void)
 {
-    static const float kSlopes[3] = {0.001f, 0.004f, 0.2f};
-    for (int32_t run = 0; run < 12; ++run)
+    enum
     {
-        float slope = kSlopes[run % 3];
-        float angle = run / 3 % 2 == 0 ? 0.0f : 0.7f;
-        double far = run / 6 == 0 ? 0.0 : 900.0;
+        PLACES = 2000
+    };
+    static const float kSlopes[4] = {0.0f, 0.001f, 0.004f, 0.2f};
+    for (int32_t run = 0; run < 32; ++run)
+    {
+        float slope = kSlopes[run % 4];
+        float angle = run / 4 % 2 == 0 ? 0.0f : 0.7f;
+        double far = run / 8 % 2 == 0 ? 0.0 : 900.0;
+        Rider rider = run / 16 == 0 ? RIDER_SPHERE : RIDER_CAPSULE;
         m3Quat frame = Yaw(angle);
         m3WorldDef def = m3DefaultWorldDef();
         m3World* world = NewWorld(&def);
@@ -656,14 +684,15 @@ static void TestNoContactIsLostOnACrest(void)
                     .index1 -
                 1;
         }
-        m3BodyId body = AddRider(world, RIDER_SPHERE, (m3Pos3){0.0, 50.0, 0.0},
-                                 m3MakeIdentityQuat(), (m3Vec3){0.0f, 0.0f, 0.0f});
+        m3BodyId body =
+            AddRider(world, rider, (m3Pos3){0.0, 50.0, 0.0}, frame, (m3Vec3){0.0f, 0.0f, 0.0f});
         int32_t slot = body.index1 - 1;
-        int32_t sphere = world->bodies.bodyShapeHead[slot];
+        int32_t shape = world->bodies.bodyShapeHead[slot];
         int32_t lost = 0;
-        for (int32_t i = 0; i < 4000; ++i)
+        for (int32_t i = 0; i < PLACES; ++i)
         {
-            float z = 10.0f + 0.0025f * (float)(i % 1600);
+            float z = 10.0f + 0.0043f * (float)i;
+            float off = 1.0e-6f * (float)(i % 11 - 5);
             float whole = floorf(z);
             float crest =
                 Roof(32.0f, whole, slope) +
@@ -671,7 +700,7 @@ static void TestNoContactIsLostOnACrest(void)
             float lean = slope * ((float)(i % 41) - 20.0f) / 20.0f;
             m3Vec3 out = m3Normalize3((m3Vec3){lean, 1.0f, 0.0f});
             m3Vec3 center =
-                m3RotateVec3(frame, m3Add3((m3Vec3){32.0f, crest, z}, m3MulSV3(0.499f, out)));
+                m3RotateVec3(frame, m3Add3((m3Vec3){32.0f + off, crest, z}, m3MulSV3(0.499f, out)));
             world->bodies.transforms[slot].p =
                 (m3Pos3){far + (double)center.x, (double)center.y, (double)center.z - far};
             int32_t points = 0;
@@ -679,17 +708,18 @@ static void TestNoContactIsLostOnACrest(void)
             {
                 m3Manifold m;
                 memset(&m, 0, sizeof(m));
-                m3CollideHeightFieldConvex(world, &m, fields[f], sphere, 1);
+                m3CollideHeightFieldConvex(world, &m, fields[f], shape, 1);
                 points += m.pointCount;
             }
             lost += points == 0 ? 1 : 0;
         }
         if (lost > 0)
         {
-            printf("  slope %.3f, turned %.1f, %.0f m out: %d of 4000 places without a contact\n",
-                   (double)slope, (double)angle, far, (int)lost);
+            printf("  rider %d, slope %.3f, turned %.1f, %.0f m out: %d of %d places without a "
+                   "contact\n",
+                   (int)rider, (double)slope, (double)angle, far, (int)lost, (int)PLACES);
         }
-        CHECK(lost == 0, "one of two fields holds a sphere on the crest between them");
+        CHECK(lost == 0, "one of two fields holds what lies on the crest between them");
         m3DestroyWorld(world);
     }
 }
