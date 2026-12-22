@@ -708,14 +708,7 @@ void m3RestoreCommit(m3World* world, m3RestoreStage* stage)
             world->voxels.voxelShape[world->shapes.shapeVoxelIndex[s]] = s;
         }
     }
-    m3VoxelRebuildLinks(world);
-    for (int32_t v = 0; v < world->voxels.voxelPool.maxIndex; ++v)
-    {
-        if (world->voxels.voxelPool.alive[v] != 0)
-        {
-            m3VoxelCoverageBuild(world, v);
-        }
-    }
+    m3VoxelCoverageRefreshAll(world);
 }
 
 m3Result m3RestorePrepare(m3World* world, const void* data, int64_t size, m3RestoreStage* stage)

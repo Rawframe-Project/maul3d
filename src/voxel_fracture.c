@@ -4,6 +4,7 @@
 // Voxel fracture: connectivity after an edit and the fragment events it
 // emits, and the escape direction for a point buried in a chunk.
 
+#include "shape_state.h"
 #include "voxel.h"
 #include "voxel_coverage.h"
 #include "world_internal.h"
@@ -140,11 +141,10 @@ void m3VoxelFractureSweep(m3World* world, int32_t shape)
             ev->recipeCount = 0;
         }
         ev->localCenter = com;
-        int32_t body = world->shapes.shapeBody[shape];
-        const m3Transform* xf = &world->bodies.transforms[body];
-        m3Vec3 r = m3RotateVec3(xf->q, com);
+        m3Transform xf = m3ShapeWorldTransform(world, shape);
+        m3Vec3 r = m3RotateVec3(xf.q, com);
         ev->worldCenter =
-            (m3Pos3){xf->p.x + (double)r.x, xf->p.y + (double)r.y, xf->p.z + (double)r.z};
+            (m3Pos3){xf.p.x + (double)r.x, xf.p.y + (double)r.y, xf.p.z + (double)r.z};
         ev->mass = ((float)fillSum / 255.0f) * cell * cell * cell;
         for (int32_t k = 0; k < 3; ++k)
         {

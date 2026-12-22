@@ -299,8 +299,7 @@ static void VoxelWakeRegion(m3World* world, int32_t shape, const int32_t lo[3], 
 {
     int32_t slot = world->shapes.shapeVoxelIndex[shape];
     float cell = world->voxels.voxelData[slot].cellSize;
-    int32_t body = world->shapes.shapeBody[shape];
-    const m3Transform* xf = &world->bodies.transforms[body];
+    m3Transform xf = m3ShapeWorldTransform(world, shape);
     // The region's eight corners in the chunk frame, rotated out,
     // padded by the speculative margin so grazing sleepers wake too.
     double wlo[3] = {1.0e30, 1.0e30, 1.0e30};
@@ -310,8 +309,8 @@ static void VoxelWakeRegion(m3World* world, int32_t shape, const int32_t lo[3], 
         m3Vec3 corner = {(float)((c & 1) != 0 ? hi[0] + 1 : lo[0]) * cell,
                          (float)((c & 2) != 0 ? hi[1] + 1 : lo[1]) * cell,
                          (float)((c & 4) != 0 ? hi[2] + 1 : lo[2]) * cell};
-        m3Vec3 r = m3RotateVec3(xf->q, corner);
-        double p[3] = {xf->p.x + (double)r.x, xf->p.y + (double)r.y, xf->p.z + (double)r.z};
+        m3Vec3 r = m3RotateVec3(xf.q, corner);
+        double p[3] = {xf.p.x + (double)r.x, xf.p.y + (double)r.y, xf.p.z + (double)r.z};
         for (int32_t k = 0; k < 3; ++k)
         {
             wlo[k] = p[k] < wlo[k] ? p[k] : wlo[k];

@@ -17,6 +17,7 @@
 #include "misuse.h"
 #include "shape.h"
 #include "vehicle.h"
+#include "voxel_coverage.h"
 #include "world_internal.h"
 
 #include <string.h>
@@ -285,6 +286,7 @@ void m3SetTransformInternal(m3World* world, int32_t index, m3Transform pose)
     m3WakeRegionAabb(world, lo, hi); // the vacated neighborhood
     WakeAroundStatic(world, index);
     world->bodies.transforms[index] = pose;
+    m3VoxelBodyMoved(world, index);
     BodyRegion(world, index, lo, hi);
     m3WakeRegionAabb(world, lo, hi); // the arrival neighborhood
     WakeAroundStatic(world, index);
