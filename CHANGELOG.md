@@ -9,10 +9,47 @@ API, and an entry says what each changed result changes.
 
 ## [1.8.1](https://github.com/Rawframe-Project/maul3d/compare/v1.8.0...v1.8.1) (2026-12-22)
 
+This release makes worlds with many voxel chunks load much faster, and
+places a chunk correctly wherever its offset or a move puts it. Making
+1,000 chunks takes 22 ms instead of 604 ms on an Apple silicon Mac, and
+the more chunks a world has, the more it gains.
+
+Results change only in worlds with a voxel chunk that has an offset on
+its body, that `m3Body_SetTransform` moved, or that shares its place
+with another. The formats stay as they were, but 1.8.1 refuses a
+snapshot or a replay container that 1.8.0 wrote with `m3_errorVersion`,
+since it may continue one differently. It reads a journal tape of 1.8.0.
+
+### Changed
+
+- **Making, moving and destroying a voxel chunk looks only at the chunks
+  around it.** Each new chunk used to compare every two chunks in the
+  world, so the time to build a level grew with the cube of its chunks.
+  Now a level of 4,000 chunks builds in 0.16 s. An edit in a world of
+  that size takes 0.010 ms instead of 0.007 ms.
+  ([#515](https://github.com/Rawframe-Project/maul3d/pull/515))
 
 ### Fixed
 
-* **voxel:** a chunk's offset on its body counts wherever it is placed ([#515](https://github.com/Rawframe-Project/maul3d/issues/515)) ([2856bc6](https://github.com/Rawframe-Project/maul3d/commit/2856bc68814e4f94020662f20052cd2225c7979c)), closes [#514](https://github.com/Rawframe-Project/maul3d/issues/514)
+- **A voxel chunk's offset on its body counts everywhere.** For a chunk
+  with a `localPosition` or `localRotation` in its def, three places
+  used the body's pose alone:
+  - An edit woke the bodies near the wrong place, so a body asleep on
+    cleared cells stayed in the air.
+  - `m3FragmentEvent.worldCenter` was off by the offset.
+  - Chunks side by side on one body did not weld, and chunks that their
+    offsets hold apart could weld, which hid faces.
+
+  A level's chunks can now share one body, wherever it stands. The cell
+  size must be one whose multiples a float holds exactly, such as 1, 0.5
+  or 0.25 m; with one such as 0.1 m, give each chunk a body of its own.
+  ([#515](https://github.com/Rawframe-Project/maul3d/pull/515))
+- **A chunk that `m3Body_SetTransform` moves welds anew where it lands.**
+  It kept the welds of the place it left, and a restored world did not,
+  so the two could go on differently. The same went for chunks that
+  stand in one place, where an edit or a new neighbor reached only one
+  of them.
+  ([#515](https://github.com/Rawframe-Project/maul3d/pull/515))
 
 ## [1.8.0](https://github.com/Rawframe-Project/maul3d/compare/v1.7.0...v1.8.0) (2026-12-22)
 
