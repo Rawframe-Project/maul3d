@@ -12,7 +12,7 @@ contact_constraint: solver_math world_internal
 contact_kernel: contact_constraint simd world_internal
 contact_prepare: contact_solver manifold solver_math world_internal
 contact_solver: contact_constraint contact_kernel parallel solver_math world_internal
-continuous: broad_phase distance manifold shape_state world_internal
+continuous: broad_phase contact_constraint distance manifold raycast shape_state world_internal
 core:
 cpu:
 destruction: body body_state distance fpenv journal manifold misuse query shape_state voxel world_internal

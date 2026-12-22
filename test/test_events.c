@@ -206,6 +206,19 @@ static void TestPreSolveOneWay(void)
     CHECK(restY > 3.3 && restY < 3.8, "the ball lands ON the plate coming down");
     CHECK(calls > 0, "the veto was consulted");
 
+    // A small fast ball passes too, though its middle crosses the plate
+    // within a step.
+    m3Sphere pellet = {{0.0f, 0.0f, 0.0f}, 0.05f};
+    bd.position = (m3Pos3){1.0, 0.5, 0.0};
+    bd.linearVelocity = (m3Vec3){0.0f, 60.0f, 0.0f};
+    m3BodyId fast = NewBody(world, &bd);
+    NewSphereShape(world, fast, &sd, &pellet);
+    for (int32_t i = 0; i < 10; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    }
+    CHECK(m3Body_GetPosition(world, fast).y > 5.0, "a fast ball passes the plate as well");
+
     // Clearing the callback restores plain solid contact.
     m3World_SetPreSolveCallback(world, NULL, NULL);
     (void)m3World_Step(world, 1.0f / 60.0f, 4);

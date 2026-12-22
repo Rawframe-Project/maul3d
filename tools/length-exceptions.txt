@@ -19,4 +19,3 @@ shape_bounds.c m3ShapeBounds 122 numeric kernel: one pass in a fixed operation o
 voxel.c MergeBoxes 96 numeric kernel: one pass in a fixed operation order
 voxel.c VoxelWakeRegion 96 numeric kernel: one pass in a fixed operation order
 voxel_fracture.c m3VoxelEscape 91 numeric kernel: one pass in a fixed operation order
-raycast.c RayTestShape 89 numeric kernel: one pass in a fixed operation order

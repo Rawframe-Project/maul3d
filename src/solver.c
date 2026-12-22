@@ -446,7 +446,7 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
     t0 = m3NowMs();
     if (world->continuousEnabled != 0)
     {
-        m3SolveContinuousPhase(world, s.com0, s.rot0);
+        m3SolveContinuousPhase(world, s.com0, s.rot0, s.contacts.constraints, s.contacts.count);
     }
     prof.continuous = (float)(m3NowMs() - t0);
     int32_t islands = LabelIslands(world, s.islandParent);

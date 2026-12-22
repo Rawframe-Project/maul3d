@@ -45,6 +45,12 @@ M3_NODISCARD static inline bool m3TakeCastHit(m3CastResult result, m3CastHit* hi
 m3CastResult m3RayTestOneShape(const m3World* world, int32_t shape, m3Pos3 origin,
                                m3Vec3 translation);
 
+// The same for the path of a point that is in front of the shape, but for
+// rounding: one that begins behind a face by at most margin meters begins
+// on it. A static sphere or capsule takes no margin.
+m3CastResult m3PathMeetsShape(const m3World* world, int32_t shape, m3Pos3 origin,
+                              m3Vec3 translation, float margin);
+
 m3CastResult m3RayClosestInternal(m3World* world, m3Pos3 origin, m3Vec3 translation);
 
 // The caster's float budget: a translation

@@ -720,6 +720,84 @@ static void TestRaysAtAHolesEdge(void)
     m3DestroyWorld(world);
 }
 
+// Small and thin things shot at the ground at 10 to 350 m/s, straight down
+// and slanted, stay on it when they have landed, slide and tumble. Every
+// fifth is locked to its lane along z, and stays in that too.
+static int32_t ThingsLost(EdgeGround kind)
+{
+    enum
+    {
+        THINGS = 160
+    };
+    m3World* world = NewEdgeWorld(kind, (m3Pos3){0.0, 0.0, 0.0}, m3MakeIdentityQuat(), 4.0f);
+    m3BodyId things[THINGS];
+    double lanes[THINGS];
+    uint32_t state = 5;
+    for (int32_t i = 0; i < THINGS; ++i)
+    {
+        static const float speeds[4] = {10.0f, 30.0f, 100.0f, 350.0f};
+        float speed = speeds[i % 4];
+        float r = i % 8 < 4 ? 0.02f : 0.05f;
+        float slant = i % 3 == 0 ? 0.0f : 0.3f * speed;
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = m3_dynamicBody;
+        bd.position = (m3Pos3){44.0 + (double)Roll(&state, 4000) / 100.0, 30.0,
+                               12.0 + (double)Roll(&state, 4000) / 100.0};
+        bd.linearVelocity = (m3Vec3){i % 2 == 0 ? slant : -slant, -speed, 0.2f * slant};
+        bd.angularVelocity =
+            (m3Vec3){(float)Roll(&state, 20) - 10.0f, 0.0f, (float)Roll(&state, 20) - 10.0f};
+        if (i % 5 == 0)
+        {
+            bd.linearVelocity.z = 0.0f;
+            bd.motionLocks.linearZ = true;
+        }
+        lanes[i] = bd.position.z;
+        things[i] = NewBody(world, &bd);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        sd.categoryBits = 2;
+        sd.maskBits = 1;
+        const m3Sphere ball = {{0.0f, 0.0f, 0.0f}, r};
+        const m3Cylinder coin = {{0.0f, -0.1f * r, 0.0f}, {0.0f, 0.1f * r, 0.0f}, r};
+        const m3Capsule shell = {{0.0f, -r, 0.0f}, {0.0f, r, 0.0f}, 0.5f * r};
+        switch (i / 8 % 4)
+        {
+        case 0:
+            NewSphereShape(world, things[i], &sd, &ball);
+            break;
+        case 1:
+            NewCylinderShape(world, things[i], &sd, &coin, 12);
+            break;
+        case 2:
+            NewCapsuleShape(world, things[i], &sd, &shell);
+            break;
+        default:
+            NewBoxShape(world, things[i], &sd, (m3Vec3){r, 0.5f * r, 0.7f * r});
+            break;
+        }
+    }
+    for (int32_t i = 0; i < 260; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    }
+    // The ground's lowest point is at 0. What slid over the rim is not lost.
+    int32_t lost = 0;
+    for (int32_t i = 0; i < THINGS; ++i)
+    {
+        m3Pos3 p = m3Body_GetPosition(world, things[i]);
+        bool over = p.x < 0.0 || p.x > 128.0 || p.z < 0.0 || p.z > 64.0;
+        bool strayed = i % 5 == 0 && fabs(p.z - lanes[i]) > 1.0e-6;
+        lost += (!over && p.y < -0.1) || strayed ? 1 : 0;
+    }
+    m3DestroyWorld(world);
+    return lost;
+}
+
+static void TestSmallFastThingsStayUp(void)
+{
+    CHECK(ThingsLost(EDGE_FIELDS) == 0, "nothing falls through a height field");
+    CHECK(ThingsLost(EDGE_MESH) == 0, "nor through a mesh");
+}
+
 int main(void)
 {
     TestCreateAndWalls();
@@ -727,6 +805,7 @@ int main(void)
     TestRayAndOverlap();
     TestRaysMeetSharedEdges();
     TestRaysAtAHolesEdge();
+    TestSmallFastThingsStayUp();
     TestCastsMeetTheGrid();
     TestFastBodiesAndCharactersStayOnTheGrid();
     TestMovedAndTurnedFields();
