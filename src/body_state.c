@@ -48,6 +48,12 @@ void m3SetAwakeInternal(m3World* world, int32_t index, int awake)
     }
     else
     {
+        if (world->bodies.awake[index] != 0)
+        {
+            // What woke it may have changed what it collides with, and the
+            // next pass would find it asleep at the pose it had.
+            m3RestartStillness(world, index);
+        }
         world->bodies.awake[index] = 0;
         world->bodies.linearVelocities[index] = (m3Vec3){0.0f, 0.0f, 0.0f};
         world->bodies.angularVelocities[index] = (m3Vec3){0.0f, 0.0f, 0.0f};

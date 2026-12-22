@@ -34,6 +34,13 @@ void m3FreezeDiscoverPairs(m3World* world, int32_t body);
 void m3WakeAroundShape(m3World* world, int32_t shape);
 void m3WakeAroundBody(m3World* world, int32_t body);
 
+// A height field shapes the contacts of the fields it touches
+// (heightfield_window.c), so a change to it restarts the stillness of
+// their bodies, and the pairs that rest there rebuild once more.
+// m3WakeAroundShape does it for every change it is called for; a height
+// field that is destroyed, which wakes nothing, calls it alone.
+void m3RestartSeams(m3World* world, int32_t shape);
+
 // A new shape's cold pairs: around a static body's it wakes, and a
 // sleeping body's it files in the frozen buffer, as the body's freeze
 // would have.

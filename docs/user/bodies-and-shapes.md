@@ -123,6 +123,19 @@ holes: with a count of 0, each cell is 0 or a hole. A cast hit on a
 painted mesh or height field reports the group it struck in
 `m3CastHit.material`.
 
+A terrain can be many height fields, on one body or on one each. Where
+two fields share border edges, with the same `cellSize` and each border
+sample of one on one of the other, within 5 mm, the ground goes on: a
+body slides, rolls and drives over the seam as inside one field, and a
+ridge along it collides as one there would. In a valley along a seam each
+field holds a body with a normal of its own, where one field keeps the
+deeper one, so a path there is close to one field's but not the same. The
+fields need no setup and can be turned against each other, so rows of
+chunks that share their border samples are enough. A field with other
+cells than its neighbor's, such as a coarser level of detail, still
+collides, but its border stays a rim that a sliding body can catch on. So does the border beside a hole, or beside a field that the body
+does not collide with.
+
 ## Forces and impulses
 
 - `m3Body_ApplyForce`, `m3Body_ApplyTorque` and

@@ -88,6 +88,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/generic_joint_params.c
     src/hash.c
     src/heightfield_paint.c
+    src/heightfield_window.c
     src/hull.c
     src/island.c
     src/integrate.c

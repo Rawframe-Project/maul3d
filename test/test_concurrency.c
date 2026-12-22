@@ -245,8 +245,8 @@ static void PoolFinish(void* userTask, void* userContext)
     }
 }
 
-// Boxes resting on a native height field grid, its narrow phase serial
-// or on the pool's threads.
+// Boxes resting on two native height fields and the seam between them,
+// the narrow phase serial or on the pool's threads.
 static uint64_t SettleOnHeightField(Pool* pool)
 {
     m3WorldDef def = m3DefaultWorldDef();
@@ -260,18 +260,22 @@ static uint64_t SettleOnHeightField(Pool* pool)
     }
     m3World* world = NewWorld(&def);
     static float heights[17 * 17];
-    for (int32_t i = 0; i < 17 * 17; ++i)
-    {
-        heights[i] = 0.05f * (float)((i * 7) % 5);
-    }
     m3BodyDef gd = m3DefaultBodyDef();
     m3ShapeDef sd = m3DefaultShapeDef();
-    (void)NewHeightFieldShape(world, NewBody(world, &gd), &sd, heights, 17, 17, 1.0f);
+    for (int32_t field = 0; field < 2; ++field)
+    {
+        for (int32_t i = 0; i < 17 * 17; ++i)
+        {
+            heights[i] = 0.05f * (float)(((i + 16 * field) * 7) % 5);
+        }
+        gd.position = (m3Pos3){16.0 * (double)field, 0.0, 0.0};
+        (void)NewHeightFieldShape(world, NewBody(world, &gd), &sd, heights, 17, 17, 1.0f);
+    }
     for (int32_t i = 0; i < 100; ++i)
     {
         m3BodyDef bd = m3DefaultBodyDef();
         bd.type = m3_dynamicBody;
-        bd.position = (m3Pos3){1.0 + 1.5 * (double)(i % 10), 0.6, 1.0 + 1.5 * (double)(i / 10)};
+        bd.position = (m3Pos3){9.0 + 1.4 * (double)(i % 10), 0.6, 1.0 + 1.5 * (double)(i / 10)};
         NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){0.25f, 0.25f, 0.25f});
     }
     for (int32_t i = 0; i < 30; ++i)

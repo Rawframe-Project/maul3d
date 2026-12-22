@@ -626,7 +626,9 @@ static m3Manifold Rebuild(m3World* world, int32_t shapeA, int32_t shapeB,
 // gives back its impulses and its persisted flags. A pair new since the
 // last pass, or one whose points did not all carry, rebuilds once more.
 // A voxel chunk's cells change under a still body, so its pairs always
-// rebuild.
+// rebuild. A height field's contacts near its border also follow the
+// fields beside it: whatever changes one of those restarts this field's
+// body (m3RestartSeams).
 M3_NODISCARD static bool PairStill(const m3World* world, int32_t shapeA, int32_t shapeB,
                                    const m3Manifold* previous)
 {

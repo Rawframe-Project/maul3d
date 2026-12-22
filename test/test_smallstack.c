@@ -121,12 +121,19 @@ static uint64_t Settle(int32_t floor, Pool* pool)
     }
     else if (floor == FloorHeightField)
     {
+        // Two fields, so that the boxes across their seam take the longest
+        // way through the narrow phase.
         static float heights[17 * 17];
-        for (int32_t i = 0; i < 17 * 17; ++i)
+        for (int32_t field = 0; field < 2; ++field)
         {
-            heights[i] = 0.05f * (float)((i * 7) % 5);
+            for (int32_t i = 0; i < 17 * 17; ++i)
+            {
+                heights[i] = 0.05f * (float)(((i + 16 * field) * 7) % 5);
+            }
+            sd.localPosition = (m3Vec3){16.0f * (float)field, 0.0f, 0.0f};
+            shape = NewHeightFieldShape(world, ground, &sd, heights, 17, 17, 1.0f);
         }
-        shape = NewHeightFieldShape(world, ground, &sd, heights, 17, 17, 1.0f);
+        sd.localPosition = (m3Vec3){0.0f, 0.0f, 0.0f};
     }
     else
     {
@@ -140,8 +147,8 @@ static uint64_t Settle(int32_t floor, Pool* pool)
     {
         m3BodyDef bd = m3DefaultBodyDef();
         bd.type = m3_dynamicBody;
-        bd.position = (m3Pos3){1.0 + 1.5 * (double)(i % 10), floor == FloorVoxels ? 1.3 : 0.5,
-                               1.0 + 1.5 * (double)(i / 10)};
+        bd.position = (m3Pos3){(floor == FloorHeightField ? 8.5 : 1.0) + 1.5 * (double)(i % 10),
+                               floor == FloorVoxels ? 1.3 : 0.5, 1.0 + 1.5 * (double)(i / 10)};
         NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){0.25f, 0.25f, 0.25f});
     }
     for (int32_t i = 0; i < 20; ++i)

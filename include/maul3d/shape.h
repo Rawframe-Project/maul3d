@@ -580,6 +580,16 @@ extern "C"
     /// one body can carry a terrain's chunks and a body can turn them.
     /// Rays, contacts, overlaps, shape casts, movers and continuous
     /// collision all see its triangles.
+    ///
+    /// Seams: the ground goes on from one height field into another across
+    /// each border edge they share, where two neighboring border samples of
+    /// one lie on two neighboring border samples of the other, each within
+    /// 5 mm (a quarter of a cell for cells under 2 cm). So the two need the
+    /// same cell size; on whatever bodies they are and however each is
+    /// turned does not matter. A body crosses a flat seam without a bump,
+    /// and a ridge along one stays a ridge. Both fields must collide with
+    /// the body, and both be sensors or neither. A border no field goes on
+    /// from stays a rim.
     /// Journaled.
     ///
     /// @param world     The world.
