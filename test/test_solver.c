@@ -1315,8 +1315,98 @@ static void TestHeavyBallRollsAlike(void)
     }
 }
 
+// A flat mesh floor with a trench along z, half wide meters to each side of
+// x = 0 and deep meters down.
+static m3World* NewTrenchWorld(float half, float deep, float friction)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3BodyId ground = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    sd.friction = friction;
+    const float x[6] = {-4.0f, -half, -half, half, half, 4.0f};
+    const float y[6] = {0.0f, 0.0f, -deep, -deep, 0.0f, 0.0f};
+    m3Vec3 v[12];
+    uint16_t tris[30];
+    for (int32_t i = 0; i < 6; ++i)
+    {
+        v[2 * i] = (m3Vec3){x[i], y[i], -4.0f};
+        v[2 * i + 1] = (m3Vec3){x[i], y[i], 4.0f};
+    }
+    for (int32_t i = 0; i < 5; ++i)
+    {
+        const int32_t quad[6] = {0, 1, 2, 2, 1, 3};
+        for (int32_t k = 0; k < 6; ++k)
+        {
+            tris[6 * i + k] = (uint16_t)(2 * i + quad[k]);
+        }
+    }
+    NewMeshShape(world, ground, &sd, v, 12, tris, 10);
+    return world;
+}
+
+// The furthest any of a row of bodies set down across the trench, each a
+// little further over, moves in two seconds.
+static double DraggedOverTrench(float half, float deep, float friction, bool cylinders)
+{
+    enum
+    {
+        BODIES = 13
+    };
+    m3World* world = NewTrenchWorld(half, deep, friction);
+    m3BodyId bodies[BODIES];
+    m3ShapeDef sd = m3DefaultShapeDef();
+    sd.friction = friction;
+    sd.categoryBits = 2;
+    sd.maskBits = 1;
+    const m3Cylinder cylinder = {{0.0f, -0.5f, 0.0f}, {0.0f, 0.5f, 0.0f}, 0.5f};
+    for (int32_t i = 0; i < BODIES; ++i)
+    {
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = m3_dynamicBody;
+        bd.position = (m3Pos3){0.03 * (i - 6), 0.505, 0.25 * (i - 6)};
+        bodies[i] = NewBody(world, &bd);
+        if (cylinders)
+        {
+            NewCylinderShape(world, bodies[i], &sd, &cylinder, 16);
+        }
+        else
+        {
+            NewBoxShape(world, bodies[i], &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
+        }
+    }
+    for (int32_t i = 0; i < 120; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    }
+    double furthest = 0.0;
+    for (int32_t i = 0; i < BODIES; ++i)
+    {
+        m3Pos3 p = m3Body_GetPosition(world, bodies[i]);
+        double moved = hypot(p.x - 0.03 * (i - 6), p.z - 0.25 * (i - 6));
+        moved = p.y > 0.49 ? moved : 100.0;
+        furthest = moved > furthest ? moved : furthest;
+    }
+    m3DestroyWorld(world);
+    return furthest;
+}
+
+static void TestTrenchDragsNothing(void)
+{
+    for (int32_t k = 0; k < 8; ++k)
+    {
+        float half = (k & 1) != 0 ? 0.01f : 0.1f;
+        float deep = (k & 2) != 0 ? 0.01f : 1.0f;
+        float friction = (k & 4) != 0 ? 0.6f : 0.0f;
+        CHECK(DraggedOverTrench(half, deep, friction, false) < 0.01, "a box stays over a trench");
+        CHECK(DraggedOverTrench(half, deep, friction, true) < 0.01, "and so does a cylinder");
+    }
+}
+
 int main(void)
 {
+    TestTrenchDragsNothing();
     TestRollingResistance();
     TestHeavyBallRollsAlike();
     TestFreeFall();

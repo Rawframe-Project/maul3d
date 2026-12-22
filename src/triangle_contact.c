@@ -596,13 +596,38 @@ static void HullWitnessContact(m3TriManifold* out, const m3HullData* hull, const
     }
 }
 
+// Whether the corners of the triangle nearest to a hull face, or deepest
+// behind it, are on one of its convex edges: a ridge or a rim.
+M3_NODISCARD static bool RidgeMeetsFace(const m3HullData* hull, int32_t face, const m3Vec3 tri[3],
+                                        float separation, float tolerance, uint8_t convex)
+{
+    bool near[3];
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        float height = m3Dot3(hull->faceNormals[face], tri[k]) - hull->faceOffsets[face];
+        near[k] = height <= separation + tolerance;
+    }
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        if ((convex & (1 << k)) != 0 && (near[k] || near[(k + 1) % 3]))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Hull versus one triangle, in the hull's frame. The separating axis test
 // covers the triangle's face, the hull's faces and the edge pairs that
 // form Minkowski faces. An edge axis clearly shallower than both faces
-// makes an edge contact; the hull face is the reference only when clearly
-// shallower than the triangle's and pressing against it; otherwise the
-// triangle is.
-void m3CollideHullTriangle(m3TriManifold* out, const m3HullData* hull, const m3Vec3 tri[3])
+// makes an edge contact; the hull face is the reference when clearly
+// shallower than the triangle's; otherwise the triangle is. A hull face
+// that does not press against the triangle, as the bottom of a box over
+// the side of a trench, meets only its ridge. Without a ridge there the
+// ground goes on beside the triangle, whose own normal is kept as the last
+// word (M3_TRI_FEATURE_BESIDE): over a trench it would push the hull aside.
+void m3CollideHullTriangle(m3TriManifold* out, const m3HullData* hull, const m3Vec3 tri[3],
+                           uint8_t convex)
 {
     out->pointCount = 0;
     const float tolerance = 0.005f;
@@ -641,17 +666,21 @@ void m3CollideHullTriangle(m3TriManifold* out, const m3HullData* hull, const m3V
     {
         return;
     }
+    bool beside = hullSep > triSep + tolerance &&
+                  m3Dot3(hull->faceNormals[hullFace], t.normal) > -0.01f &&
+                  !RidgeMeetsFace(hull, hullFace, tri, hullSep, tolerance, convex);
     if (edge.triEdge >= 0 && edge.separation > m3MaxF(triSep, hullSep) + tolerance)
     {
         HullEdgeContact(out, hull, &t, &edge);
     }
-    else if (hullSep > triSep + tolerance && m3Dot3(hull->faceNormals[hullFace], t.normal) < 0.0f)
+    else if (hullSep > triSep + tolerance && !beside)
     {
         HullFaceContact(out, hull, hullFace, &t);
     }
     else
     {
         TriangleFaceContact(out, hull, &t);
+        out->feature = beside ? M3_TRI_FEATURE_BESIDE : out->feature;
     }
     if (out->pointCount == 0)
     {

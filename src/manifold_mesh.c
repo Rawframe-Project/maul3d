@@ -200,7 +200,7 @@ static MeshProbe MakeMeshProbe(const m3World* world, const m3Transform* xfM, int
 
 // One triangle's contact in the mesh frame; false without points.
 M3_NODISCARD static bool TriangleContact(const MeshProbe* probe, const m3Vec3 tri[3],
-                                         m3TriManifold* local)
+                                         uint8_t convex, m3TriManifold* local)
 {
     memset(local, 0, sizeof(*local));
     if (probe->type == (uint8_t)m3_sphereShape)
@@ -218,7 +218,7 @@ M3_NODISCARD static bool TriangleContact(const MeshProbe* probe, const m3Vec3 tr
         {
             inHull[k] = m3Add3(m3RotateVec3(probe->qHull, tri[k]), probe->pHull);
         }
-        m3CollideHullTriangle(local, probe->hull, inHull);
+        m3CollideHullTriangle(local, probe->hull, inHull, convex);
         local->normal = m3RotateVec3(probe->qRel, local->normal);
         local->triNormal = m3RotateVec3(probe->qRel, local->triNormal);
         for (int32_t k = 0; k < local->pointCount; ++k)
@@ -319,7 +319,46 @@ M3_NODISCARD static bool MakeCandidate(const m3MeshData* mesh, const Ghosts* gho
         return false;
     }
     cand->triIndex = t;
-    return TriangleContact(probe, tri, &cand->local);
+    return TriangleContact(probe, tri, mesh->edgeFlags[t], &cand->local);
+}
+
+// Whether a contact with a triangle the shape lies beside stands: one of
+// the accepted contacts has to push roughly the same way, or none of them
+// has a say. An edge that pushes along its triangle rather than off it has
+// none.
+M3_NODISCARD static bool BesideStands(const m3MeshCandidate* accepted, int32_t count,
+                                      const m3TriManifold* local)
+{
+    int32_t against = 0;
+    for (int32_t k = 0; k < count; ++k)
+    {
+        const m3TriManifold* other = &accepted[k].local;
+        if (m3Dot3(other->normal, local->normal) > 0.5f)
+        {
+            return true;
+        }
+        bool say = other->feature == M3_TRI_FEATURE_HULL_FACE ||
+                   m3Dot3(other->normal, other->triNormal) > 0.5f;
+        against += say ? 1 : 0;
+    }
+    return against == 0;
+}
+
+// Accepts the waiting contacts beside the shape that stand against those
+// accepted before them. Returns the new count.
+static int32_t AcceptBeside(m3MeshCandidate* accepted, int32_t acceptedCount,
+                            const m3MeshCandidate* waiting, int32_t waitingCount)
+{
+    int32_t settled = acceptedCount;
+    for (int32_t k = 0; k < waitingCount && acceptedCount < M3_MESH_CANDIDATE_CAP; ++k)
+    {
+        if (waiting[k].local.feature == M3_TRI_FEATURE_BESIDE &&
+            BesideStands(accepted, settled, &waiting[k].local))
+        {
+            accepted[acceptedCount++] = waiting[k];
+        }
+    }
+    return acceptedCount;
 }
 
 // Runs every candidate triangle and welds the result: trusted contacts
@@ -363,6 +402,10 @@ static int32_t WeldTriangles(const m3MeshData* mesh, const m3MeshBvhHits* gather
     SortWaiting(waiting, waitingCount);
     for (int32_t k = 0; k < waitingCount && acceptedCount < M3_MESH_CANDIDATE_CAP; ++k)
     {
+        if (waiting[k].local.feature == M3_TRI_FEATURE_BESIDE)
+        {
+            continue;
+        }
         int32_t t = waiting[k].triIndex;
         int32_t fresh = ClaimTriangle(&claims, mesh, t);
         uint8_t convex = mesh->edgeFlags[t];
@@ -380,7 +423,7 @@ static int32_t WeldTriangles(const m3MeshData* mesh, const m3MeshBvhHits* gather
             accepted[acceptedCount++] = waiting[k];
         }
     }
-    return acceptedCount;
+    return AcceptBeside(accepted, acceptedCount, waiting, waitingCount);
 }
 
 // Emits one manifold: the accepted contacts whose normals agree with the

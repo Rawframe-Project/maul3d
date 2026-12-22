@@ -14,6 +14,10 @@
 // feature: vertex bitmask (1|2|4, 7 = triangle face) or 8 = hull
 // face contact (the hull path's special acceptance rules).
 #define M3_TRI_FEATURE_HULL_FACE 8
+// The hull lies beside the triangle rather than on it, and no ridge of it
+// is in the way: the contact has the triangle's own normal, and stands only
+// where nothing the hull touches says otherwise.
+#define M3_TRI_FEATURE_BESIDE 16
 
 typedef struct m3TriManifold
 {
@@ -33,6 +37,8 @@ typedef struct m3TriManifold
 void m3CollideSphereTriangle(m3TriManifold* out, m3Vec3 center, float radius, const m3Vec3 tri[3]);
 void m3CollideCapsuleTriangle(m3TriManifold* out, m3Vec3 c1, m3Vec3 c2, float radius,
                               const m3Vec3 tri[3]);
-void m3CollideHullTriangle(m3TriManifold* out, const m3HullData* hull, const m3Vec3 tri[3]);
+// convex has a bit per edge of the triangle, as m3MeshData's edgeFlags.
+void m3CollideHullTriangle(m3TriManifold* out, const m3HullData* hull, const m3Vec3 tri[3],
+                           uint8_t convex);
 
 #endif // MAUL3D_SRC_TRIANGLE_CONTACT_H
