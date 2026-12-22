@@ -9,10 +9,84 @@ API, and an entry says what each changed result changes.
 
 ## [1.8.4](https://github.com/Rawframe-Project/maul3d/compare/v1.8.3...v1.8.4) (2026-12-22)
 
+In this release every query finds a body where it is. Until now a ray, a
+cast or an overlap right after a step could miss a body that moved fast in
+it, so a shot across the front of a moving car went through, and a game
+that rewinds its bodies to check a shot could miss what it had just moved.
+
+Results change in worlds where something meets a fast body that it missed
+before: a wheel, a soft body, an explosion, a character that is moved
+between two steps, or one that rides a fast lift. All others go on as in
+1.8.3.
+
+The formats stay as they were, but 1.8.4 refuses to restore a snapshot
+that 1.8.3 wrote, with `m3_errorVersion`, since it may continue one
+differently. That holds for the snapshot in a replay container too:
+`m3DecodeReplay` reads the container, and restoring its snapshot is
+refused. A journal tape of 1.8.3 is read, but its steps are made again
+with the new rule, so where something meets a fast body it can end on
+another state, without an error.
+
+### Known
+
+- **A box cast can miss a wide floor.** Of casts of a box turned at random,
+  1 in 1,000 misses a box floor 40 m wide, and 1 in 60 one of 200 m.
+  Sphere and capsule casts did not in 300,000.
+  ([#546](https://github.com/Rawframe-Project/maul3d/issues/546))
+- **A thin plate can fall through a sharp pit** of a height field or a
+  mesh. In random pits up to 1 m deep in cells of 50 cm about 1 in 100
+  thin coins, plates and casings does, seconds after it was thrown; in
+  1.8.2 it was 1 in 5. Balls and cubes do not.
+  ([#552](https://github.com/Rawframe-Project/maul3d/issues/552))
+- **A body stopped at a thin solid can go through it in the next step**, in
+  this release as in 1.8.2 and 1.8.3. Of 6,187 that flew at posts, rails,
+  wall ends and plates, 74 did, most of them capsules and no ball.
+  ([#556](https://github.com/Rawframe-Project/maul3d/issues/556))
+- **A ball that rolls fast lies deep in the ground**, as in 1.8.2: one of
+  10 cm radius 37 mm at 20 m/s and 75 at 30. More substeps help.
+  ([#554](https://github.com/Rawframe-Project/maul3d/issues/554))
+- **Small characters and thin skins can stop before a step they may take:**
+  in random scenes 11 % of those with a radius under 10 cm, and 1.4 % of
+  larger ones with a skin under 5 mm. On a plane shape a skin under 1 cm
+  keeps up to 5 mm more than the skin, since a cast stops at a plane's
+  surface and up to 5 mm inside any other.
+- **A character stays where it is while a crate lies more than about 4 mm
+  deep in it.** The crate is pushed out by itself where it has room;
+  between the character and a wall it stays. Move the crate away. A much
+  smaller stance, set with `m3Character_SetStance`, mostly helps too.
+- **A lift that rises faster than about 1.4 m/s leaves its rider behind**,
+  as in 1.8.3.
+- **A fast body that rolls or slides on the ground covers only part of its
+  way**, in this release as in every earlier one. A ball of 20 cm radius
+  on a level mesh or height field with cells of 25 cm gets half as far as
+  its velocity says at 10 m/s, and a quarter at 30. Its velocity and its
+  height are right. It begins where a ball's travel and turning together
+  make more than half its radius in a step, 3 m/s for this one at 60 steps
+  a second, and is worse on finer ground. One large box and a plane are
+  not affected. The next release is to mend it.
+  ([#535](https://github.com/Rawframe-Project/maul3d/issues/535))
+- **A body in a groove of one mesh rocks and does not fall asleep.** It is
+  held by one side after the other. Make each side of a V groove a shape
+  of its own, two meshes or two boxes on one body, and it comes to rest.
+  ([#539](https://github.com/Rawframe-Project/maul3d/issues/539))
 
 ### Fixed
 
-* **query:** queries find a body where it is after a step ([#551](https://github.com/Rawframe-Project/maul3d/issues/551)) ([bcb8d81](https://github.com/Rawframe-Project/maul3d/commit/bcb8d81d7414ee67ae1ec6cfb88e421a8d06bdef))
+- **Queries find a body where it is after a step.** A small sphere at the
+  top of a box 1 m high, and a ray 2 cm long through it, missed the box
+  after half of all steps at 5 m/s and after every step from 10 m/s on.
+  Now they miss it at no speed, tried up to 200 m/s, whether the body is
+  kinematic or dynamic.
+  - The same holds right after `m3Body_SetTransform`, after
+    `m3Shape_SetSphere` and its like made a shape larger, and after a
+    character's move or a new stance. No step is needed in between.
+  - A character moved between two steps now also meets fast bodies that it
+    missed before, and so do wheels, soft bodies and explosions.
+  - It costs about 0.2 ms a step for 10,000 boxes that lie awake, 2 % of
+    their step, on an Apple silicon Mac. Fast and sleeping bodies cost what
+    they did.
+
+  ([#551](https://github.com/Rawframe-Project/maul3d/pull/551))
 
 ## [1.8.3](https://github.com/Rawframe-Project/maul3d/compare/v1.8.2...v1.8.3) (2026-12-22)
 
