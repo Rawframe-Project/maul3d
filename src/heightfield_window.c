@@ -21,10 +21,6 @@
 // edge flags call a step flat, and at most a quarter of a cell.
 #define M3_HF_SEAM_TOLERANCE 0.005f
 
-// The other fields one window looks at, the lowest shape slots first. Up
-// to three meet a grid's corner in a level; the rest is room for overlaps.
-#define M3_HF_SEAM_FIELDS 8
-
 #define M3_HF_BORDER_CORNERS (4 * M3_HF_WINDOW)
 
 typedef struct Window
@@ -273,6 +269,8 @@ static void AddGhosts(Window* w, const SharedCorners* shared, const m3Transform*
                 GhostVertex(w, shared, xfOwn, xfNext, next, cx, cz + 1),
             };
             AddCell(w, (cx + cz) % 2 == 0, corner, 0);
+            m3HeightFieldCellTris(next, cx, cz, &w->buffer->ghostTris[2 * w->ghostCells]);
+            w->buffer->ghostField[w->ghostCells] = (uint8_t)w->buffer->ghostFieldCount;
             w->ghostCells += 1;
         }
     }
@@ -304,6 +302,7 @@ static void AddSeams(Window* w, int32_t hfShape, int32_t otherShape, m3HfCells c
         SharedCorners shared;
         MatchCorners(w, &border, hf->cellSize, &xfOwn, &xfNext, next, &shared);
         AddGhosts(w, &shared, &xfOwn, &xfNext, next);
+        w->buffer->ghostXf[w->buffer->ghostFieldCount++] = xfNext;
     }
 }
 
@@ -337,6 +336,7 @@ int32_t m3HeightFieldWindow(const m3World* world, int32_t hfShape, int32_t other
         }
     }
     int32_t own = w.triCount;
+    buffer->ghostFieldCount = 0;
     if (own > 0)
     {
         AddSeams(&w, hfShape, otherShape, cells);

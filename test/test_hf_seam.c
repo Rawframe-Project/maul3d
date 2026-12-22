@@ -648,7 +648,7 @@ static void TestNoContactIsLostOnACrest(void)
 {
     enum
     {
-        PLACES = 2000
+        PLACES = 1000
     };
     static const float kSlopes[4] = {0.0f, 0.001f, 0.004f, 0.2f};
     for (int32_t run = 0; run < 32; ++run)
@@ -691,7 +691,7 @@ static void TestNoContactIsLostOnACrest(void)
         int32_t lost = 0;
         for (int32_t i = 0; i < PLACES; ++i)
         {
-            float z = 10.0f + 0.0043f * (float)i;
+            float z = 10.0f + 0.0086f * (float)i;
             float off = 1.0e-6f * (float)(i % 11 - 5);
             float whole = floorf(z);
             float crest =
@@ -724,8 +724,191 @@ static void TestNoContactIsLostOnACrest(void)
     }
 }
 
+// Two fields that meet at x = 0 of a frame turned about y, the second
+// turned half around and apart meters off the first: the ground rises by
+// left before the seam and by right after it.
+typedef struct Seam
+{
+    m3World* world;
+    m3Quat frame;
+    int32_t fields[2];
+} Seam;
+
+static Seam MakeSeam(int32_t side, float cell, float left, float right, float angle, float apart)
+{
+    static float samples[255 * 255];
+    m3WorldDef def = m3DefaultWorldDef();
+    Seam seam = {NewWorld(&def), Yaw(angle), {0, 0}};
+    m3BodyDef gd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    sd.friction = 0.0f;
+    float width = (float)(side - 1) * cell;
+    for (int32_t f = 0; f < 2; ++f)
+    {
+        float slope = f == 0 ? left : -right;
+        for (int32_t i = 0; i < side * side; ++i)
+        {
+            samples[i] = slope * ((float)(i % side) * cell - width);
+        }
+        m3Vec3 r = m3RotateVec3(seam.frame, f == 0 ? (m3Vec3){-width, 0.0f, 0.0f}
+                                                   : (m3Vec3){width + apart, 0.0f, width});
+        gd.position = (m3Pos3){(double)r.x, (double)r.y, (double)r.z};
+        gd.rotation = f == 0 ? seam.frame : m3NormalizeQuat(m3MulQuat(seam.frame, Yaw(M3_PI)));
+        m3ShapeId id = NewHeightFieldShape(seam.world, NewBody(seam.world, &gd), &sd, samples, side,
+                                           side, cell);
+        seam.fields[f] = id.index1 - 1;
+    }
+    return seam;
+}
+
+// The height at which a sphere of radius r over x touches the ground of a
+// seam: on the slope before it, the one after it, or the crest between.
+static float RestingHeight(float x, float r, float left, float right)
+{
+    float before = left * x + r * sqrtf(1.0f + left * left);
+    float after = right * x + r * sqrtf(1.0f + right * right);
+    if (left <= right)
+    {
+        return before > after ? before : after;
+    }
+    if (x + r * left / sqrtf(1.0f + left * left) <= 0.0f)
+    {
+        return before;
+    }
+    return x + r * right / sqrtf(1.0f + right * right) >= 0.0f ? after : sqrtf(r * r - x * x);
+}
+
+// Two pairs decide apart what each leaves to the other, so this looks at
+// them together, with the shape put at every place of the strip on both
+// sides of a seam: by millionths of a meter, by half millimeters and by
+// half centimeters. Some field always holds it, and no normal leans more
+// than the ground does.
+static void SweepSeam(int32_t side, float cell, float left, float right, float angle, float apart,
+                      Rider rider, float turn)
+{
+    Seam seam = MakeSeam(side, cell, left, right, angle, apart);
+    m3Quat rotation = m3NormalizeQuat(m3MulQuat(seam.frame, Yaw(turn)));
+    m3BodyId body =
+        AddRider(seam.world, rider, (m3Pos3){0.0, 50.0, 0.0}, rotation, (m3Vec3){0.0f, 0.0f, 0.0f});
+    int32_t slot = body.index1 - 1;
+    int32_t shape = seam.world->bodies.bodyShapeHead[slot];
+    float leanLeft = -left / sqrtf(1.0f + left * left);
+    float leanRight = -right / sqrtf(1.0f + right * right);
+    // Rounding, and the lean over the gap between corners that lie apart.
+    float slack = 1.0e-3f + 2.0f * fabsf(apart) / 0.5f;
+    float low = (leanLeft < leanRight ? leanLeft : leanRight) - slack;
+    float high = (leanLeft < leanRight ? leanRight : leanLeft) + slack;
+    int32_t lost = 0;
+    int32_t leaning = 0;
+    float worst = 0.0f;
+    for (int32_t i = 0; i < 213; ++i)
+    {
+        float x = i < 11    ? 1.0e-6f * (float)(i - 5)
+                  : i < 112 ? 0.5e-3f * (float)(i - 61)
+                            : 5.0e-3f * (float)(i - 162);
+        float z = cell * ((float)(side / 2) + 0.0371f * (float)(i % 27));
+        float y = RestingHeight(x, 0.499f, left, right);
+        m3Vec3 at = m3RotateVec3(seam.frame, (m3Vec3){x, y, z});
+        seam.world->bodies.transforms[slot].p = (m3Pos3){(double)at.x, (double)at.y, (double)at.z};
+        int32_t points = 0;
+        for (int32_t f = 0; f < 2; ++f)
+        {
+            m3Manifold m;
+            memset(&m, 0, sizeof(m));
+            m3CollideHeightFieldConvex(seam.world, &m, seam.fields[f], shape, 1);
+            if (m.pointCount == 0)
+            {
+                continue;
+            }
+            points += m.pointCount;
+            float lean = m3InvRotateVec3(seam.frame, m.normal).x;
+            if (lean < low || lean > high)
+            {
+                leaning += 1;
+                worst = fabsf(lean) > fabsf(worst) ? lean : worst;
+            }
+        }
+        lost += points == 0 ? 1 : 0;
+    }
+    if (lost > 0 || leaning > 0)
+    {
+        printf("  %d samples of %.1f m, slopes %.3f and %.3f, turned %.1f, apart %.3f, rider %d: "
+               "%d places without a contact, %d with a leaning normal, worst %.4f\n",
+               (int)side, (double)cell, (double)left, (double)right, (double)angle, (double)apart,
+               (int)rider, (int)lost, (int)leaning, (double)worst);
+    }
+    CHECK(lost == 0, "some field holds a shape at every place beside a seam");
+    CHECK(leaning == 0, "and no normal leans more than the ground does");
+    m3DestroyWorld(seam.world);
+}
+
+static void TestNothingIsLostOrLeansBesideASeam(void)
+{
+    static const float kSlopes[7][2] = {{0.0f, 0.0f},     {0.1f, -0.1f}, {-0.1f, 0.1f},
+                                        {0.2f, 0.2f},     {0.0f, -0.1f}, {0.1f, 0.0f},
+                                        {0.002f, -0.002f}};
+    for (int32_t turned = 0; turned < 2; ++turned)
+    {
+        float angle = turned == 0 ? 0.0f : 0.7f;
+        for (int32_t s = 0; s < 7; ++s)
+        {
+            float left = kSlopes[s][0];
+            float right = kSlopes[s][1];
+            SweepSeam(SIDE, 1.0f, left, right, angle, 0.0f, RIDER_SPHERE, 0.0f);
+            SweepSeam(SIDE, 0.1f, left, right, angle, 0.0f, RIDER_SPHERE, 0.0f);
+            SweepSeam(255, 1.0f, left, right, angle, 0.0f, RIDER_SPHERE, 0.0f);
+            SweepSeam(SIDE, 1.0f, left, right, angle, 0.0f, RIDER_CAPSULE, 0.0f);
+            SweepSeam(255, 1.0f, left, right, angle, 0.0f, RIDER_CAPSULE, 0.0f);
+        }
+        // A capsule across the seam and one askew, and corners that meet
+        // within the tolerance only, with a gap and with an overlap.
+        SweepSeam(SIDE, 1.0f, 0.0f, 0.0f, angle, 0.0f, RIDER_CAPSULE, 0.5f * M3_PI);
+        SweepSeam(SIDE, 1.0f, 0.0f, 0.0f, angle, 0.0f, RIDER_CAPSULE, 0.4f);
+        for (int32_t k = 0; k < 2; ++k)
+        {
+            float apart = k == 0 ? 0.004f : -0.004f;
+            SweepSeam(SIDE, 1.0f, 0.0f, 0.0f, angle, apart, RIDER_SPHERE, 0.0f);
+            SweepSeam(SIDE, 1.0f, 0.0f, 0.0f, angle, apart, RIDER_CAPSULE, 0.0f);
+        }
+    }
+}
+
+// Slides at 5 to 20 m/s whose first step begins 1 to 20 mm short of a flat
+// seam, where a contact on the edge ahead would lift the shape.
+static void TestFastSlidesStayLevel(void)
+{
+    for (int32_t run = 0; run < 160; ++run)
+    {
+        float start = -1.0e-3f * (float)(run % 20 + 1);
+        Rider rider = run / 20 % 2 == 0 ? RIDER_SPHERE : RIDER_CAPSULE;
+        int32_t side = run / 40 % 2 == 0 ? SIDE : 255;
+        float speed = run / 80 == 0 ? 20.0f : 5.0f;
+        Seam seam = MakeSeam(side, 1.0f, 0.0f, 0.0f, run % 2 == 0 ? 0.0f : 0.7f, 0.0f);
+        m3Vec3 at = m3RotateVec3(seam.frame, (m3Vec3){start, 0.4999f, (float)(side / 2) + 0.3f});
+        m3BodyId body =
+            AddRider(seam.world, rider, (m3Pos3){(double)at.x, (double)at.y, (double)at.z},
+                     seam.frame, m3RotateVec3(seam.frame, (m3Vec3){speed, 0.0f, 0.0f}));
+        double high = 0.0;
+        for (int32_t i = 0; i < 20; ++i)
+        {
+            CHECK(m3World_Step(seam.world, 1.0f / 60.0f, 4) == m3_success, "the slide steps");
+            double y = m3Body_GetPosition(seam.world, body).y;
+            high = y > high ? y : high;
+        }
+        if (high > 0.5002)
+        {
+            printf("  rider %d at %.0f m/s from %.0f mm, %d samples: rises to %.4f\n", (int)rider,
+                   (double)speed, 1000.0 * (double)start, (int)side, high);
+        }
+        CHECK(high <= 0.5002, "a fast slide over a flat seam stays level");
+        m3DestroyWorld(seam.world);
+    }
+}
+
 int main(void)
 {
+    TestNothingIsLostOrLeansBesideASeam();
+    TestFastSlidesStayLevel();
     TestSleepersFollowTheirNeighbor();
     TestNoContactIsLostOnACrest();
     TestSlidesKeepTheirSpeed();

@@ -14,7 +14,6 @@
 #include "world_internal.h"
 
 #include <float.h>
-#include <math.h>
 #include <string.h>
 
 #define M3_MESH_CANDIDATE_CAP 64
@@ -105,23 +104,24 @@ typedef struct m3MeshCandidate
     int32_t triIndex;
 } m3MeshCandidate;
 
-// A bit per edge of triangle t that a ghost with a trusted contact shares:
-// the ghosts are the triangles from own on. The surface the shape rests on
-// goes on through such an edge, and the ghost's own pair holds the shape
-// there, so a second contact on the edge would only kick it. One mesh needs
-// no such rule, as its manifold keeps a single normal.
-static uint8_t EdgesHeldByGhosts(const m3MeshData* mesh, const m3MeshCandidate* trusted,
+// A bit per edge of triangle t that one of the ghosts among the contacts
+// shares: the ghosts are the triangles from own on. Asked with the contacts
+// that come before t's, those of a face or nearer ones: the ground under
+// the shape goes on through such an edge, and a second contact on it, with
+// a normal of its own, would only kick the shape. One mesh needs no such
+// rule, as its manifold keeps a single normal.
+static uint8_t EdgesHeldByGhosts(const m3MeshData* mesh, const m3MeshCandidate* contacts,
                                  int32_t count, int32_t own, int32_t t)
 {
     const uint16_t* v = &mesh->indices[3 * t];
     uint8_t held = 0;
     for (int32_t i = 0; i < count; ++i)
     {
-        if (trusted[i].triIndex < own)
+        if (contacts[i].triIndex < own)
         {
             continue;
         }
-        const uint16_t* g = &mesh->indices[3 * trusted[i].triIndex];
+        const uint16_t* g = &mesh->indices[3 * contacts[i].triIndex];
         for (int32_t k = 0; k < 3; ++k)
         {
             uint16_t a = v[k];
@@ -250,42 +250,6 @@ M3_NODISCARD static bool TrustedContact(const m3TriManifold* local)
     return m3Dot3(local->triNormal, local->normal) > 0.5f || deepest < -2.0f * 0.005f;
 }
 
-// A ghost's squared distance as a field's own contacts are compared with
-// it, a rounding error farther. Two fields that share an edge judge the same
-// contact on it from their own frames. Were each to find the other's
-// triangle nearer by a rounding, both would leave the contact to the other
-// and none would hold the shape; so a near tie goes to a field's own
-// triangle, as an exact one does by its lower index, and both hold it.
-static float GhostDist2(const MeshProbe* probe, float dist2)
-{
-    float x = m3MaxF(m3AbsF(probe->lo.x), m3AbsF(probe->hi.x));
-    float y = m3MaxF(m3AbsF(probe->lo.y), m3AbsF(probe->hi.y));
-    float z = m3MaxF(m3AbsF(probe->lo.z), m3AbsF(probe->hi.z));
-    float tie = 1.0e-5f + 1.0e-6f * m3MaxF(x, m3MaxF(y, z));
-    return dist2 + tie * (2.0f * sqrtf(dist2) + tie);
-}
-
-// Whether a sphere's or capsule's contact is as near as the nearest ghost
-// face that holds it. Over a flat seam a rounding decides which field's
-// face the shape is above, and each field may find it above the other's;
-// a field that has no contact of its own then keeps this one. A hull's
-// face reaches over the seam, so its pairs have contacts of their own.
-M3_NODISCARD static bool AsNearAsGhosts(const MeshProbe* probe, const m3MeshCandidate* trusted,
-                                        int32_t count, int32_t own, float dist2)
-{
-    float nearest = -1.0f;
-    for (int32_t i = 0; i < count && probe->hull == NULL; ++i)
-    {
-        if (trusted[i].triIndex < own)
-        {
-            return false;
-        }
-        float ghost = trusted[i].local.dist2;
-        nearest = nearest < 0.0f || ghost < nearest ? ghost : nearest;
-    }
-    return nearest >= 0.0f && dist2 <= GhostDist2(probe, nearest);
-}
-
 // Nearest first, the lower triangle on ties.
 static void SortWaiting(m3MeshCandidate* waiting, int32_t count)
 {
@@ -308,13 +272,63 @@ static void SortWaiting(m3MeshCandidate* waiting, int32_t count)
     }
 }
 
+// The ghosts of a height field window, judged as the pair of their own
+// field judges them: the same triangle in the same frame against the same
+// probe gives the same bits. So the pairs of two fields see one set of
+// contacts and one order among them, and never decide apart whether the
+// other holds the shape. A ghost's face contact is one its own pair keeps.
+// Of the waiting contacts the nearest of all is kept by its own pair, as
+// only a nearer one, or an equal one of its own field, comes before it. So
+// a contact is left out only where another one holds.
+typedef struct Ghosts
+{
+    int32_t own; // the first ghost triangle; a mesh has none
+    const m3HfWindowBuffer* window;
+    MeshProbe probes[M3_HF_SEAM_FIELDS];
+} Ghosts;
+
+// Triangle t's contact, in its own field's frame for a ghost. False
+// without points.
+M3_NODISCARD static bool MakeCandidate(const m3MeshData* mesh, const Ghosts* ghosts,
+                                       const MeshProbe* probe, int32_t t, m3MeshCandidate* cand)
+{
+    m3Vec3 tri[3];
+    int32_t ghost = t - ghosts->own;
+    if (ghost >= 0)
+    {
+        memcpy(tri, ghosts->window->ghostTris[ghost], sizeof(tri));
+        probe = &ghosts->probes[ghosts->window->ghostField[ghost / 2]];
+    }
+    else
+    {
+        for (int32_t k = 0; k < 3; ++k)
+        {
+            tri[k] = mesh->vertices[mesh->indices[3 * t + k]];
+        }
+    }
+    float reach = probe->radius + M3_SPECULATIVE_DISTANCE;
+    m3Vec3 tlo = {m3MinF(tri[0].x, m3MinF(tri[1].x, tri[2].x)) - reach,
+                  m3MinF(tri[0].y, m3MinF(tri[1].y, tri[2].y)) - reach,
+                  m3MinF(tri[0].z, m3MinF(tri[1].z, tri[2].z)) - reach};
+    m3Vec3 thi = {m3MaxF(tri[0].x, m3MaxF(tri[1].x, tri[2].x)) + reach,
+                  m3MaxF(tri[0].y, m3MaxF(tri[1].y, tri[2].y)) + reach,
+                  m3MaxF(tri[0].z, m3MaxF(tri[1].z, tri[2].z)) + reach};
+    if (probe->hi.x < tlo.x || probe->lo.x > thi.x || probe->hi.y < tlo.y || probe->lo.y > thi.y ||
+        probe->hi.z < tlo.z || probe->lo.z > thi.z)
+    {
+        return false;
+    }
+    cand->triIndex = t;
+    return TriangleContact(probe, tri, &cand->local);
+}
+
 // Runs every candidate triangle and welds the result: trusted contacts
 // first, then the waiting ones that survive the claims. Returns how many
-// contacts were accepted. Triangles from own on are ghosts.
-static int32_t WeldTriangles(const m3MeshData* mesh, const m3MeshBvhHits* gather, int32_t own,
-                             const MeshProbe* probe, m3MeshCandidate* accepted)
+// contacts were accepted.
+static int32_t WeldTriangles(const m3MeshData* mesh, const m3MeshBvhHits* gather,
+                             const Ghosts* ghosts, const MeshProbe* probe,
+                             m3MeshCandidate* accepted)
 {
-    float reach = probe->radius + M3_SPECULATIVE_DISTANCE;
     m3MeshCandidate waiting[M3_MESH_CANDIDATE_CAP];
     int32_t acceptedCount = 0;
     int32_t waitingCount = 0;
@@ -324,23 +338,8 @@ static int32_t WeldTriangles(const m3MeshData* mesh, const m3MeshBvhHits* gather
         {
             break;
         }
-        m3Vec3 tri[3] = {mesh->vertices[mesh->indices[3 * t + 0]],
-                         mesh->vertices[mesh->indices[3 * t + 1]],
-                         mesh->vertices[mesh->indices[3 * t + 2]]};
-        m3Vec3 tlo = {m3MinF(tri[0].x, m3MinF(tri[1].x, tri[2].x)) - reach,
-                      m3MinF(tri[0].y, m3MinF(tri[1].y, tri[2].y)) - reach,
-                      m3MinF(tri[0].z, m3MinF(tri[1].z, tri[2].z)) - reach};
-        m3Vec3 thi = {m3MaxF(tri[0].x, m3MaxF(tri[1].x, tri[2].x)) + reach,
-                      m3MaxF(tri[0].y, m3MaxF(tri[1].y, tri[2].y)) + reach,
-                      m3MaxF(tri[0].z, m3MaxF(tri[1].z, tri[2].z)) + reach};
-        if (probe->hi.x < tlo.x || probe->lo.x > thi.x || probe->hi.y < tlo.y ||
-            probe->lo.y > thi.y || probe->hi.z < tlo.z || probe->lo.z > thi.z)
-        {
-            continue;
-        }
         m3MeshCandidate cand;
-        cand.triIndex = t;
-        if (!TriangleContact(probe, tri, &cand.local))
+        if (!MakeCandidate(mesh, ghosts, probe, t, &cand))
         {
             continue;
         }
@@ -350,10 +349,6 @@ static int32_t WeldTriangles(const m3MeshData* mesh, const m3MeshBvhHits* gather
         }
         else
         {
-            if (t >= own)
-            {
-                cand.local.dist2 = GhostDist2(probe, cand.local.dist2);
-            }
             waiting[waitingCount++] = cand;
         }
     }
@@ -365,25 +360,24 @@ static int32_t WeldTriangles(const m3MeshData* mesh, const m3MeshBvhHits* gather
         (void)ClaimTriangle(&claims, mesh, accepted[k].triIndex);
     }
     int32_t trustedCount = acceptedCount;
-    bool ownHeld = false; // by a waiting contact
     SortWaiting(waiting, waitingCount);
     for (int32_t k = 0; k < waitingCount && acceptedCount < M3_MESH_CANDIDATE_CAP; ++k)
     {
         int32_t t = waiting[k].triIndex;
         int32_t fresh = ClaimTriangle(&claims, mesh, t);
         uint8_t convex = mesh->edgeFlags[t];
-        if (t < own && waiting[k].local.feature != M3_TRI_FEATURE_HULL_FACE)
+        if (t < ghosts->own && waiting[k].local.feature != M3_TRI_FEATURE_HULL_FACE)
         {
-            convex &= (uint8_t)~EdgesHeldByGhosts(mesh, accepted, trustedCount, own, t);
+            // A hull touches along edges, and a nearer contact elsewhere on
+            // it does not stand for this one; a round shape's does.
+            int32_t own = ghosts->own;
+            uint8_t held = EdgesHeldByGhosts(mesh, accepted, trustedCount, own, t);
+            held |= probe->hull == NULL ? EdgesHeldByGhosts(mesh, waiting, k, own, t) : 0;
+            convex &= (uint8_t)~held;
         }
-        // The first contact of the field's own is the last chance: SortWaiting
-        // has the nearest first.
-        bool alone = t < own && !ownHeld &&
-                     AsNearAsGhosts(probe, accepted, trustedCount, own, waiting[k].local.dist2);
-        if (alone || WaitingSurvives(waiting[k].local.feature, convex, fresh))
+        if (WaitingSurvives(waiting[k].local.feature, convex, fresh))
         {
             accepted[acceptedCount++] = waiting[k];
-            ownHeld = ownHeld || t < own;
         }
     }
     return acceptedCount;
@@ -482,14 +476,22 @@ static void EmitMeshManifold(m3World* world, m3Manifold* fresh, const m3MeshData
 // parameters so the heightfield can feed a scratch window mesh through
 // the same flow. A NULL bvh means every triangle is a candidate (the
 // window is pre-clipped). The BVH prunes in ascending triangle order, so
-// the accepted sequence matches a full scan. Triangles from own on are
-// ghosts: they claim the features they share, and give no contact.
+// the accepted sequence matches a full scan. A height field's window comes
+// with its buffer: its ghosts claim the features they share, and give no
+// contact.
 static void CollideMeshCore(m3World* world, m3Manifold* fresh, const m3MeshData* mesh,
-                            const m3MeshBvh* bvh, int32_t own, int32_t meshShape,
-                            int32_t otherShape, int meshIsA)
+                            const m3MeshBvh* bvh, const m3HfWindowBuffer* window, int32_t own,
+                            int32_t meshShape, int32_t otherShape, int meshIsA)
 {
     m3Transform xfM = m3ShapeWorldTransform(world, meshShape);
     MeshProbe probe = MakeMeshProbe(world, &xfM, otherShape);
+    Ghosts ghosts;
+    ghosts.own = own;
+    ghosts.window = window;
+    for (int32_t f = 0; window != NULL && f < window->ghostFieldCount; ++f)
+    {
+        ghosts.probes[f] = MakeMeshProbe(world, &window->ghostXf[f], otherShape);
+    }
     float reach = probe.radius + M3_SPECULATIVE_DISTANCE;
     m3MeshBvhHits gather;
     if (bvh != NULL)
@@ -503,7 +505,7 @@ static void CollideMeshCore(m3World* world, m3Manifold* fresh, const m3MeshData*
         m3MeshBvhHitAll(&gather, mesh->triangleCount);
     }
     m3MeshCandidate accepted[M3_MESH_CANDIDATE_CAP];
-    int32_t welded = WeldTriangles(mesh, &gather, own, &probe, accepted);
+    int32_t welded = WeldTriangles(mesh, &gather, &ghosts, &probe, accepted);
     int32_t count = 0;
     for (int32_t k = 0; k < welded; ++k)
     {
@@ -523,8 +525,8 @@ void m3CollideMeshConvex(m3World* world, m3Manifold* fresh, int32_t meshShape, i
 {
     int32_t meshIndex = world->shapes.shapeMeshIndex[meshShape];
     const m3MeshData* mesh = &world->meshes.meshData[meshIndex];
-    CollideMeshCore(world, fresh, mesh, &world->meshes.meshBvh[meshIndex], mesh->triangleCount,
-                    meshShape, otherShape, meshIsA);
+    CollideMeshCore(world, fresh, mesh, &world->meshes.meshBvh[meshIndex], NULL,
+                    mesh->triangleCount, meshShape, otherShape, meshIsA);
 }
 
 // Native heightfield versus convex: clip the convex's reach to a cell
@@ -613,7 +615,7 @@ void m3CollideHeightFieldConvex(m3World* world, m3Manifold* fresh, int32_t hfSha
     m3MeshData window;
     int32_t own = m3HeightFieldWindow(world, hfShape, otherShape, (m3HfCells){cx0, cx1, cz0, cz1},
                                       &buffer, &window);
-    CollideMeshCore(world, fresh, &window, NULL, own, hfShape, otherShape, hfIsA);
+    CollideMeshCore(world, fresh, &window, NULL, &buffer, own, hfShape, otherShape, hfIsA);
 }
 
 // Voxel chunk versus convex: the surface BVH gathers merged
