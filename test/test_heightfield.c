@@ -168,10 +168,8 @@ static void TestRayAndOverlap(void)
     m3ShapeId terrain = NewHeightFieldShape(world, ground, &sd, ramp, 17, 17, 0.5f);
     CHECK(m3Shape_IsValid(world, terrain), "the ray ramp lands");
 
-    // Straight down INSIDE a cell (a ray exactly on a shared corner
-    // can lose the watertight edge test by one float ulp, the same
-    // contract as the mesh path): local x = 4.1 on the y = 0.4 x
-    // plane gives 1.64.
+    // Straight down inside a cell: local x = 4.1 on the y = 0.4 x plane
+    // gives 1.64.
     m3CastHit hit = {0};
     bool landed =
         m3World_CastRayClosest(world, (m3Pos3){0.1, 5.0, 0.05}, (m3Vec3){0.0f, -10.0f, 0.0f},
@@ -473,11 +471,175 @@ static void TestOverlapsReachEveryTriangle(void)
     m3DestroyWorld(world);
 }
 
+// The ground of the edge tests: 32 by 16 cells of bumps, as one mesh, or
+// as two height fields or two voxel chunks side by side at x = 16 cells.
+typedef enum EdgeGround
+{
+    EDGE_MESH,
+    EDGE_FIELDS,
+    EDGE_CHUNKS
+} EdgeGround;
+
+static float Bump(int32_t x, int32_t z)
+{
+    return (float)((x * 37) % 200 + (z * 53) % 300) / 1000.0f;
+}
+
+// A point of the ground's frame in the world.
+static m3Pos3 PlacePoint(m3Pos3 at, m3Quat q, m3Vec3 local)
+{
+    m3Vec3 r = m3RotateVec3(q, local);
+    return (m3Pos3){at.x + (double)r.x, at.y + (double)r.y, at.z + (double)r.z};
+}
+
+static m3World* NewEdgeWorld(EdgeGround kind, m3Pos3 at, m3Quat q, float cell)
+{
+    m3WorldDef wd = m3DefaultWorldDef();
+    wd.voxelCapacity = 2;
+    m3World* world = NewWorld(&wd);
+    m3BodyDef gd = m3DefaultBodyDef();
+    gd.rotation = q;
+    m3ShapeDef sd = m3DefaultShapeDef();
+    if (kind == EDGE_MESH)
+    {
+        static m3Vec3 vertices[33 * 17];
+        static uint16_t indices[32 * 16 * 6];
+        int32_t n = 0;
+        for (int32_t v = 0; v < 33 * 17; ++v)
+        {
+            int32_t x = v % 33;
+            int32_t z = v / 33;
+            vertices[v] = (m3Vec3){(float)x * cell, Bump(x, z) * cell, (float)z * cell};
+            if (x < 32 && z < 16)
+            {
+                const int32_t quad[6] = {v, v + 34, v + 1, v, v + 33, v + 34};
+                for (int32_t k = 0; k < 6; ++k)
+                {
+                    indices[n++] = (uint16_t)quad[k];
+                }
+            }
+        }
+        gd.position = at;
+        NewMeshShape(world, NewBody(world, &gd), &sd, vertices, 33 * 17, indices, n / 3);
+        return world;
+    }
+    for (int32_t side = 0; side < 2; ++side)
+    {
+        gd.position = PlacePoint(at, q, (m3Vec3){(float)(16 * side) * cell, 0.0f, 0.0f});
+        m3BodyId body = NewBody(world, &gd);
+        if (kind == EDGE_FIELDS)
+        {
+            float heights[17 * 17];
+            for (int32_t i = 0; i < 17 * 17; ++i)
+            {
+                heights[i] = Bump(i % 17 + 16 * side, i / 17) * cell;
+            }
+            NewHeightFieldShape(world, body, &sd, heights, 17, 17, cell);
+        }
+        else
+        {
+            static uint8_t voxels[16 * 16 * 16];
+            for (int32_t i = 0; i < 16 * 16 * 16; ++i)
+            {
+                int32_t x = i % 16;
+                int32_t y = i / 16 % 16;
+                voxels[i] = y < 3 + (x * 7 + i / 256 * 5) % 3 ? 1 : 0;
+            }
+            NewVoxelChunkShape(world, body, &sd, voxels, NULL, cell);
+        }
+    }
+    return world;
+}
+
+static uint32_t Roll(uint32_t* state, uint32_t below)
+{
+    *state = *state * 1664525u + 1013904223u;
+    return (*state >> 8) % below;
+}
+
+// Casts rays at points on cell edges and corners, every third on the seam
+// at x = 16 cells and every other one slanted, and counts those that go
+// through. Rays between cells must land wherever they meet the ground.
+static int32_t RaysThroughEdges(EdgeGround kind, m3Pos3 at, m3Quat q, float cell)
+{
+    m3World* world = NewEdgeWorld(kind, at, q, cell);
+    uint32_t state = 11;
+    int32_t through = 0;
+    for (int32_t i = 0; i < 6000; ++i)
+    {
+        float x = (float)(i % 3 == 0 ? 16 : 2 + (int32_t)Roll(&state, 28));
+        float z = (float)(2 + (int32_t)Roll(&state, 12));
+        z += i % 4 == 0 ? 0.0f : (float)Roll(&state, 1000) / 1000.0f;
+        float slantX = i % 2 == 0 ? 0.0f : (float)Roll(&state, 2000) / 1000.0f - 1.0f;
+        float slantZ = i % 2 == 0 ? 0.0f : (float)Roll(&state, 2000) / 1000.0f - 1.0f;
+        m3Vec3 from = {(x + slantX) * cell, 12.0f * cell, (z + slantZ) * cell};
+        m3Vec3 path = {-slantX * cell, -12.0f * cell, -slantZ * cell};
+        m3CastHit hit;
+        if (!m3World_CastRayClosest(world, PlacePoint(at, q, from), m3RotateVec3(q, path),
+                                    m3DefaultQueryFilter(), &hit))
+        {
+            through += 1;
+        }
+    }
+    m3DestroyWorld(world);
+    return through;
+}
+
+static void TestRaysMeetSharedEdges(void)
+{
+    static const m3Quat turn = {0.18257418f, 0.36514837f, 0.54772256f, 0.73029674f};
+    static const EdgeGround kinds[3] = {EDGE_MESH, EDGE_FIELDS, EDGE_CHUNKS};
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        CHECK(RaysThroughEdges(kinds[k], (m3Pos3){0.0, 0.0, 0.0}, m3MakeIdentityQuat(), 1.0f) == 0,
+              "no ray slips between two cells");
+        CHECK(RaysThroughEdges(kinds[k], (m3Pos3){103.3, -20.1, 77.7}, turn, 0.1f) == 0,
+              "nor when the ground is turned");
+    }
+}
+
+// A hole is open inside its cell. Its edges and corners are the ground's
+// beside it, and from below no edge stops a ray.
+static void TestRaysAtAHolesEdge(void)
+{
+    m3WorldDef wd = m3DefaultWorldDef();
+    m3World* world = NewWorld(&wd);
+    m3BodyDef gd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    static const float heights[9 * 9];
+    m3ShapeId field = NewHeightFieldShape(world, NewBody(world, &gd), &sd, heights, 9, 9, 1.0f);
+    uint8_t cells[8 * 8] = {0};
+    cells[4 * 8 + 4] = M3_HEIGHTFIELD_HOLE;
+    m3HeightFieldShape_SetMaterials(world, field, NULL, 0, cells);
+    static const struct
+    {
+        double x;
+        double z;
+        bool ground;
+    } points[9] = {{4.5, 4.5, false}, {4.001, 4.999, false}, {4.999, 4.001, false},
+                   {4.0, 4.5, true},  {5.0, 4.5, true},      {4.5, 4.0, true},
+                   {4.5, 5.0, true},  {4.0, 4.0, true},      {5.0, 5.0, true}};
+    for (int32_t i = 0; i < 9; ++i)
+    {
+        m3CastHit hit;
+        CHECK(m3World_CastRayClosest(world, (m3Pos3){points[i].x, 3.0, points[i].z},
+                                     (m3Vec3){0.0f, -6.0f, 0.0f}, m3DefaultQueryFilter(),
+                                     &hit) == points[i].ground,
+              "a ray falls into the hole and lands on its edges");
+        CHECK(!m3World_CastRayClosest(world, (m3Pos3){points[i].x, -3.0, points[i].z},
+                                      (m3Vec3){0.0f, 6.0f, 0.0f}, m3DefaultQueryFilter(), &hit),
+              "and passes the ground from below");
+    }
+    m3DestroyWorld(world);
+}
+
 int main(void)
 {
     TestCreateAndWalls();
     TestContacts();
     TestRayAndOverlap();
+    TestRaysMeetSharedEdges();
+    TestRaysAtAHolesEdge();
     TestCastsMeetTheGrid();
     TestFastBodiesAndCharactersStayOnTheGrid();
     TestMovedAndTurnedFields();

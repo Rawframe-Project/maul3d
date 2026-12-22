@@ -710,11 +710,41 @@ static Cast AddVehicles(m3World* world, double ox, double oz)
     return cast;
 }
 
+// A bumpy height field and a car that rolls over it, its wheels set down
+// on the cells' corners: a wheel's ray that meets an edge gives the same
+// bits everywhere.
+static void AddFieldCar(m3World* world)
+{
+    m3ShapeDef sd = m3DefaultShapeDef();
+    static float heights[17 * 17];
+    for (int32_t i = 0; i < 17 * 17; ++i)
+    {
+        heights[i] = 0.02f * (float)((i % 17 * 7 + i / 17 * 3) % 5);
+    }
+    NewHeightFieldShape(world, AddBody(world, m3_staticBody, 40.0, 1.0, 0.0), &sd, heights, 17, 17,
+                        0.5f);
+    m3BodyId chassis = AddBody(world, m3_dynamicBody, 42.0, 1.8, 4.0);
+    sd.density = 300.0f;
+    NewBoxShape(world, chassis, &sd, (m3Vec3){1.0f, 0.25f, 0.5f});
+    m3VehicleDef vd = m3DefaultVehicleDef();
+    vd.chassisId = chassis;
+    vd.wheelCount = 4;
+    for (int32_t w = 0; w < 4; ++w)
+    {
+        vd.wheels[w].anchor =
+            (m3Vec3){(w & 1) != 0 ? 1.0f : -1.0f, -0.25f, (w & 2) != 0 ? 0.5f : -0.5f};
+        vd.wheels[w].driven = true;
+    }
+    m3VehicleId car = NewVehicle(world, &vd);
+    m3Vehicle_SetCommands(world, car, 0.2f, 0.0f, 0.0f);
+}
+
 static uint64_t SceneVehicles(void)
 {
     m3World* world = MakeWorld(0);
     AddGround(world);
     Cast cast = AddVehicles(world, 0.0, 0.0);
+    AddFieldCar(world);
     StepN(world, 60);
     m3Vehicle_SetCommands(world, cast.car, 0.6f, 0.8f, 0.0f);
     for (int32_t i = 0; i < 240; ++i)
