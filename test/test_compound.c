@@ -189,10 +189,11 @@ static void TestSweepSeesOffsets(void)
     }
 }
 
-// A dumbbell slides along a wall at half a meter a second, turning slowly.
-// Its center of mass lies in neither of its boxes. It is not fast, so the
-// sweep never holds it back: each step takes it as far as its speed says.
-static void TestSlowCompoundLosesNoStep(void)
+// The most a step falls short of a body's velocity while it slides along a
+// wall at half a meter a second, turning slowly. A dumbbell, whose center of
+// mass lies in neither of its boxes, or a plank 6 cm thick, which counts as
+// fast.
+static double MostLostAtWall(bool plank)
 {
     m3WorldDef def = m3DefaultWorldDef();
     m3World* world = NewWorld(&def);
@@ -205,27 +206,38 @@ static void TestSlowCompoundLosesNoStep(void)
     sd.localPosition = (m3Vec3){0.0f, 2.0f, -3.0f};
     NewBoxShape(world, ground, &sd, (m3Vec3){20.0f, 2.0f, 0.5f});
     bd.type = m3_dynamicBody;
-    bd.position = (m3Pos3){0.0, 0.22, -1.6};
+    bd.position = (m3Pos3){0.0, plank ? 0.05 : 0.22, -1.6};
     bd.linearVelocity = (m3Vec3){0.5f, 0.0f, -0.3f};
     bd.angularVelocity = (m3Vec3){0.0f, 0.4f, 0.0f};
-    m3BodyId dumbbell = NewBody(world, &bd);
-    for (int32_t end = 0; end < 2; ++end)
+    m3BodyId body = NewBody(world, &bd);
+    if (plank)
+    {
+        sd.localPosition = (m3Vec3){0.0f, 0.0f, 0.0f};
+        NewBoxShape(world, body, &sd, (m3Vec3){0.5f, 0.03f, 0.5f});
+    }
+    for (int32_t end = 0; end < 2 && !plank; ++end)
     {
         sd.localPosition = (m3Vec3){end == 0 ? -0.5f : 0.5f, 0.0f, 0.0f};
-        NewBoxShape(world, dumbbell, &sd, (m3Vec3){0.2f, 0.2f, 0.2f});
+        NewBoxShape(world, body, &sd, (m3Vec3){0.2f, 0.2f, 0.2f});
     }
     double worst = 0.0;
-    double x = m3Body_GetPosition(world, dumbbell).x;
+    double x = m3Body_GetPosition(world, body).x;
     for (int32_t i = 0; i < 300; ++i)
     {
         (void)m3World_Step(world, 1.0f / 60.0f, 4);
-        double now = m3Body_GetPosition(world, dumbbell).x;
-        double wanted = (double)m3Body_GetLinearVelocity(world, dumbbell).x / 60.0;
+        double now = m3Body_GetPosition(world, body).x;
+        double wanted = (double)m3Body_GetLinearVelocity(world, body).x / 60.0;
         worst = fmax(worst, fabs(wanted - (now - x)));
         x = now;
     }
-    CHECK(worst < 0.002, "a slow compound at a wall loses no step");
     m3DestroyWorld(world);
+    return worst;
+}
+
+static void TestSlidingAtAWallLosesNoStep(void)
+{
+    CHECK(MostLostAtWall(false) < 0.002, "a dumbbell at a wall loses no step");
+    CHECK(MostLostAtWall(true) < 0.002, "nor does a thin plank");
 }
 
 // A cast onto a shape its def moves and turns on its body answers as the
@@ -578,7 +590,7 @@ int main(void)
     TestOffsetEquivalence();
     TestDumbbellInertia();
     TestSweepSeesOffsets();
-    TestSlowCompoundLosesNoStep();
+    TestSlidingAtAWallLosesNoStep();
     TestCastsSeeOffsets();
     TestRotatedOffsetRests();
     TestQueriesSeeOffsets();
