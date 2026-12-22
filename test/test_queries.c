@@ -489,6 +489,122 @@ static void TestPointAndOverlaps(void)
     m3DestroyWorld(world);
 }
 
+// Whether a small sphere on top of a body and a short ray through its top
+// find it: neither reaches a place it was at before.
+M3_NODISCARD static bool FoundAt(m3World* world, m3Pos3 center, double top)
+{
+    m3ShapeId id;
+    m3CastHit hit;
+    m3Pos3 above = {center.x, center.y + top + 0.01, center.z};
+    return m3World_OverlapSphere(world, above, 0.03f, m3DefaultQueryFilter(), &id, 1) == 1 &&
+           m3World_CastRayClosest(world, above, (m3Vec3){0.0f, -0.02f, 0.0f},
+                                  m3DefaultQueryFilter(), &hit);
+}
+
+// Queries find a body where it is: after a step at any speed, a shot across
+// a car's front included, after a teleport, a new size and a character's
+// moves.
+static void TestQueriesFindMovedBodies(void)
+{
+    const float speeds[] = {1.0f, 5.0f, 30.0f, 300.0f};
+    for (int32_t k = 0; k < 8; ++k)
+    {
+        m3WorldDef def = m3DefaultWorldDef();
+        m3World* world = NewWorld(&def);
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = k < 4 ? m3_kinematicBody : m3_dynamicBody;
+        bd.gravityScale = 0.0f;
+        bd.linearVelocity = (m3Vec3){speeds[k % 4], 0.5f * speeds[k % 4], 0.0f};
+        m3BodyId car = NewBody(world, &bd);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        NewBoxShape(world, car, &sd, (m3Vec3){2.0f, 0.5f, 1.0f});
+        int32_t missed = 0;
+        for (int32_t i = 0; i < 60; ++i)
+        {
+            (void)m3World_Step(world, 1.0f / 60.0f, 4);
+            m3Pos3 p = m3Body_GetPosition(world, car);
+            missed += !FoundAt(world, p, 0.5);
+            // Across the front, 5 cm behind the bumper.
+            m3CastHit hit;
+            m3Pos3 from = {p.x + 1.95, p.y, p.z - 5.0};
+            missed += !m3World_CastRayClosest(world, from, (m3Vec3){0.0f, 0.0f, 10.0f},
+                                              m3DefaultQueryFilter(), &hit);
+        }
+        CHECK(missed == 0, "queries after a step find a fast body");
+        m3DestroyWorld(world);
+    }
+
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.type = m3_dynamicBody;
+    m3BodyId ball = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3Sphere small = {{0.0f, 0.0f, 0.0f}, 0.5f};
+    m3Sphere large = {{0.0f, 0.0f, 0.0f}, 2.0f};
+    m3ShapeId shape;
+    CHECK(m3CreateSphereShape(world, ball, &sd, &small, &shape) == m3_success, "a ball");
+    m3Pos3 there = {20.0, 5.0, 0.0};
+    m3Body_SetTransform(world, ball, there, (m3Quat){0.0f, 0.0f, 0.0f, 1.0f});
+    CHECK(FoundAt(world, there, 0.5), "a teleported body is found at once");
+    CHECK(m3Shape_SetSphere(world, shape, &large) == m3_success, "it grows");
+    CHECK(FoundAt(world, there, 2.0), "and is found at its new size");
+
+    m3CharacterDef cd = m3DefaultCharacterDef();
+    cd.position = (m3Pos3){0.0, 50.0, 0.0};
+    m3CharacterId hero;
+    CHECK(m3CreateCharacter(world, &cd, &hero) == m3_success, "a character");
+    int32_t missed = 0;
+    for (int32_t i = 0; i < 20; ++i)
+    {
+        m3Character_Move(world, hero, (m3Vec3){0.17f, 0.0f, 0.0f});
+        missed += !FoundAt(world, m3Character_GetPosition(world, hero), 0.9);
+    }
+    CHECK(missed == 0, "a character is found after each of its moves");
+    m3DestroyWorld(world);
+}
+
+// A world restored right after a step in which fast bodies left their boxes
+// goes on exactly as the one it came from, queries in between or not.
+static void TestMovedBoxesRollBack(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3World* twin = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){40.0f, 0.5f, 40.0f});
+    for (int32_t i = 0; i < 24; ++i)
+    {
+        // Two rows that shoot through each other.
+        float side = i % 2 == 0 ? 1.0f : -1.0f;
+        bd.type = i % 5 == 0 ? m3_kinematicBody : m3_dynamicBody;
+        bd.position = (m3Pos3){-12.0 * (double)side, 1.2, (double)(i / 2) - 6.0};
+        bd.linearVelocity = (m3Vec3){side * (float)(4 + i), 0.0f, 0.0f};
+        NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){0.4f, 0.4f, 0.4f});
+    }
+    int64_t bytes = m3World_GetSnapshotSize(world);
+    void* image = malloc((size_t)bytes);
+    CHECK(image != NULL, "room for the snapshot");
+    for (int32_t i = 0; i < 90 && image != NULL; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        if (i % 9 == 0)
+        {
+            CHECK(Snapshot(world, image, bytes) == bytes, "a snapshot after the step");
+            CHECK(Restore(twin, image, bytes), "restores");
+        }
+        else
+        {
+            (void)m3World_Step(twin, 1.0f / 60.0f, 4);
+        }
+        CHECK(m3World_Hash(world) == m3World_Hash(twin), "the twin goes the same way");
+    }
+    free(image);
+    m3DestroyWorld(twin);
+    m3DestroyWorld(world);
+}
+
 static void TestSensorPassThrough(void)
 {
     // A ball falls THROUGH a static sensor box: begin fires on
@@ -1678,6 +1794,8 @@ int main(void)
     TestPointTakesFilter();
     TestPointSkipsDisabledBodies();
     TestGenericCasts();
+    TestQueriesFindMovedBodies();
+    TestMovedBoxesRollBack();
     TestSensorPassThrough();
     TestSensorEventRoles();
     TestSensorSleepAndBullets();

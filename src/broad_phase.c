@@ -596,8 +596,6 @@ void m3RestartSeams(m3World* world, int32_t shape)
     {
         return;
     }
-    // A field whose box in the tree is out of date has moved since the
-    // last step, which restarted it already.
     m3FreezeCtx ctx;
     ctx.world = world;
     ctx.self = shape;
@@ -727,6 +725,41 @@ void m3ForgetFrozenPairs(m3World* world, int32_t shape)
     }
 }
 
+// Moves a shape's leaf once its bounds have left the leaf's box. It goes in
+// FAT, like creation does: a tight box would make every moving shape leave
+// its own again the very next step (a remove, an insert, and a rebalance
+// per shape per step), and approaching bodies could not pair until their
+// exact boxes touched, without the speculative window the solver is built
+// around.
+static void RefreshProxy(m3World* world, int32_t shape, const m3Aabb3d* tight)
+{
+    int32_t proxy = world->broadphase.proxyIds[shape];
+    if (m3TreeContains(&world->broadphase.tree, proxy, tight->lo, tight->hi))
+    {
+        return;
+    }
+    m3Aabb3d fat = *tight;
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        fat.lo[k] -= (double)M3_TREE_MARGIN;
+        fat.hi[k] += (double)M3_TREE_MARGIN;
+    }
+    m3TreeMove(&world->broadphase.tree, proxy, fat.lo, fat.hi);
+    world->broadphase.moved[shape] = 1;
+}
+
+void m3RefreshBodyProxies(m3World* world, int32_t body)
+{
+    for (int32_t s = world->bodies.bodyShapeHead[body]; s != -1; s = world->shapes.shapeNext[s])
+    {
+        if (world->broadphase.proxyIds[s] != M3_TREE_NULL)
+        {
+            m3Aabb3d tight = m3ShapeBounds(world, s);
+            RefreshProxy(world, s, &tight);
+        }
+    }
+}
+
 void m3UpdatePairs(m3World* world)
 {
     // Once a step, not after every move: a full walk per insert would
@@ -800,30 +833,12 @@ void m3UpdatePairs(m3World* world)
             world->broadphase.proxyIds[i] == M3_TREE_NULL ||
             world->bodies.awake[world->shapes.shapeBody[i]] == 0)
         {
-            // A frozen body cannot escape its own fat leaf: the
-            // refresh was a no-op for it every step it slept.
+            // A frozen body stays in its leaf: the step that froze it
+            // brought the leaf along.
             continue;
         }
         m3Aabb3d tight = cache != NULL ? cache[i] : m3ShapeBounds(world, i);
-        if (!m3TreeContains(&world->broadphase.tree, world->broadphase.proxyIds[i], tight.lo,
-                            tight.hi))
-        {
-            // Reinsert FAT, like creation does. A tight box would
-            // make every moving shape escape its own proxy again the
-            // very next step (a remove, an insert, and a rebalance
-            // per shape per step), and, worse, approaching bodies
-            // could not pair until their exact boxes touched: the
-            // speculative contact window the solver is built around
-            // would vanish for every shape that had ever moved.
-            m3Aabb3d fat = tight;
-            for (int32_t k = 0; k < 3; ++k)
-            {
-                fat.lo[k] -= (double)M3_TREE_MARGIN;
-                fat.hi[k] += (double)M3_TREE_MARGIN;
-            }
-            m3TreeMove(&world->broadphase.tree, world->broadphase.proxyIds[i], fat.lo, fat.hi);
-            world->broadphase.moved[i] = 1;
-        }
+        RefreshProxy(world, i, &tight);
     }
 
     m3RebuildWornTree(world);
