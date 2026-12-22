@@ -200,29 +200,14 @@ static m3RayLocalHit RayHull(m3Vec3 o, m3Vec3 d, const m3HullData* hull)
     return out;
 }
 
-// How far a ray reaches in a shape's frame: the box of its segment, wider
-// by the slack, and the slack, how far rounding can move a point. The
-// slack covers the rounding of the origin into the frame, and of a vertex
-// into the plane a TriangleRay sees, each a few units in the last place of
-// the sizes in play; extent is the largest coordinate of the surface.
-typedef struct RayReach
+// How far rounding can move a point of a ray in a shape's frame, in
+// meters: the origin rounds into the frame, and a vertex into the plane a
+// TriangleRay sees, each by a few units in the last place of the sizes in
+// play. extent is the largest coordinate of the surface.
+static float RaySlack(m3Vec3 o, float extent)
 {
-    float slack; // meters
-    m3Vec3 lo;
-    m3Vec3 hi;
-} RayReach;
-
-static RayReach MakeRayReach(m3Vec3 o, m3Vec3 d, float extent)
-{
-    const float unit = 4.0f * FLT_EPSILON;
-    m3Vec3 end = m3Add3(o, d);
-    RayReach reach;
-    reach.slack = unit * (extent + m3MaxF(m3AbsF(o.x), m3MaxF(m3AbsF(o.y), m3AbsF(o.z))));
-    m3Vec3 pad = {reach.slack + unit * m3AbsF(end.x), reach.slack + unit * m3AbsF(end.y),
-                  reach.slack + unit * m3AbsF(end.z)};
-    reach.lo = m3Sub3((m3Vec3){m3MinF(o.x, end.x), m3MinF(o.y, end.y), m3MinF(o.z, end.z)}, pad);
-    reach.hi = m3Add3((m3Vec3){m3MaxF(o.x, end.x), m3MaxF(o.y, end.y), m3MaxF(o.z, end.z)}, pad);
-    return reach;
+    float size = extent + m3MaxF(m3AbsF(o.x), m3MaxF(m3AbsF(o.y), m3AbsF(o.z)));
+    return 4.0f * FLT_EPSILON * size;
 }
 
 // A coordinate on the border of a grid, 0 or end, moved outward by the
@@ -296,10 +281,11 @@ static m3RayLocalHit RayVoxel(m3Vec3 o, m3Vec3 d, const m3VoxelSurface* surface,
 {
     m3RayLocalHit best = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
     float size = (float)M3_VOXEL_DIM * cellSize;
-    RayReach reach = MakeRayReach(o, d, size);
-    float slack = m3MinF(reach.slack, 0.25f * cellSize);
+    float slack = RaySlack(o, size);
+    m3SurfacePath path = {o, m3Add3(o, d), 2.0f * slack, 1.0f};
+    slack = m3MinF(slack, 0.25f * cellSize);
     m3MeshBvhHits gather;
-    m3MeshBvhGather(&surface->bvh, reach.lo, reach.hi, &gather);
+    m3MeshBvhGatherPath(&surface->bvh, &path, &gather);
     for (int32_t g = m3MeshBvhFirstHit(&gather); g >= 0; g = m3MeshBvhNextHit(&gather, g))
     {
         m3Vec3 lo;
@@ -399,15 +385,16 @@ static float BoxExtent(m3Vec3 lo, m3Vec3 hi)
     return m3MaxF(far.x, m3MaxF(far.y, far.z));
 }
 
-// Mesh: the triangles whose boxes the segment's meets, front faces only, in
-// ascending order, so the lower triangle wins a tie.
+// Mesh: the triangles along the ray, front faces only, in ascending order,
+// so the lower triangle wins a tie.
 static m3RayLocalHit RayMesh(m3Vec3 o, m3Vec3 d, const m3MeshData* mesh, const m3MeshBvh* bvh)
 {
     m3RayLocalHit best = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
     TriangleRay ray = MakeTriangleRay(o, d);
-    RayReach reach = MakeRayReach(o, d, BoxExtent(bvh->rootLo, bvh->rootHi));
+    float slack = RaySlack(o, BoxExtent(bvh->rootLo, bvh->rootHi));
+    m3SurfacePath path = {o, m3Add3(o, d), 2.0f * slack, 1.0f};
     m3MeshBvhHits gather;
-    m3MeshBvhGather(bvh, reach.lo, reach.hi, &gather);
+    m3MeshBvhGatherPath(bvh, &path, &gather);
     for (int32_t t = m3MeshBvhFirstHit(&gather); t >= 0; t = m3MeshBvhNextHit(&gather, t))
     {
         if (RayTriangle(&ray, mesh->vertices[mesh->indices[3 * t + 0]],
@@ -420,60 +407,53 @@ static m3RayLocalHit RayMesh(m3Vec3 o, m3Vec3 d, const m3MeshData* mesh, const m
     return best;
 }
 
-// The two triangles of a height field's cell, the field's border at 0 and
-// end widened by the slack.
-static void RayCell(const TriangleRay* ray, const m3HeightFieldData* hf, int32_t cx, int32_t cz,
-                    float slack, m3RayLocalHit* best)
+// A ray over a height field: its path over the cells, cut at the best hit
+// so far, and the cell being tried.
+typedef struct FieldRay
 {
+    TriangleRay ray;
+    const m3HeightFieldData* hf;
+    m3SurfacePath path;
+    float slack;
+    int32_t cell;
+    m3RayLocalHit best;
+} FieldRay;
+
+// One triangle of a cell, the field's border at 0 and its far end widened
+// by the slack.
+M3_NODISCARD static bool RayFieldTriangle(const m3Vec3 tri[3], void* context)
+{
+    FieldRay* field = (FieldRay*)context;
+    const m3HeightFieldData* hf = field->hf;
     float endX = (float)(hf->nx - 1) * hf->cellSize;
     float endZ = (float)(hf->nz - 1) * hf->cellSize;
-    m3Vec3 cell[2][3];
-    m3HeightFieldCellTris(hf, cx, cz, cell);
-    for (int32_t t = 0; t < 2; ++t)
+    m3Vec3 v[3];
+    for (int32_t k = 0; k < 3; ++k)
     {
-        for (int32_t k = 0; k < 3; ++k)
-        {
-            cell[t][k].x = WidenBorder(cell[t][k].x, endX, slack);
-            cell[t][k].z = WidenBorder(cell[t][k].z, endZ, slack);
-        }
-        if (RayTriangle(ray, cell[t][0], cell[t][1], cell[t][2], best))
-        {
-            best->material = hf->materialCount > 0 ? m3HeightFieldCellByte(hf, cx, cz) : 0;
-        }
+        v[k] = (m3Vec3){WidenBorder(tri[k].x, endX, field->slack), tri[k].y,
+                        WidenBorder(tri[k].z, endZ, field->slack)};
     }
+    if (RayTriangle(&field->ray, v[0], v[1], v[2], &field->best))
+    {
+        field->best.material = hf->materialCount > 0 ? hf->cellMaterials[field->cell] : 0;
+        field->path.until = field->best.fraction;
+    }
+    return true;
 }
 
-// Height field: the cells the segment's box covers, on either side of an
-// edge it lies on. A hole lets the ray pass.
+// Height field: the triangles of the cells along the ray, on either side
+// of an edge it lies on, in ascending cell order. A hole lets it pass.
 static m3RayLocalHit RayHeightField(m3Vec3 o, m3Vec3 d, const m3HeightFieldData* hf)
 {
-    m3RayLocalHit best = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
-    float endX = (float)(hf->nx - 1) * hf->cellSize;
-    float endZ = (float)(hf->nz - 1) * hf->cellSize;
-    TriangleRay ray = MakeTriangleRay(o, d);
-    RayReach reach = MakeRayReach(
-        o, d, BoxExtent((m3Vec3){0.0f, hf->minHeight, 0.0f}, (m3Vec3){endX, hf->maxHeight, endZ}));
-    float slack = m3MinF(reach.slack, 0.25f * hf->cellSize);
-    float inv = 1.0f / hf->cellSize;
-    int32_t cx0 = m3CellFromF(floorf(reach.lo.x * inv), 2.0e9f);
-    int32_t cx1 = m3CellFromF(floorf(reach.hi.x * inv), -2.0e9f);
-    int32_t cz0 = m3CellFromF(floorf(reach.lo.z * inv), 2.0e9f);
-    int32_t cz1 = m3CellFromF(floorf(reach.hi.z * inv), -2.0e9f);
-    cx0 = cx0 < 0 ? 0 : cx0;
-    cz0 = cz0 < 0 ? 0 : cz0;
-    cx1 = cx1 > hf->nx - 2 ? hf->nx - 2 : cx1;
-    cz1 = cz1 > hf->nz - 2 ? hf->nz - 2 : cz1;
-    for (int32_t cz = cz0; cz <= cz1; ++cz)
-    {
-        for (int32_t cx = cx0; cx <= cx1; ++cx)
-        {
-            if (m3HeightFieldCellOpen(hf, cx, cz))
-            {
-                RayCell(&ray, hf, cx, cz, slack, &best);
-            }
-        }
-    }
-    return best;
+    m3Vec3 lo = {0.0f, hf->minHeight, 0.0f};
+    m3Vec3 hi = {(float)(hf->nx - 1) * hf->cellSize, hf->maxHeight,
+                 (float)(hf->nz - 1) * hf->cellSize};
+    float slack = RaySlack(o, BoxExtent(lo, hi));
+    FieldRay field = {.ray = MakeTriangleRay(o, d), .hf = hf};
+    field.path = (m3SurfacePath){o, m3Add3(o, d), 2.0f * slack, 1.0f};
+    field.slack = m3MinF(slack, 0.25f * hf->cellSize);
+    m3HeightFieldVisitPath(hf, &field.path, RayFieldTriangle, &field, &field.cell);
+    return field.best;
 }
 
 typedef struct m3RayCastContext
