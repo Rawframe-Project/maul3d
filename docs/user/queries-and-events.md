@@ -32,7 +32,9 @@ if (found)
   `m3World_TestPoint` about containment instead. A ray that meets a
   mesh, a height field or a voxel chunk exactly on an edge or a corner
   of its triangles or cells hits one of the faces there, never none, and
-  so it does on the border between two height fields or two chunks.
+  so it does on the border between two height fields or two chunks. On
+  the border between two meshes, turned ones above all, a ray can still
+  pass by a rounding: make one mesh of ground that has to be closed.
 - **Shape casts.** `m3World_CastSphereClosest`,
   `m3World_CastCapsuleClosest`, `m3World_CastBoxClosest` (a centre,
   half extents and a rotation) and `m3World_CastHullClosest` (the hull

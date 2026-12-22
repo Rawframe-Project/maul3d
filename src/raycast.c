@@ -345,17 +345,33 @@ static SeenVertex SeeVertex(const TriangleRay* ray, m3Vec3 v)
                         (double)(float)(y - ray->shear[1] * depth), depth};
 }
 
+// Twice the area between the ray and an edge from p to q, positive when the
+// ray is on the inner side, and 0 when it is outside by at most widen.
+static double EdgeWeight(SeenVertex p, SeenVertex q, float widen)
+{
+    double w = p.x * q.y - p.y * q.x;
+    if (w >= 0.0 || widen == 0.0f)
+    {
+        return w;
+    }
+    double dx = q.x - p.x;
+    double dy = q.y - p.y;
+    double miss = (double)widen * (double)widen * (dx * dx + dy * dy);
+    return w * w <= miss ? 0.0 : w;
+}
+
 // Keeps the triangle's hit when it is a front face the ray meets, edges and
-// corners included, before the best hit so far.
+// corners included, before the best hit so far. The ray may pass outside
+// an edge by widen, in meters.
 M3_NODISCARD static bool RayTriangle(const TriangleRay* ray, m3Vec3 a, m3Vec3 b, m3Vec3 c,
-                                     m3RayLocalHit* best)
+                                     float widen, m3RayLocalHit* best)
 {
     SeenVertex sa = SeeVertex(ray, a);
     SeenVertex sb = SeeVertex(ray, b);
     SeenVertex sc = SeeVertex(ray, c);
-    double wa = sb.x * sc.y - sb.y * sc.x;
-    double wb = sc.x * sa.y - sc.y * sa.x;
-    double wc = sa.x * sb.y - sa.y * sb.x;
+    double wa = EdgeWeight(sb, sc, widen);
+    double wb = EdgeWeight(sc, sa, widen);
+    double wc = EdgeWeight(sa, sb, widen);
     if (!(wa >= 0.0 && wb >= 0.0 && wc >= 0.0))
     {
         return false; // outside, or a back face
@@ -385,24 +401,71 @@ static float BoxExtent(m3Vec3 lo, m3Vec3 hi)
     return m3MaxF(far.x, m3MaxF(far.y, far.z));
 }
 
-// Mesh: the triangles along the ray, front faces only, in ascending order,
-// so the lower triangle wins a tie.
+// Whether a triangle is no wider than width, all its corners on one line
+// but for rounding. Exporters close a T-junction with such a triangle.
+M3_NODISCARD static bool ThinTriangle(m3Vec3 a, m3Vec3 b, m3Vec3 c, float width)
+{
+    const double u[3] = {(double)b.x - (double)a.x, (double)b.y - (double)a.y,
+                         (double)b.z - (double)a.z};
+    const double v[3] = {(double)c.x - (double)a.x, (double)c.y - (double)a.y,
+                         (double)c.z - (double)a.z};
+    double nx = u[1] * v[2] - u[2] * v[1];
+    double ny = u[2] * v[0] - u[0] * v[2];
+    double nz = u[0] * v[1] - u[1] * v[0];
+    double uu = u[0] * u[0] + u[1] * u[1] + u[2] * u[2];
+    double vv = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+    double uv = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+    double ww = uu + vv - 2.0 * uv;
+    double longest = uu > vv ? (uu > ww ? uu : ww) : (vv > ww ? vv : ww);
+    return nx * nx + ny * ny + nz * nz <= (double)width * (double)width * longest;
+}
+
+// The gathered triangles, front faces only, in ascending order, so the
+// lower triangle wins a tie. A thin one has no normal to give and only
+// says so: true when one took the ray before the triangles tried so far.
+M3_NODISCARD static bool RayTriangles(const TriangleRay* ray, const m3MeshData* mesh,
+                                      const m3MeshBvhHits* gather, float thin, float widen,
+                                      m3RayLocalHit* best)
+{
+    bool thinFirst = false;
+    for (int32_t t = m3MeshBvhFirstHit(gather); t >= 0; t = m3MeshBvhNextHit(gather, t))
+    {
+        m3Vec3 a = mesh->vertices[mesh->indices[3 * t + 0]];
+        m3Vec3 b = mesh->vertices[mesh->indices[3 * t + 1]];
+        m3Vec3 c = mesh->vertices[mesh->indices[3 * t + 2]];
+        m3RayLocalHit hit = *best;
+        if (!RayTriangle(ray, a, b, c, widen, &hit))
+        {
+            continue;
+        }
+        if (ThinTriangle(a, b, c, thin))
+        {
+            thinFirst = true;
+            continue;
+        }
+        *best = hit;
+        best->material = mesh->triMaterials[t];
+    }
+    return thinFirst;
+}
+
+// Mesh: the triangles along the ray. Where a thin one takes it first, the
+// triangles beside that one answer, each reaching over it, so the junction
+// it closes stays closed.
 static m3RayLocalHit RayMesh(m3Vec3 o, m3Vec3 d, const m3MeshData* mesh, const m3MeshBvh* bvh)
 {
-    m3RayLocalHit best = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
     TriangleRay ray = MakeTriangleRay(o, d);
-    float slack = RaySlack(o, BoxExtent(bvh->rootLo, bvh->rootHi));
-    m3SurfacePath path = {o, m3Add3(o, d), 2.0f * slack, 1.0f};
+    float extent = BoxExtent(bvh->rootLo, bvh->rootHi);
+    float thin = 4.0f * FLT_EPSILON * extent;
+    float slack = RaySlack(o, extent); // no less than thin
+    m3SurfacePath path = {o, m3Add3(o, d), 4.0f * slack, 1.0f};
     m3MeshBvhHits gather;
     m3MeshBvhGatherPath(bvh, &path, &gather);
-    for (int32_t t = m3MeshBvhFirstHit(&gather); t >= 0; t = m3MeshBvhNextHit(&gather, t))
+    m3RayLocalHit best = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
+    if (RayTriangles(&ray, mesh, &gather, thin, 0.0f, &best))
     {
-        if (RayTriangle(&ray, mesh->vertices[mesh->indices[3 * t + 0]],
-                        mesh->vertices[mesh->indices[3 * t + 1]],
-                        mesh->vertices[mesh->indices[3 * t + 2]], &best))
-        {
-            best.material = mesh->triMaterials[t];
-        }
+        best = (m3RayLocalHit){0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
+        (void)RayTriangles(&ray, mesh, &gather, thin, 3.0f * slack, &best);
     }
     return best;
 }
@@ -433,7 +496,7 @@ M3_NODISCARD static bool RayFieldTriangle(const m3Vec3 tri[3], void* context)
         v[k] = (m3Vec3){WidenBorder(tri[k].x, endX, field->slack), tri[k].y,
                         WidenBorder(tri[k].z, endZ, field->slack)};
     }
-    if (RayTriangle(&field->ray, v[0], v[1], v[2], &field->best))
+    if (RayTriangle(&field->ray, v[0], v[1], v[2], 0.0f, &field->best))
     {
         field->best.material = hf->materialCount > 0 ? hf->cellMaterials[field->cell] : 0;
         field->path.until = field->best.fraction;
