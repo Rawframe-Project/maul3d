@@ -7,6 +7,13 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.8.4](https://github.com/Rawframe-Project/maul3d/compare/v1.8.3...v1.8.4) (2026-12-22)
+
+
+### Fixed
+
+* **query:** queries find a body where it is after a step ([#551](https://github.com/Rawframe-Project/maul3d/issues/551)) ([bcb8d81](https://github.com/Rawframe-Project/maul3d/commit/bcb8d81d7414ee67ae1ec6cfb88e421a8d06bdef))
+
 ## [1.8.3](https://github.com/Rawframe-Project/maul3d/compare/v1.8.2...v1.8.3) (2026-12-22)
 
 This release keeps bodies on the ground. In 1.8.2 a small or thin body that
