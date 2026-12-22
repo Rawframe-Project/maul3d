@@ -112,8 +112,13 @@ bounds still set.
 Two chunks weld when both stand in the world with exactly the identity
 rotation, they have the same cell size, and one sits exactly one chunk
 width from the other along a single axis. Their offsets count, so a
-level's chunks can share one body, and a chunk that `m3Body_SetTransform`
-moves welds anew where it lands. The faces they share then
+level's chunks can share one body, wherever it stands, and a chunk that
+`m3Body_SetTransform` moves welds anew where it lands. An offset is a
+float, so chunks on one body need a cell size whose multiples a float
+holds exactly, such as 1, 0.5 or 0.25. With one such as 0.1, give each
+chunk a body of its own at a whole multiple of
+`(double)(16 * cellSize)`: a body's position is a double and holds it.
+The faces they share then
 count as inside, so a ball rolls across the seam without a bump.
 Chunks that are rotated or off by any amount still collide, but do
 not weld.

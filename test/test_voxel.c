@@ -13,6 +13,7 @@
 #include "helpers.h"
 #include "test_harness.h"
 #include "voxel.h"
+#include "voxel_coverage.h"
 #include "world.h"
 #include "world_internal.h"
 
@@ -805,6 +806,28 @@ static void TestWeldsFollowTheChunks(void)
     sd.localPosition = (m3Vec3){16.0f, 0.0f, 0.0f};
     NewVoxelChunkShape(world, level, &sd, voxels, NULL, 1.0f);
     CHECK(WeldedTowardX(world, a), "chunks side by side on one body weld");
+    // Wherever the body stands: at 0.9 the second chunk's place, 16.9, is a
+    // rounding short of one width from the first.
+    static const double kPlaces[4] = {0.9, -1234.7, 1.0e6 + 0.3, 0.0};
+    for (int32_t i = 0; i < 4; ++i)
+    {
+        m3Body_SetTransform(world, level, (m3Pos3){kPlaces[i], 0.1, 0.0}, m3MakeIdentityQuat());
+        CHECK(WeldedTowardX(world, a), "and keep the weld when the body moves");
+        m3Body_SetTransform(world, level, (m3Pos3){kPlaces[i], 0.1, 0.0},
+                            (m3Quat){0.0f, 0.70710678f, 0.0f, 0.70710678f});
+        CHECK(!WeldedTowardX(world, a), "a turned body's chunks do not weld");
+        m3Body_SetTransform(world, level, (m3Pos3){kPlaces[i], 0.1, 0.0}, m3MakeIdentityQuat());
+        CHECK(WeldedTowardX(world, a), "and do again when it turns back");
+    }
+    m3BodyDef away = m3DefaultBodyDef();
+    away.position = (m3Pos3){0.9, 50.0, 0.0};
+    m3BodyId other = NewBody(world, &away);
+    DestroyBody(world, level);
+    sd.localPosition = (m3Vec3){0.0f, 0.0f, 0.0f};
+    a = NewVoxelChunkShape(world, other, &sd, voxels, NULL, 1.0f);
+    sd.localPosition = (m3Vec3){16.0f, 0.0f, 0.0f};
+    NewVoxelChunkShape(world, other, &sd, voxels, NULL, 1.0f);
+    CHECK(WeldedTowardX(world, a), "chunks made on a body away from the origin weld");
     m3DestroyWorld(world);
 
     world = SmallWorld();
@@ -831,6 +854,98 @@ static void TestWeldsFollowTheChunks(void)
         free(snap);
         m3DestroyWorld(again);
     }
+    m3DestroyWorld(world);
+}
+
+static uint32_t Roll(uint32_t* state, uint32_t below)
+{
+    *state = *state * 1664525u + 1013904223u;
+    return (*state >> 8) % below;
+}
+
+// The links and the coverage follow each create, destroy, move and edit by
+// looking at the chunks around it only. They must be what a rebuild of the
+// whole world gives, as a restore builds them, also where several chunks
+// stand in one place.
+static void TestRelinkGivesAFullRebuild(void)
+{
+    enum
+    {
+        CHUNKS = 20,
+        ROUNDS = 3000
+    };
+    m3WorldDef def = m3DefaultWorldDef();
+    def.bodyCapacity = CHUNKS;
+    def.shapeCapacity = 2 * CHUNKS;
+    def.voxelCapacity = 2 * CHUNKS;
+    m3World* world = NewWorld(&def);
+    static uint8_t voxels[M3_VOXEL_COUNT];
+    FillSlab(voxels, 4);
+    m3BodyDef gd = m3DefaultBodyDef();
+    m3BodyId bodies[CHUNKS];
+    m3ShapeId chunks[2 * CHUNKS];
+    for (int32_t i = 0; i < CHUNKS; ++i)
+    {
+        bodies[i] = NewBody(world, &gd);
+        chunks[2 * i] = m3_nullShapeId;
+        chunks[2 * i + 1] = m3_nullShapeId;
+    }
+    static int32_t links[2 * CHUNKS * 6];
+    static uint8_t covered[2 * CHUNKS][M3_MAX_VOXEL_SURFACE_BOXES];
+    uint32_t state = 7;
+    int32_t welds = 0;
+    int32_t wrong = 0;
+    for (int32_t round = 0; round < ROUNDS; ++round)
+    {
+        int32_t i = (int32_t)Roll(&state, 2 * CHUNKS);
+        uint32_t act = Roll(&state, 8);
+        if (!m3Shape_IsValid(world, chunks[i]))
+        {
+            m3ShapeDef sd = m3DefaultShapeDef();
+            sd.localPosition = (m3Vec3){16.0f * (float)Roll(&state, 2), 0.0f, 0.0f};
+            chunks[i] = NewVoxelChunkShape(world, bodies[i / 2], &sd, voxels, NULL, 1.0f);
+        }
+        else if (act == 0)
+        {
+            CHECK(m3DestroyShape(world, chunks[i]) == m3_success, "a chunk goes");
+        }
+        else if (act < 5)
+        {
+            m3Pos3 p = {0.9 + 16.0 * (double)Roll(&state, 3), 16.0 * (double)Roll(&state, 2),
+                        16.0 * (double)Roll(&state, 2)};
+            m3Body_SetTransform(world, bodies[i / 2], p,
+                                Roll(&state, 6) == 0
+                                    ? (m3Quat){0.0f, 0.70710678f, 0.0f, 0.70710678f}
+                                    : m3MakeIdentityQuat());
+        }
+        else
+        {
+            int32_t x = Roll(&state, 2) == 0 ? 0 : M3_VOXEL_DIM - 1;
+            int32_t y = (int32_t)Roll(&state, 4);
+            int32_t z = (int32_t)Roll(&state, M3_VOXEL_DIM);
+            CHECK((act < 7
+                       ? m3VoxelChunkShape_ClearVoxel(world, chunks[i], x, y, z)
+                       : m3VoxelChunkShape_SetVoxel(world, chunks[i], x, y, z, 1)) == m3_success,
+                  "an edit lands");
+        }
+        memcpy(links, world->voxels.voxelNeighbors, sizeof(links));
+        for (int32_t v = 0; v < 2 * CHUNKS; ++v)
+        {
+            memcpy(covered[v], world->voxels.voxelSurface[v].boxCovered, sizeof(covered[v]));
+        }
+        m3VoxelCoverageRefreshAll(world);
+        bool same = memcmp(links, world->voxels.voxelNeighbors, sizeof(links)) == 0;
+        for (int32_t v = 0; v < 2 * CHUNKS; ++v)
+        {
+            const m3VoxelSurface* s = &world->voxels.voxelSurface[v];
+            same = same && (world->voxels.voxelPool.alive[v] == 0 ||
+                            memcmp(covered[v], s->boxCovered, (size_t)s->boxCount) == 0);
+            welds += links[6 * v + 1] >= 0 ? 1 : 0;
+        }
+        wrong += same ? 0 : 1;
+    }
+    CHECK(welds > ROUNDS, "the chunks weld often");
+    CHECK(wrong == 0, "what changes around one chunk is what a full rebuild gives");
     m3DestroyWorld(world);
 }
 
@@ -1827,6 +1942,7 @@ int main(void)
     TestSeamWeldingCoverage();
     TestOffsetChunkWakesAndFragments();
     TestWeldsFollowTheChunks();
+    TestRelinkGivesAFullRebuild();
     TestRollingAcrossSeams();
     TestVoxelMeetsHeightfield();
     TestBulletVsVoxelWall();

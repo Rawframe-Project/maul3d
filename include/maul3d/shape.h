@@ -647,7 +647,11 @@ extern "C"
     /// exact identity rotation in the world, cell sizes match, and
     /// their world positions, offsets on their bodies included,
     /// differ by exactly one chunk extent along one axis (grid-laid
-    /// level geometry, on one body or on several). Welded borders are interior
+    /// level geometry, on one body or on several). An offset is a
+    /// float: on a shared body, cell sizes such as 1, 0.5 and 0.25 lay
+    /// a grid exactly, and one such as 0.1 does not, so give each of
+    /// those chunks a body of its own, at whole multiples of
+    /// (double)(16 * cellSize). Welded borders are interior
     /// geometry and never produce contact features, so bodies roll
     /// and slide across chunk boundaries without seam impulses.
     /// Rotated or misaligned chunks still collide correctly; they

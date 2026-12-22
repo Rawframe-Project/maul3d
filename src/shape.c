@@ -349,8 +349,7 @@ M3_NODISCARD static bool AttachShapeContent(m3World* world, int32_t index,
         world->voxels.voxelShape[v] = index;
         // A new chunk can weld to existing ones and change their border
         // coverage too.
-        m3VoxelRebuildLinks(world);
-        m3VoxelCoverageRefreshAround(world, v);
+        m3VoxelRelink(world, v);
         return true;
     }
     default:
@@ -400,7 +399,7 @@ static void ReleaseShapeContent(m3World* world, int32_t index)
         memset(&world->voxels.voxelSurface[v], 0, sizeof(m3VoxelSurface));
         world->voxels.voxelShape[v] = -1;
         m3IdPoolFree(&world->voxels.voxelPool, v);
-        m3VoxelCoverageRefreshAll(world);
+        m3VoxelRelink(world, v);
     }
     sh->shapeHullIndex[index] = -1;
     sh->shapeMeshIndex[index] = -1;
@@ -453,7 +452,7 @@ static void UndoShapeCreate(m3World* world, int32_t index, const ShapeCreateMark
         world->voxels.voxelShape[v] = -1;
         world->voxels.voxelRefCounts[v] = 0;
         m3IdPoolRewind(&world->voxels.voxelPool, marks->voxel, v);
-        m3VoxelCoverageRefreshAll(world);
+        m3VoxelRelink(world, v);
     }
     sh->shapeHullIndex[index] = -1;
     sh->shapeMeshIndex[index] = -1;

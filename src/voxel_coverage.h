@@ -10,27 +10,32 @@
 
 #include "world_internal.h"
 
-// Seam welding. Links derive from EXACT transforms, each chunk's
-// own in the world, its offset on its body included: two chunks
-// weld when both carry the bit-exact identity
-// rotation, cell sizes match, and world positions differ by
-// exactly one chunk extent along one axis (grid-laid level
-// geometry; rotated assemblies still collide, just without seam
-// suppression, documented in the public header). Coverage reads
-// the box list of the slot and the GRIDS of the slot and its
-// welded neighbors; both are pure functions of world state and
-// rebuild wherever content lands.
-void m3VoxelRebuildLinks(m3World* world);
-
+// Seam welding. Links derive from EXACT places, each chunk's own in
+// the world, its offset on its body included: two chunks weld when both
+// carry the bit-exact identity rotation, cell sizes match, and their
+// places differ by exactly one chunk extent along one axis (grid-laid
+// level geometry; rotated assemblies still collide, just without seam
+// suppression, documented in the public header). Coverage reads the box
+// list of the slot and the GRIDS of the slot and its welded neighbors;
+// both are pure functions of world state and rebuild wherever content
+// lands.
 void m3VoxelCoverageBuild(m3World* world, int32_t slot);
 
+// A chunk's cells changed: its coverage and that of the chunks welded to
+// it.
 void m3VoxelCoverageRefreshAround(m3World* world, int32_t slot);
 
-// Every link and every chunk's coverage afresh, as a restore builds
-// them: for a chunk that vanished, or one that moved.
+// Every link and every chunk's coverage from the world as it is, which is
+// what a restore needs. Compares every two chunks.
 void m3VoxelCoverageRefreshAll(m3World* world);
 
-// A body was put somewhere else; refreshes all when it carries a chunk.
+// A slot's chunk was made, moved or destroyed: brings the links and the
+// coverage of the chunks it is or was beside to what
+// m3VoxelCoverageRefreshAll gives. Walks the chunks once, and once more
+// for each of those.
+void m3VoxelRelink(m3World* world, int32_t slot);
+
+// A body was put somewhere else: relinks the chunks it carries.
 void m3VoxelBodyMoved(m3World* world, int32_t body);
 
 #endif
