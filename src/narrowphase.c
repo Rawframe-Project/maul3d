@@ -9,6 +9,7 @@
 #include "narrowphase.h"
 
 #include "distance.h"
+#include "heightfield_window.h"
 #include "manifold.h"
 #include "parallel.h"
 #include "shape_state.h"
@@ -626,7 +627,8 @@ static m3Manifold Rebuild(m3World* world, int32_t shapeA, int32_t shapeB,
 // gives back its impulses and its persisted flags. A pair new since the
 // last pass, or one whose points did not all carry, rebuilds once more.
 // A voxel chunk's cells change under a still body, so its pairs always
-// rebuild.
+// rebuild, and so do a height field's near its border: the fields around
+// it shape their contacts, and those may come, go and change.
 M3_NODISCARD static bool PairStill(const m3World* world, int32_t shapeA, int32_t shapeB,
                                    const m3Manifold* previous)
 {
@@ -634,7 +636,11 @@ M3_NODISCARD static bool PairStill(const m3World* world, int32_t shapeA, int32_t
     if (b->stillPasses[world->shapes.shapeBody[shapeA]] < 2 ||
         b->stillPasses[world->shapes.shapeBody[shapeB]] < 2 ||
         world->shapes.shapeType[shapeA] == (uint8_t)m3_voxelChunkShape ||
-        world->shapes.shapeType[shapeB] == (uint8_t)m3_voxelChunkShape)
+        world->shapes.shapeType[shapeB] == (uint8_t)m3_voxelChunkShape ||
+        (world->shapes.shapeType[shapeA] == (uint8_t)m3_heightFieldShape &&
+         m3HeightFieldAtBorder(world, shapeA, world->shapes.shapeBody[shapeB])) ||
+        (world->shapes.shapeType[shapeB] == (uint8_t)m3_heightFieldShape &&
+         m3HeightFieldAtBorder(world, shapeB, world->shapes.shapeBody[shapeA])))
     {
         return false;
     }

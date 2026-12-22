@@ -145,6 +145,7 @@ if(TARGET test_warmhold)
 endif()
 maul_add_test(generations WHITEBOX)
 maul_add_test(key_sort WHITEBOX)
+maul_add_test(hf_seam)
 maul_add_test(concurrency POSIX)
 # The narrow phase on threads with the 64 KiB of stack the task hook docs
 # ask for. Sanitizers grow every frame, and the web build lays its stack

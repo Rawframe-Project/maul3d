@@ -6,6 +6,7 @@
 // voxel-surface front ends. The per-triangle kernels live in
 // triangle_contact.c.
 
+#include "heightfield_window.h"
 #include "manifold.h"
 #include "shape_state.h"
 #include "triangle_contact.h"
@@ -102,6 +103,35 @@ typedef struct m3MeshCandidate
     m3TriManifold local;
     int32_t triIndex;
 } m3MeshCandidate;
+
+// A bit per edge of triangle t that a ghost with a trusted contact shares:
+// the ghosts are the triangles from own on. The surface the shape rests on
+// goes on through such an edge, and the ghost's own pair holds the shape
+// there, so a second contact on the edge would only kick it. One mesh needs
+// no such rule, as its manifold keeps a single normal.
+static uint8_t EdgesHeldByGhosts(const m3MeshData* mesh, const m3MeshCandidate* trusted,
+                                 int32_t count, int32_t own, int32_t t)
+{
+    const uint16_t* v = &mesh->indices[3 * t];
+    uint8_t held = 0;
+    for (int32_t i = 0; i < count; ++i)
+    {
+        if (trusted[i].triIndex < own)
+        {
+            continue;
+        }
+        const uint16_t* g = &mesh->indices[3 * trusted[i].triIndex];
+        for (int32_t k = 0; k < 3; ++k)
+        {
+            uint16_t a = v[k];
+            uint16_t b = v[(k + 1) % 3];
+            bool shared =
+                (g[0] == a || g[1] == a || g[2] == a) && (g[0] == b || g[1] == b || g[2] == b);
+            held |= (uint8_t)(shared ? 1 << k : 0);
+        }
+    }
+    return held;
+}
 
 // The convex shape in the mesh frame, and what the triangle kernels need
 // of it.
@@ -243,8 +273,8 @@ static void SortWaiting(m3MeshCandidate* waiting, int32_t count)
 
 // Runs every candidate triangle and welds the result: trusted contacts
 // first, then the waiting ones that survive the claims. Returns how many
-// contacts were accepted.
-static int32_t WeldTriangles(const m3MeshData* mesh, const m3MeshBvhHits* gather,
+// contacts were accepted. Triangles from own on are ghosts.
+static int32_t WeldTriangles(const m3MeshData* mesh, const m3MeshBvhHits* gather, int32_t own,
                              const MeshProbe* probe, m3MeshCandidate* accepted)
 {
     float reach = probe->radius + M3_SPECULATIVE_DISTANCE;
@@ -293,12 +323,18 @@ static int32_t WeldTriangles(const m3MeshData* mesh, const m3MeshBvhHits* gather
     {
         (void)ClaimTriangle(&claims, mesh, accepted[k].triIndex);
     }
+    int32_t trustedCount = acceptedCount;
     SortWaiting(waiting, waitingCount);
     for (int32_t k = 0; k < waitingCount && acceptedCount < M3_MESH_CANDIDATE_CAP; ++k)
     {
         int32_t t = waiting[k].triIndex;
         int32_t fresh = ClaimTriangle(&claims, mesh, t);
-        if (WaitingSurvives(waiting[k].local.feature, mesh->edgeFlags[t], fresh))
+        uint8_t convex = mesh->edgeFlags[t];
+        if (t < own && waiting[k].local.feature != M3_TRI_FEATURE_HULL_FACE)
+        {
+            convex &= (uint8_t)~EdgesHeldByGhosts(mesh, accepted, trustedCount, own, t);
+        }
+        if (WaitingSurvives(waiting[k].local.feature, convex, fresh))
         {
             accepted[acceptedCount++] = waiting[k];
         }
@@ -399,10 +435,11 @@ static void EmitMeshManifold(m3World* world, m3Manifold* fresh, const m3MeshData
 // parameters so the heightfield can feed a scratch window mesh through
 // the same flow. A NULL bvh means every triangle is a candidate (the
 // window is pre-clipped). The BVH prunes in ascending triangle order, so
-// the accepted sequence matches a full scan.
+// the accepted sequence matches a full scan. Triangles from own on are
+// ghosts: they claim the features they share, and give no contact.
 static void CollideMeshCore(m3World* world, m3Manifold* fresh, const m3MeshData* mesh,
-                            const m3MeshBvh* bvh, int32_t meshShape, int32_t otherShape,
-                            int meshIsA)
+                            const m3MeshBvh* bvh, int32_t own, int32_t meshShape,
+                            int32_t otherShape, int meshIsA)
 {
     m3Transform xfM = m3ShapeWorldTransform(world, meshShape);
     MeshProbe probe = MakeMeshProbe(world, &xfM, otherShape);
@@ -419,7 +456,15 @@ static void CollideMeshCore(m3World* world, m3Manifold* fresh, const m3MeshData*
         m3MeshBvhHitAll(&gather, mesh->triangleCount);
     }
     m3MeshCandidate accepted[M3_MESH_CANDIDATE_CAP];
-    int32_t count = WeldTriangles(mesh, &gather, &probe, accepted);
+    int32_t welded = WeldTriangles(mesh, &gather, own, &probe, accepted);
+    int32_t count = 0;
+    for (int32_t k = 0; k < welded; ++k)
+    {
+        if (accepted[k].triIndex < own)
+        {
+            accepted[count++] = accepted[k];
+        }
+    }
     if (count > 0)
     {
         EmitMeshManifold(world, fresh, mesh, accepted, count, &xfM, meshShape, otherShape, meshIsA);
@@ -430,104 +475,18 @@ void m3CollideMeshConvex(m3World* world, m3Manifold* fresh, int32_t meshShape, i
                          int meshIsA)
 {
     int32_t meshIndex = world->shapes.shapeMeshIndex[meshShape];
-    CollideMeshCore(world, fresh, &world->meshes.meshData[meshIndex],
-                    &world->meshes.meshBvh[meshIndex], meshShape, otherShape, meshIsA);
+    const m3MeshData* mesh = &world->meshes.meshData[meshIndex];
+    CollideMeshCore(world, fresh, mesh, &world->meshes.meshBvh[meshIndex], mesh->triangleCount,
+                    meshShape, otherShape, meshIsA);
 }
 
-// Native heightfield versus convex: clip the convex's reach
-// to a cell window (a one-cell halo keeps the interior edge flags
-// correct at the window rim), lay the window out as a small mesh
-// in the heightfield frame, bake its edge flags, and run the SAME
-// welded pipeline. Window ids are window-local, so the warm carry
-// resets when the window shifts a cell: deterministic, documented.
-#define M3_HF_WINDOW           16 // cells per axis, halo included
-#define M3_HF_WINDOW_CORNERS   ((M3_HF_WINDOW + 1) * (M3_HF_WINDOW + 1))
-#define M3_HF_WINDOW_TRIANGLES (2 * M3_HF_WINDOW * M3_HF_WINDOW)
-
-// The arrays of the largest window, about 16 KB. Each call keeps its own
-// on its stack: height field pairs run in the narrow phase's parallel
-// task ranges, so a buffer they shared, the step scratch included, would
-// be written from several threads at once.
-typedef struct m3HfWindowBuffer
-{
-    m3Vec3 verts[M3_HF_WINDOW_CORNERS];
-    uint16_t tris[3 * M3_HF_WINDOW_TRIANGLES];
-    uint8_t flags[M3_HF_WINDOW_TRIANGLES];
-    uint8_t groups[M3_HF_WINDOW_TRIANGLES]; // each triangle's cell's material group
-    int32_t bake[2 * M3_HF_WINDOW_CORNERS + 1 + 3 * M3_HF_WINDOW_TRIANGLES];
-} m3HfWindowBuffer;
-
-// The height field cells [cx0, cx1] x [cz0, cz1], at most M3_HF_WINDOW a
-// side, as a small mesh in the buffer, split by the diagonal parity rule,
-// its edge flags baked. A hole cell gives no triangles, so the edges
-// around it bake as the rim they are, and every triangle wears its cell's
-// material group.
-static void HeightFieldWindow(const m3HeightFieldData* hf, int32_t cx0, int32_t cz0, int32_t cx1,
-                              int32_t cz1, m3HfWindowBuffer* buffer, m3MeshData* window)
-{
-    int32_t wx = cx1 - cx0 + 2; // window corners per axis
-    int32_t wz = cz1 - cz0 + 2;
-    int32_t vertCount = wx * wz;
-
-    m3Vec3* verts = buffer->verts;
-    uint16_t* tris = buffer->tris;
-    for (int32_t z = 0; z < wz; ++z)
-    {
-        for (int32_t x = 0; x < wx; ++x)
-        {
-            int32_t gx = cx0 + x;
-            int32_t gz = cz0 + z;
-            verts[z * wx + x] = (m3Vec3){(float)gx * hf->cellSize, hf->heights[gz * hf->nx + gx],
-                                         (float)gz * hf->cellSize};
-        }
-    }
-    int32_t tw = 0;
-    for (int32_t z = 0; z + 1 < wz; ++z)
-    {
-        for (int32_t x = 0; x + 1 < wx; ++x)
-        {
-            uint8_t paint = m3HeightFieldCellByte(hf, cx0 + x, cz0 + z);
-            if (paint == M3_HEIGHTFIELD_HOLE)
-            {
-                continue; // a hole: no triangles
-            }
-            buffer->groups[tw / 3] = paint;
-            buffer->groups[tw / 3 + 1] = paint;
-            uint16_t a = (uint16_t)(z * wx + x);
-            uint16_t bIdx = (uint16_t)(z * wx + x + 1);
-            uint16_t c = (uint16_t)((z + 1) * wx + x + 1);
-            uint16_t d = (uint16_t)((z + 1) * wx + x);
-            if (((cx0 + x) + (cz0 + z)) % 2 == 0)
-            {
-                tris[tw++] = a;
-                tris[tw++] = c;
-                tris[tw++] = bIdx;
-                tris[tw++] = a;
-                tris[tw++] = d;
-                tris[tw++] = c;
-            }
-            else
-            {
-                tris[tw++] = bIdx;
-                tris[tw++] = a;
-                tris[tw++] = d;
-                tris[tw++] = bIdx;
-                tris[tw++] = d;
-                tris[tw++] = c;
-            }
-        }
-    }
-    memset(window, 0, sizeof(*window));
-    window->vertexCount = vertCount;
-    window->triangleCount = tw / 3;
-    window->vertices = verts;
-    window->indices = tris;
-    window->edgeFlags = buffer->flags;
-    window->materialCount = hf->materialCount; // the groups ride the contact points
-    window->triMaterials = buffer->groups;
-    m3BakeMeshEdgeFlags(window, buffer->bake);
-}
-
+// Native heightfield versus convex: clip the convex's reach to a cell
+// window (a one-cell halo keeps the interior edge flags correct at the
+// window rim), lay the window out as a small mesh in the heightfield
+// frame with the neighboring fields' cells around it
+// (heightfield_window.c), and run the SAME welded pipeline. Window ids are
+// window-local, so the warm carry resets when the window shifts a cell:
+// deterministic, documented.
 void m3CollideHeightFieldConvex(m3World* world, m3Manifold* fresh, int32_t hfShape,
                                 int32_t otherShape, int hfIsA)
 {
@@ -605,8 +564,9 @@ void m3CollideHeightFieldConvex(m3World* world, m3Manifold* fresh, int32_t hfSha
     }
     m3HfWindowBuffer buffer;
     m3MeshData window;
-    HeightFieldWindow(hf, cx0, cz0, cx1, cz1, &buffer, &window);
-    CollideMeshCore(world, fresh, &window, NULL, hfShape, otherShape, hfIsA);
+    int32_t own = m3HeightFieldWindow(world, hfShape, otherShape, (m3HfCells){cx0, cx1, cz0, cz1},
+                                      &buffer, &window);
+    CollideMeshCore(world, fresh, &window, NULL, own, hfShape, otherShape, hfIsA);
 }
 
 // Voxel chunk versus convex: the surface BVH gathers merged

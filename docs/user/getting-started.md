@@ -163,7 +163,8 @@ fast a step runs, never what it computes.
   stops keeps everything it touches awake.
 - Tile large levels as many chunks, voxel, mesh or height field, each
   on a static body. Voxel chunks side by side weld into one surface
-  ([destruction](destruction.md)).
+  ([destruction](destruction.md)), and so do height fields that share
+  their border samples ([bodies and shapes](bodies-and-shapes.md)).
 - The `cityblock` scene in `bench/`, five thousand bodies with voxel
   towers and a fracture wave, prints its timings on your machine. CI's
   bench job pins its final hash on every push to main and every night,
