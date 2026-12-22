@@ -4,6 +4,8 @@
 // The mover kit: casting a character capsule, gathering its collision
 // planes and solving a translation against them.
 
+#include "mover.h"
+
 #include "distance.h"
 #include "fpenv.h"
 #include "manifold.h"
@@ -236,45 +238,120 @@ static m3DistanceOutput NearestPiece(const m3World* world, int32_t shape, const 
     return near.best;
 }
 
-M3_NODISCARD static bool MoverGatherCallback(int32_t shape, void* userContext)
+// The plane of a shape that lies within skin of the mover; false for one
+// further away. Sensors and disabled bodies are invisible.
+M3_NODISCARD static bool PlaneOfShape(const m3World* world, int32_t shape, m3Pos3 center,
+                                      float halfHeight, float radius, float skin,
+                                      m3MoverPlane* plane)
 {
-    m3MoverCollideCtx* ctx = (m3MoverCollideCtx*)userContext;
-    const m3World* world = ctx->world;
     if (world->shapes.shapeSensor[shape] != 0 ||
         world->bodies.bodyEnabled[world->shapes.shapeBody[shape]] == 0)
     {
-        return true; // sensors and disabled bodies are invisible
+        return false;
     }
-    m3Transform xfS = m3ShapeWorldTransform(world, shape);
-    m3Pos3 center = ctx->center;
-    m3Vec3 local =
-        m3InvRotateVec3(xfS.q, (m3Vec3){(float)(center.x - xfS.p.x), (float)(center.y - xfS.p.y),
-                                        (float)(center.z - xfS.p.z)});
-    m3Vec3 axis = m3InvRotateVec3(xfS.q, (m3Vec3){0.0f, 1.0f, 0.0f});
-    m3Vec3 caps[2] = {m3Add3(local, m3MulSV3(ctx->halfHeight, axis)),
-                      m3Sub3(local, m3MulSV3(ctx->halfHeight, axis))};
-    float coreRadius = 0.0f;
-    m3DistanceOutput out = NearestPiece(world, shape, caps, ctx->radius + ctx->skin, &coreRadius);
-    float gap = out.distance - coreRadius - ctx->radius;
-    if (gap > ctx->skin)
+    float gap;
+    if (world->shapes.shapeType[shape] == (uint8_t)m3_planeShape)
     {
-        return true;
-    }
-    m3MoverPlane plane;
-    if (out.distance > 1.0e-6f)
-    {
-        plane.normal = m3RotateVec3(xfS.q, out.normal); // shape toward mover
+        double off;
+        m3Vec3 n = m3PlaneWorld(world, shape, &off);
+        // Closest capsule feature to the half-space.
+        float dCenter =
+            (float)((double)n.x * center.x + (double)n.y * center.y + (double)n.z * center.z) -
+            (float)off;
+        gap = dCenter - halfHeight * (n.y > 0.0f ? n.y : -n.y) - radius;
+        plane->normal = n;
     }
     else
     {
-        // Deep overlap: GJK gives no direction; push up (the
-        // deterministic fallback a grounded mover wants).
-        plane.normal = (m3Vec3){0.0f, 1.0f, 0.0f};
+        m3Transform xfS = m3ShapeWorldTransform(world, shape);
+        m3Vec3 local = m3InvRotateVec3(xfS.q, (m3Vec3){(float)(center.x - xfS.p.x),
+                                                       (float)(center.y - xfS.p.y),
+                                                       (float)(center.z - xfS.p.z)});
+        m3Vec3 axis = m3InvRotateVec3(xfS.q, (m3Vec3){0.0f, 1.0f, 0.0f});
+        m3Vec3 caps[2] = {m3Add3(local, m3MulSV3(halfHeight, axis)),
+                          m3Sub3(local, m3MulSV3(halfHeight, axis))};
+        float coreRadius = 0.0f;
+        m3DistanceOutput out = NearestPiece(world, shape, caps, radius + skin, &coreRadius);
+        gap = out.distance - coreRadius - radius;
+        // Deep overlap: GJK gives no direction; push up (the deterministic
+        // fallback a grounded mover wants).
+        plane->normal =
+            out.distance > 1.0e-6f ? m3RotateVec3(xfS.q, out.normal) : (m3Vec3){0.0f, 1.0f, 0.0f};
     }
-    plane.separation = gap;
-    plane.shapeId = (m3ShapeId){shape + 1, world->shapes.shapePool.generations[shape]};
-    MoverOfferPlane(ctx, plane);
+    plane->separation = gap;
+    plane->shapeId = (m3ShapeId){shape + 1, world->shapes.shapePool.generations[shape]};
+    return gap <= skin;
+}
+
+M3_NODISCARD static bool MoverGatherCallback(int32_t shape, void* userContext)
+{
+    m3MoverCollideCtx* ctx = (m3MoverCollideCtx*)userContext;
+    m3MoverPlane plane;
+    if (PlaneOfShape(ctx->world, shape, ctx->center, ctx->halfHeight, ctx->radius, ctx->skin,
+                     &plane))
+    {
+        MoverOfferPlane(ctx, plane);
+    }
     return true;
+}
+
+typedef struct TightestCtx
+{
+    const m3World* world;
+    const m3MoverProbe* probe;
+    m3MoverPlane best;
+    bool found;
+} TightestCtx;
+
+M3_NODISCARD static bool OfferTightest(int32_t shape, void* userContext)
+{
+    TightestCtx* ctx = (TightestCtx*)userContext;
+    const m3World* world = ctx->world;
+    const m3MoverProbe* probe = ctx->probe;
+    int32_t body = world->shapes.shapeBody[shape];
+    m3QueryFilter all = m3DefaultQueryFilter();
+    m3MoverPlane plane;
+    if (body == probe->ignoreBody ||
+        !m3FilterPass(all.categoryBits, all.maskBits, world->shapes.shapeCategory[shape],
+                      world->shapes.shapeMask[shape]) ||
+        !PlaneOfShape(world, shape, probe->center, probe->halfHeight, probe->radius, probe->skin,
+                      &plane))
+    {
+        return true;
+    }
+    bool pushable =
+        world->bodies.types[body] == (uint8_t)m3_dynamicBody && plane.normal.y < probe->cosSlope;
+    bool nearer = !ctx->found || plane.separation < ctx->best.separation ||
+                  (plane.separation == ctx->best.separation &&
+                   plane.shapeId.index1 < ctx->best.shapeId.index1);
+    float facing = m3Dot3(plane.normal, probe->toward);
+    bool met =
+        m3Dot3(probe->toward, probe->toward) == 0.0f || facing < -0.1f * m3Length3(probe->toward);
+    if ((!pushable || probe->dynamicWalls) && nearer && met)
+    {
+        ctx->best = plane;
+        ctx->found = true;
+    }
+    return true;
+}
+
+bool m3TightestMoverPlane(const m3World* world, const m3MoverProbe* probe, m3MoverPlane* planeOut)
+{
+    TightestCtx ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.world = world;
+    ctx.probe = probe;
+    double reach = (double)(probe->halfHeight + probe->radius + probe->skin);
+    m3Pos3 c = probe->center;
+    double lo[3] = {c.x - reach, c.y - reach, c.z - reach};
+    double hi[3] = {c.x + reach, c.y + reach, c.z + reach};
+    m3TreeQuery(&world->broadphase.tree, lo, hi, OfferTightest, &ctx);
+    for (int32_t k = 0; k < world->shapes.planeCount; ++k)
+    {
+        (void)OfferTightest(world->shapes.planeShapes[k], &ctx);
+    }
+    *planeOut = ctx.best;
+    return ctx.found;
 }
 
 static M3_NOINLINE int32_t WorldCollideMoverWorker(const m3World* world, m3Pos3 center,
@@ -303,28 +380,7 @@ static M3_NOINLINE int32_t WorldCollideMoverWorker(const m3World* world, m3Pos3 
     // The infinite planes never enter the tree: test them directly.
     for (int32_t k = 0; k < world->shapes.planeCount; ++k)
     {
-        int32_t s = world->shapes.planeShapes[k];
-        if (world->shapes.shapeSensor[s] != 0 ||
-            world->bodies.bodyEnabled[world->shapes.shapeBody[s]] == 0)
-        {
-            continue;
-        }
-        double off;
-        m3Vec3 n = m3PlaneWorld(world, s, &off);
-        // Closest capsule feature to the half-space.
-        float dCenter =
-            (float)((double)n.x * center.x + (double)n.y * center.y + (double)n.z * center.z) -
-            (float)off;
-        float gap = dCenter - halfHeight * (n.y > 0.0f ? n.y : -n.y) - radius;
-        if (gap > skin)
-        {
-            continue;
-        }
-        m3MoverPlane plane;
-        plane.normal = n;
-        plane.separation = gap;
-        plane.shapeId = (m3ShapeId){s + 1, world->shapes.shapePool.generations[s]};
-        MoverOfferPlane(&ctx, plane);
+        (void)MoverGatherCallback(world->shapes.planeShapes[k], &ctx);
     }
     // Ascending shape order keeps the plane list canonical.
     for (int32_t end = ctx.count - 1; end > 0; --end)

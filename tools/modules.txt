@@ -7,7 +7,7 @@ body_read: body_state broad_phase fpenv misuse world_internal
 body_sleep: body body_state fpenv journal misuse world_internal
 body_state: broad_phase misuse world_internal
 broad_phase: key_sort shape_bounds shape_state tree_rebuild world_internal
-character: body fpenv journal misuse query raycast shape solver_math world_internal
+character: body fpenv journal misuse mover query raycast shape solver_math world_internal
 contact_constraint: solver_math world_internal
 contact_kernel: contact_constraint simd world_internal
 contact_prepare: contact_solver manifold solver_math world_internal

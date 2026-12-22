@@ -15,12 +15,14 @@
 #include "fpenv.h"
 #include "journal.h"
 #include "misuse.h"
+#include "mover.h"
 #include "query.h"
 #include "raycast.h"
 #include "shape.h"
 #include "solver_math.h"
 #include "world_internal.h"
 
+#include <math.h>
 #include <string.h>
 
 #define M3_CHARACTER_COOKIE ((int32_t)(M3_COOKIE ^ ((int32_t)sizeof(m3CharacterDef) << 8) ^ 7))
@@ -201,6 +203,114 @@ static m3CastResult CharacterCast(m3World* world, int32_t slot, m3Pos3 center, m
                                  translation, world->characters.charBody[slot]);
 }
 
+// Casts a move of length len a little further than it goes, and tells how
+// much of it is free: a skin is left off the surface it meets. The skin is
+// measured off the surface, as along the way a flat angle would leave next
+// to none, so a surface can stop a move that ends short of it.
+static float FreeWay(m3World* world, int32_t slot, m3Pos3 pos, m3Vec3 way, float len,
+                     m3CastResult* hit)
+{
+    float skin = world->characters.charSkin[slot];
+    float reach = len + 10.0f * skin;
+    *hit = CharacterCast(world, slot, pos, m3MulSV3(reach / len, way));
+    if (!hit->hit)
+    {
+        return len;
+    }
+    float into = -m3Dot3(way, hit->normal) / len;
+    float free = into > 0.0f ? hit->fraction * reach - skin / into : 0.0f;
+    hit->hit = free < len;
+    return m3ClampF(free, 0.0f, len);
+}
+
+// How much of the way back off a surface at gap there is room for: all of
+// it, or between two surfaces nearer than two skins the part that makes both
+// gaps alike. It never leads into the second one, where a later move would
+// begin and every cast end at once. No way is longer than half the way to
+// the axis, so the second surface cannot come to lie behind it.
+static float RoomBack(const m3World* world, m3MoverProbe probe, m3Vec3 back, float gap)
+{
+    enum
+    {
+        HALVINGS = 6
+    };
+    m3Pos3 from = probe.center;
+    float lost = probe.skin - gap;
+    float most = m3MinF(1.0f, 0.5f * (probe.radius + gap) / m3Length3(back));
+    float room = 0.0f;
+    float share = most;
+    probe.toward = back;
+    probe.dynamicWalls = true; // a cast begins in one as in any other
+    for (int32_t k = 0; k <= HALVINGS && room < most; ++k)
+    {
+        probe.center =
+            (m3Pos3){from.x + (double)(share * back.x), from.y + (double)(share * back.y),
+                     from.z + (double)(share * back.z)};
+        m3MoverPlane other;
+        bool free = !m3TightestMoverPlane(world, &probe, &other) ||
+                    other.separation >= m3MaxF(gap + share * lost, 0.0f);
+        room = free ? share : room;
+        share = room + most / (float)(2 << k);
+    }
+    return room;
+}
+
+// Gives back the skin a move took: a move that ends just short of a surface
+// meets nothing, and without its skin a later one would begin on the
+// surface, where every cast ends at once. Off a floor the way back is up
+// and off a wall sideways, so that no wall is climbed. A character on a
+// step's edge stands above it, and is not sent back off it. One that
+// something came into, deeper than a move ends, stays where it is.
+static m3Pos3 KeepSkin(const m3World* world, int32_t slot, m3Pos3 pos, bool stepped)
+{
+    m3MoverProbe probe = {.halfHeight = world->characters.charHalfHeight[slot],
+                          .radius = world->characters.charRadius[slot],
+                          .skin = world->characters.charSkin[slot],
+                          .cosSlope = world->characters.charCosSlope[slot],
+                          .ignoreBody = world->characters.charBody[slot]};
+    const float linearSlop = 0.005f;
+    for (int32_t round = 0; round < M3_CHARACTER_SLIDE_ITERATIONS; ++round)
+    {
+        probe.center = pos;
+        m3MoverPlane near;
+        if (!m3TightestMoverPlane(world, &probe, &near))
+        {
+            break;
+        }
+        float lost = probe.skin - near.separation;
+        if (lost <= 0.01f * probe.skin || near.separation < -linearSlop ||
+            (stepped && near.normal.y > 0.0f && near.normal.y < probe.cosSlope))
+        {
+            break;
+        }
+        m3Vec3 n = near.normal;
+        float level = sqrtf(n.x * n.x + n.z * n.z);
+        m3Vec3 back = m3MulSV3(lost, n);
+        if (n.y >= probe.cosSlope)
+        {
+            back = (m3Vec3){0.0f, lost / n.y, 0.0f};
+        }
+        else if (n.y > 0.0f && level > 0.1f)
+        {
+            back = (m3Vec3){lost * n.x / (level * level), 0.0f, lost * n.z / (level * level)};
+        }
+        float room = RoomBack(world, probe, back, near.separation);
+        pos.x += (double)(room * back.x);
+        pos.y += (double)(room * back.y);
+        pos.z += (double)(room * back.z);
+        if (room * m3Length3(back) <= 0.01f * probe.skin)
+        {
+            // No room beside: the floor still gets its skin.
+            if (probe.toward.y < 0.0f)
+            {
+                break;
+            }
+            probe.toward = (m3Vec3){0.0f, -1.0f, 0.0f};
+        }
+    }
+    return pos;
+}
+
 void m3CharacterMoveInternal(m3World* world, int32_t slot, m3Vec3 translation)
 {
     int32_t body = world->characters.charBody[slot];
@@ -211,6 +321,8 @@ void m3CharacterMoveInternal(m3World* world, int32_t slot, m3Vec3 translation)
     float stepHeight = world->characters.charStepHeight[slot];
     int wasDescending = translation.y < 0.0f;
     int wasGrounded = world->characters.charGrounded[slot] != 0;
+    bool stepped = false;
+    bool moved = false;
     ClearGround(world, slot);
 
     for (int32_t iteration = 0; iteration < M3_CHARACTER_SLIDE_ITERATIONS; ++iteration)
@@ -220,7 +332,10 @@ void m3CharacterMoveInternal(m3World* world, int32_t slot, m3Vec3 translation)
         {
             break;
         }
-        m3CastResult hit = CharacterCast(world, slot, pos, remaining);
+        moved = true;
+        float len = sqrtf(len2);
+        m3CastResult hit;
+        float advance = FreeWay(world, slot, pos, remaining, len, &hit);
         if (!hit.hit)
         {
             pos.x += (double)remaining.x;
@@ -234,16 +349,16 @@ void m3CharacterMoveInternal(m3World* world, int32_t slot, m3Vec3 translation)
         // one step height; otherwise the face is a wall and the
         // slide below owns it.
         if (wasGrounded && stepHeight > 0.0f && hit.normal.y < cosSlope &&
-            (remaining.x != 0.0f || remaining.z != 0.0f))
+            remaining.x * remaining.x + remaining.z * remaining.z > 1.0e-10f)
         {
             m3CastResult up = CharacterCast(world, slot, pos, (m3Vec3){0.0f, stepHeight, 0.0f});
             float lift = up.hit ? m3MaxF(up.fraction * stepHeight - skin, 0.0f) : stepHeight;
             m3Pos3 lifted = {pos.x, pos.y + (double)lift, pos.z};
             m3Vec3 horizontal = {remaining.x, 0.0f, remaining.z};
             float hLen2 = m3Dot3(horizontal, horizontal);
-            m3CastResult fwd = CharacterCast(world, slot, lifted, horizontal);
             float hLen = sqrtf(hLen2);
-            float go = fwd.hit ? m3MaxF(fwd.fraction * hLen - skin, 0.0f) : hLen;
+            m3CastResult fwd;
+            float go = FreeWay(world, slot, lifted, horizontal, hLen, &fwd);
             if (go > skin)
             {
                 float invH = hLen > 0.0f ? 1.0f / hLen : 0.0f;
@@ -280,21 +395,16 @@ void m3CharacterMoveInternal(m3World* world, int32_t slot, m3Vec3 translation)
                     // (host gravity) dissolves into the landing.
                     float spent = hLen > 0.0f ? go * invH : 1.0f;
                     remaining = m3MulSV3(1.0f - spent, horizontal);
+                    stepped = true;
                     continue;
                 }
             }
         }
-        // Advance to the hit, keeping the skin along the direction
-        // of travel (never park flush: the next cast would start
-        // overlapped and report zero forever). The skin retreat is
-        // NOT lost: it returns to the slide budget, or a hundred
-        // grounded ticks would each quietly eat a skin of distance.
-        float len = sqrtf(len2);
-        float advance = hit.fraction * len - skin;
-        if (advance < 0.0f)
-        {
-            advance = 0.0f;
-        }
+        // Advance to the hit, keeping the skin (never park flush: the
+        // next cast would start overlapped and report zero forever).
+        // The skin retreat is NOT lost: it returns to the slide
+        // budget, or a hundred grounded ticks would each quietly eat
+        // a skin of distance.
         float inv = 1.0f / len;
         pos.x += (double)(remaining.x * inv * advance);
         pos.y += (double)(remaining.y * inv * advance);
@@ -380,6 +490,10 @@ void m3CharacterMoveInternal(m3World* world, int32_t slot, m3Vec3 translation)
         }
     }
 
+    if (moved)
+    {
+        pos = KeepSkin(world, slot, pos, stepped);
+    }
     // Write the kinematic body's new pose (rotation stays identity:
     // characters translate; facing is the host's render concern).
     world->bodies.transforms[body].p = m3HoldPosition(pos);
