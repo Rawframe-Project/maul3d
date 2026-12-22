@@ -47,23 +47,11 @@ uint32_t m3ProxyMask(const m3World* world, int32_t shape)
 
 void m3ShapeFatAabb(const m3World* world, int32_t shape, double lo[3], double hi[3])
 {
-    if (world->shapes.shapeType[shape] == (uint8_t)m3_heightFieldShape)
-    {
-        // The native grid: min corner at the body origin,
-        // the sample extremes baked at create; the mesh margin.
-        const m3HeightFieldData* hf =
-            &world->heightFields.hfData[world->shapes.shapeHfIndex[shape]];
-        const m3Transform* xf = &world->bodies.transforms[world->shapes.shapeBody[shape]];
-        double margin = 0.1;
-        lo[0] = xf->p.x - margin;
-        lo[1] = xf->p.y + (double)hf->minHeight - margin;
-        lo[2] = xf->p.z - margin;
-        hi[0] = xf->p.x + (double)((float)(hf->nx - 1) * hf->cellSize) + margin;
-        hi[1] = xf->p.y + (double)hf->maxHeight + margin;
-        hi[2] = xf->p.z + (double)((float)(hf->nz - 1) * hf->cellSize) + margin;
-        return;
-    }
-    m3Aabb3d box = m3ShapeBounds(world, shape);
+    // A height field takes a wider margin, which water's part of its box
+    // shows a caller (docs/user/water.md).
+    m3Aabb3d box = world->shapes.shapeType[shape] == (uint8_t)m3_heightFieldShape
+                       ? m3HeightFieldBounds(world, shape, 0.1)
+                       : m3ShapeBounds(world, shape);
     lo[0] = box.lo[0];
     lo[1] = box.lo[1];
     lo[2] = box.lo[2];

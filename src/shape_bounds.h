@@ -21,4 +21,8 @@ typedef struct m3Aabb3d
 // center; an infinite plane's are not asked for.
 m3Aabb3d m3ShapeBounds(const m3World* world, int32_t shape);
 
+// A height field's grid under its shape's whole world transform, from its
+// lowest to its highest sample and grown by margin on every side.
+m3Aabb3d m3HeightFieldBounds(const m3World* world, int32_t shape, double margin);
+
 #endif // MAUL3D_SRC_SHAPE_BOUNDS_H

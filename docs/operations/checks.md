@@ -35,7 +35,7 @@ skipped, and the title check.
 
 | Job | What it guards |
 |---|---|
-| `changes` | Whether anything beyond documentation changed; when nothing did, the build jobs are skipped. |
+| `changes` | Whether the build jobs run: they are skipped when a pull request changes only documentation, and on a release pull request that changes only the notes and its version lines. |
 | `docs` | The organization's documentation check, from the pinned commit of `.github`. |
 | `zizmor` | The workflows: injection, persisted credentials, permissions, unpinned actions. |
 | `checks` | `clang-format`; the family's source, documentation, module, length, snippet and floating-point environment checks; test hygiene over the sources and over the registered tests of the default and the shared configurations; the bindings against the C API; that the documentation site builds; and clang-tidy on the Release and the Debug build. It runs on documentation changes too, since the snippet check and the site read `docs/`. |
