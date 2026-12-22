@@ -7,6 +7,20 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.8.3](https://github.com/Rawframe-Project/maul3d/compare/v1.8.2...v1.8.3) (2026-12-22)
+
+
+### Fixed
+
+* **body:** a body of several hulls is measured by its thinnest shape ([#534](https://github.com/Rawframe-Project/maul3d/issues/534)) ([8a9b6e2](https://github.com/Rawframe-Project/maul3d/commit/8a9b6e2805f36c8dec64a30d3e3d60cb16198c82)), closes [#533](https://github.com/Rawframe-Project/maul3d/issues/533)
+* **character:** a step and a slope are held to their limits ([#550](https://github.com/Rawframe-Project/maul3d/issues/550)) ([9090abf](https://github.com/Rawframe-Project/maul3d/commit/9090abffdf54a9422500e370b70784e7a87a4870)), closes [#541](https://github.com/Rawframe-Project/maul3d/issues/541)
+* **character:** a walking character keeps its skin off the ground ([#542](https://github.com/Rawframe-Project/maul3d/issues/542)) ([0542760](https://github.com/Rawframe-Project/maul3d/commit/05427608085480572a900b79e116e925aa1d94ce)), closes [#540](https://github.com/Rawframe-Project/maul3d/issues/540)
+* **character:** characters, movers and wheels pass through triggers ([#548](https://github.com/Rawframe-Project/maul3d/issues/548)) ([936e613](https://github.com/Rawframe-Project/maul3d/commit/936e6135430507174cbe574002a7a3b8fb73c822)), closes [#544](https://github.com/Rawframe-Project/maul3d/issues/544)
+* **collision:** a body stands on ground however fine its triangles ([#532](https://github.com/Rawframe-Project/maul3d/issues/532)) ([14d031a](https://github.com/Rawframe-Project/maul3d/commit/14d031af39da2e93906a8c78dc9745093a0184e5)), closes [#526](https://github.com/Rawframe-Project/maul3d/issues/526)
+* **collision:** a mesh face a body stands beside does not push it ([#528](https://github.com/Rawframe-Project/maul3d/issues/528)) ([30f1e0d](https://github.com/Rawframe-Project/maul3d/commit/30f1e0d448970922da0bc9262ada2d08db0b6597)), closes [#525](https://github.com/Rawframe-Project/maul3d/issues/525)
+* **collision:** the distance between shapes holds beside a wide box ([#547](https://github.com/Rawframe-Project/maul3d/issues/547)) ([e40b94b](https://github.com/Rawframe-Project/maul3d/commit/e40b94b2877ee0e2582e36ff26de34fbc69cbc85)), closes [#545](https://github.com/Rawframe-Project/maul3d/issues/545)
+* **solver:** a body that landed stays in front of the ground ([#527](https://github.com/Rawframe-Project/maul3d/issues/527)) ([2a8aa38](https://github.com/Rawframe-Project/maul3d/commit/2a8aa385bf28c4747178575be48df276e6b3e3f0)), closes [#520](https://github.com/Rawframe-Project/maul3d/issues/520)
+
 ## [1.8.2](https://github.com/Rawframe-Project/maul3d/compare/v1.8.1...v1.8.2) (2026-12-22)
 
 This release mends rays that fell through the ground. A ray cast
