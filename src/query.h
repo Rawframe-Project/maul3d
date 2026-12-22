@@ -15,6 +15,10 @@ m3CastResult m3CastConvexClosestEx(const m3World* world, m3Pos3 base, const m3Ve
                                    int32_t pointCount, float radius, m3Vec3 translation,
                                    int32_t ignoreBody);
 
+// Whether a shape's volume holds a point. A mesh and a height field are
+// surfaces and hold none; a plane holds all below it.
+M3_NODISCARD bool m3PointInShape(const m3World* world, int32_t shape, m3Pos3 point);
+
 // A bounded selection of the lowest shape ids, kept as a max-heap while
 // candidates arrive in any order, then sorted ascending, and a count of
 // every candidate offered. ids may be NULL when capacity is 0: the

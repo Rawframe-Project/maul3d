@@ -9,9 +9,11 @@
 #include "contact_constraint.h"
 #include "world_internal.h"
 
-// solved lists the contacts the step solved, in ascending pair order: a
+// solved holds the contacts the step solved, in ascending pair order: a
 // touching pair that is not in it was vetoed, and its bodies may pass.
+// deep is scratch, a byte for each body; the step lends the memory of its
+// drift, which nothing reads once the substeps are done.
 void m3SolveContinuousPhase(m3World* world, const m3Pos3* com0, const m3Quat* rot0,
-                            const m3ContactConstraint* solved, int32_t solvedCount);
+                            const m3ContactPlan* solved, uint8_t* deep);
 
 #endif // MAUL3D_SRC_CONTINUOUS_H

@@ -727,7 +727,7 @@ static int32_t ThingsLost(EdgeGround kind)
 {
     enum
     {
-        THINGS = 160
+        THINGS = 200
     };
     m3World* world = NewEdgeWorld(kind, (m3Pos3){0.0, 0.0, 0.0}, m3MakeIdentityQuat(), 4.0f);
     m3BodyId things[THINGS];
@@ -759,7 +759,8 @@ static int32_t ThingsLost(EdgeGround kind)
         const m3Sphere ball = {{0.0f, 0.0f, 0.0f}, r};
         const m3Cylinder coin = {{0.0f, -0.1f * r, 0.0f}, {0.0f, 0.1f * r, 0.0f}, r};
         const m3Capsule shell = {{0.0f, -r, 0.0f}, {0.0f, r, 0.0f}, 0.5f * r};
-        switch (i / 8 % 4)
+        const m3Vec3 plate = {r, 0.2f * r, r};
+        switch (i / 8 % 5)
         {
         case 0:
             NewSphereShape(world, things[i], &sd, &ball);
@@ -769,6 +770,12 @@ static int32_t ThingsLost(EdgeGround kind)
             break;
         case 2:
             NewCapsuleShape(world, things[i], &sd, &shell);
+            break;
+        case 3: // two plates on one body, whose center lies in neither
+            sd.localPosition = (m3Vec3){-2.0f * r, 0.0f, 0.0f};
+            NewBoxShape(world, things[i], &sd, plate);
+            sd.localPosition = (m3Vec3){2.0f * r, 0.0f, 0.0f};
+            NewBoxShape(world, things[i], &sd, plate);
             break;
         default:
             NewBoxShape(world, things[i], &sd, (m3Vec3){r, 0.5f * r, 0.7f * r});
