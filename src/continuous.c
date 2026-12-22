@@ -506,25 +506,6 @@ M3_NODISCARD static bool MiddleCallback(int32_t shape, void* context)
     return true;
 }
 
-// How far a dynamic shape's middle is from its nearest side. A body's
-// thinnest extent is measured from the body's center, which need not lie
-// in the shape at all.
-static float ShapeThickness(const m3World* world, int32_t shape)
-{
-    if (world->shapes.shapeType[shape] != (uint8_t)m3_hullShape)
-    {
-        return world->shapes.shapeGeom[shape].s;
-    }
-    const m3HullData* hull = &world->hulls.hullData[world->shapes.shapeHullIndex[shape]];
-    float thickness = FLT_MAX;
-    for (int32_t f = 0; f < hull->faceCount; ++f)
-    {
-        thickness =
-            m3MinF(thickness, hull->faceOffsets[f] - m3Dot3(hull->faceNormals[f], hull->unitCom));
-    }
-    return m3MaxF(thickness, 0.0f);
-}
-
 // The middle of a dynamic shape on a body at p and q.
 static m3Pos3 ShapeMiddle(const m3World* world, int32_t shape, m3Pos3 p, m3Quat q)
 {
@@ -573,7 +554,7 @@ static void PushAlong(m3World* world, int32_t body, m3Vec3 n, float distance)
 // front of it and takes away the velocity into it. True when it lifted.
 M3_NODISCARD static bool LiftMiddle(Sweeper* sw, int32_t shape, m3Pos3 start)
 {
-    float gap = 0.25f * ShapeThickness(sw->world, shape);
+    float gap = 0.25f * m3ShapeThickness(sw->world, shape);
     m3World* world = sw->world;
     const m3Transform* xf = &world->bodies.transforms[sw->body];
     m3Pos3 a = ShapeMiddle(world, shape, start, sw->rot0[sw->body]);
@@ -673,8 +654,9 @@ static void MarkDeepBodies(const m3World* world, const m3ContactPlan* solved, ui
             deepest = m3MinF(deepest, manifold->points[k].separation);
         }
         deep[body] =
-            deepest < 0.0f && deepest <= -0.5f * ShapeThickness(world, shapes[stillA ? 1 : 0]) ? 1
-                                                                                               : 0;
+            deepest < 0.0f && deepest <= -0.5f * m3ShapeThickness(world, shapes[stillA ? 1 : 0])
+                ? 1
+                : 0;
     }
 }
 

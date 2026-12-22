@@ -707,6 +707,15 @@ static void TestCompoundExtents(void)
     CHECK(fabsf(w->bodies.maxExtents[slot] - 3.25f) < 1.0e-5f,
           "the dumbbell reaches 3.25 from its center of mass");
     CHECK(fabsf(w->bodies.minExtents[slot] - 0.25f) < 1.0e-5f, "its thinnest part is a ball");
+
+    // Two boxes, the center of mass in neither: each is measured from its
+    // own middle.
+    m3BodyId boxes = NewBody(world, &bd);
+    NewBoxShape(world, boxes, &sd, (m3Vec3){0.5f, 0.2f, 0.4f});
+    sd.localPosition = (m3Vec3){3.0f, 0.0f, 0.0f};
+    NewBoxShape(world, boxes, &sd, (m3Vec3){0.5f, 0.2f, 0.4f});
+    CHECK(fabsf(w->bodies.minExtents[boxes.index1 - 1] - 0.2f) < 1.0e-5f,
+          "the thinnest part of two boxes is half a box's height");
     m3DestroyWorld(world);
 }
 
