@@ -16,17 +16,23 @@ the more chunks a world has, the more it gains.
 
 Results change only in worlds with a voxel chunk that has an offset on
 its body, that `m3Body_SetTransform` moved, or that shares its place
-with another. The formats stay as they were, but 1.8.1 refuses a
-snapshot or a replay container that 1.8.0 wrote with `m3_errorVersion`,
-since it may continue one differently. It reads a journal tape of 1.8.0.
+with another.
+
+The formats stay as they were, but 1.8.1 refuses to restore a snapshot
+that 1.8.0 wrote, with `m3_errorVersion`, since it may continue one
+differently. That holds for the snapshot in a replay container too:
+`m3DecodeReplay` reads the container, and restoring its snapshot is
+refused. A journal tape of 1.8.0 is read.
 
 ### Changed
 
-- **Making, moving and destroying a voxel chunk looks only at the chunks
-  around it.** Each new chunk used to compare every two chunks in the
-  world, so the time to build a level grew with the cube of its chunks.
-  Now a level of 4,000 chunks builds in 0.16 s. An edit in a world of
-  that size takes 0.010 ms instead of 0.007 ms.
+- **Making or destroying a voxel chunk no longer compares every two
+  chunks in the world.** The time to build a level grew with the cube of
+  its chunks. Now a level of 4,000 chunks builds in 0.16 s. Two calls
+  cost a little more. Moving a chunk's body with `m3Body_SetTransform`
+  takes 0.019 ms instead of 0.001 ms among 1,000 chunks, since it now
+  finds the chunk's new welds. An edit among 4,000 chunks takes 0.010 ms
+  instead of 0.007 ms.
   ([#515](https://github.com/Rawframe-Project/maul3d/pull/515))
 
 ### Fixed
