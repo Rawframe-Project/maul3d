@@ -7,6 +7,25 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.8.0](https://github.com/Rawframe-Project/maul3d/compare/v1.7.0...v1.8.0) (2026-12-22)
+
+
+### Added
+
+* **collision:** bodies cross height field seams without a bump ([#513](https://github.com/Rawframe-Project/maul3d/issues/513)) ([00a6f1d](https://github.com/Rawframe-Project/maul3d/commit/00a6f1d62be71802efaf5fdb41681b1c4412526b)), closes [#509](https://github.com/Rawframe-Project/maul3d/issues/509)
+
+
+### Fixed
+
+* **collision:** shapes are found where their offset and body put them ([#512](https://github.com/Rawframe-Project/maul3d/issues/512)) ([1b7c10a](https://github.com/Rawframe-Project/maul3d/commit/1b7c10a1c8225fb4ed3f154ec8a3c3259c9a423f)), closes [#508](https://github.com/Rawframe-Project/maul3d/issues/508) [#510](https://github.com/Rawframe-Project/maul3d/issues/510) [#511](https://github.com/Rawframe-Project/maul3d/issues/511)
+
+
+### Changed
+
+* **collision:** the pair update sorts its keys by radix ([#505](https://github.com/Rawframe-Project/maul3d/issues/505)) ([b74249a](https://github.com/Rawframe-Project/maul3d/commit/b74249a3c0b74ad51c3679f8ebcb85326c266097))
+* **query:** a cast asks whether a shape is a box once ([#501](https://github.com/Rawframe-Project/maul3d/issues/501)) ([c0f6caf](https://github.com/Rawframe-Project/maul3d/commit/c0f6cafb5083e091ddc8a538aad76f997edd0667)), closes [#468](https://github.com/Rawframe-Project/maul3d/issues/468)
+* **query:** a cast skips a box it cannot reach before its best hit ([#499](https://github.com/Rawframe-Project/maul3d/issues/499)) ([88ddcf5](https://github.com/Rawframe-Project/maul3d/commit/88ddcf534f32b025560df53beae8270f67de2084)), closes [#468](https://github.com/Rawframe-Project/maul3d/issues/468)
+
 ## [1.7.0](https://github.com/Rawframe-Project/maul3d/compare/v1.6.0...v1.7.0) (2026-12-05)
 
 This release changes where some shape casts stop, so casts, characters
