@@ -575,7 +575,9 @@ extern "C"
     /// terrain path. Grid limits per chunk: 2 to
     /// M3_MAX_HEIGHTFIELD_SIZE in each direction; larger terrain tiles
     /// as chunks. The cell size and the heights are bounded as above.
-    /// Static bodies only; the minimum corner sits at the body origin.
+    /// Static bodies only; the minimum corner sits at the shape's origin,
+    /// which def's localPosition and localRotation place on the body, so
+    /// one body can carry a terrain's chunks and a body can turn them.
     /// Rays, contacts, overlaps, shape casts, movers and continuous
     /// collision all see its triangles.
     /// Journaled.

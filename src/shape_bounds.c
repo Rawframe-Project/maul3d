@@ -7,6 +7,43 @@
 
 #include "shape_state.h"
 
+// A field that is not turned keeps the exact products its samples use. A
+// turned one rounds each corner, and the points between them, in
+// proportion to the grid: a millionth of its size covers both.
+m3Aabb3d m3HeightFieldBounds(const m3World* world, int32_t shape, double margin)
+{
+    const m3HeightFieldData* hf = &world->heightFields.hfData[world->shapes.shapeHfIndex[shape]];
+    m3Transform xf = m3ShapeWorldTransform(world, shape);
+    float x = (float)(hf->nx - 1) * hf->cellSize;
+    float z = (float)(hf->nz - 1) * hf->cellSize;
+    bool turned = xf.q.x != 0.0f || xf.q.y != 0.0f || xf.q.z != 0.0f;
+    double pad = margin;
+    if (turned)
+    {
+        float height = m3MaxF(m3AbsF(hf->minHeight), m3AbsF(hf->maxHeight));
+        pad += 1.0e-6 * ((double)x + (double)z + (double)height);
+    }
+    m3Aabb3d box = {{1.0e30, 1.0e30, 1.0e30}, {-1.0e30, -1.0e30, -1.0e30}};
+    for (int32_t c = 0; c < 8; ++c)
+    {
+        m3Vec3 corner = {(c & 1) != 0 ? x : 0.0f, (c & 2) != 0 ? hf->maxHeight : hf->minHeight,
+                         (c & 4) != 0 ? z : 0.0f};
+        m3Vec3 r = m3RotateVec3(xf.q, corner);
+        const double p[3] = {xf.p.x + (double)r.x, xf.p.y + (double)r.y, xf.p.z + (double)r.z};
+        for (int32_t k = 0; k < 3; ++k)
+        {
+            box.lo[k] = p[k] < box.lo[k] ? p[k] : box.lo[k];
+            box.hi[k] = p[k] > box.hi[k] ? p[k] : box.hi[k];
+        }
+    }
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        box.lo[k] -= pad;
+        box.hi[k] += pad;
+    }
+    return box;
+}
+
 m3Aabb3d m3ShapeBounds(const m3World* world, int32_t shape)
 {
     m3Transform xfS = m3ShapeWorldTransform(world, shape);
@@ -37,23 +74,7 @@ m3Aabb3d m3ShapeBounds(const m3World* world, int32_t shape)
 
     if (world->shapes.shapeType[shape] == (uint8_t)m3_heightFieldShape)
     {
-        // Native grid bounds: the same box the fat-AABB
-        // branch uses, minus the fat margin plus the tight one.
-        const m3HeightFieldData* hf =
-            &world->heightFields.hfData[world->shapes.shapeHfIndex[shape]];
-        m3Aabb3d box;
-        box.lo[0] = xf->p.x;
-        box.lo[1] = xf->p.y + (double)hf->minHeight;
-        box.lo[2] = xf->p.z;
-        box.hi[0] = xf->p.x + (double)((float)(hf->nx - 1) * hf->cellSize);
-        box.hi[1] = xf->p.y + (double)hf->maxHeight;
-        box.hi[2] = xf->p.z + (double)((float)(hf->nz - 1) * hf->cellSize);
-        for (int32_t k = 0; k < 3; ++k)
-        {
-            box.lo[k] -= (double)M3_AABB_MARGIN;
-            box.hi[k] += (double)M3_AABB_MARGIN;
-        }
-        return box;
+        return m3HeightFieldBounds(world, shape, (double)M3_AABB_MARGIN);
     }
 
     if (world->shapes.shapeType[shape] == (uint8_t)m3_voxelChunkShape)

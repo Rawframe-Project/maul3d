@@ -189,6 +189,95 @@ static void TestSweepSeesOffsets(void)
     }
 }
 
+// A cast onto a shape its def moves and turns on its body answers as the
+// same cast onto a body that stands at the shape's own pose, and passes
+// where the shape is not.
+static void TestCastsSeeOffsets(void)
+{
+    m3Quat turn = m3NormalizeQuat((m3Quat){0.2f, 0.5f, -0.1f, 0.8f});
+    m3Quat local = m3NormalizeQuat((m3Quat){-0.3f, 0.1f, 0.4f, 0.7f});
+    m3Vec3 offset = {5.0f, 1.0f, -2.0f};
+    m3QueryFilter all = m3DefaultQueryFilter();
+    for (int32_t kind = 0; kind < 4; ++kind)
+    {
+        m3World* worlds[2];
+        m3Pos3 centers[2];
+        for (int32_t w = 0; w < 2; ++w)
+        {
+            m3WorldDef def = m3DefaultWorldDef();
+            worlds[w] = NewWorld(&def);
+            m3BodyDef bd = m3DefaultBodyDef();
+            m3ShapeDef sd = m3DefaultShapeDef();
+            bd.position = (m3Pos3){20.0, 3.0, -7.0};
+            m3Vec3 r = m3RotateVec3(turn, offset);
+            centers[w] = (m3Pos3){bd.position.x + (double)r.x, bd.position.y + (double)r.y,
+                                  bd.position.z + (double)r.z};
+            if (w == 0)
+            {
+                bd.rotation = turn;
+                sd.localPosition = offset;
+                sd.localRotation = local;
+            }
+            else
+            {
+                bd.position = centers[w];
+                bd.rotation = m3MulQuat(turn, local);
+            }
+            m3BodyId body = NewBody(worlds[w], &bd);
+            if (kind == 0)
+            {
+                NewBoxShape(worlds[w], body, &sd, (m3Vec3){0.5f, 0.8f, 0.3f});
+            }
+            else if (kind == 1)
+            {
+                m3Sphere sphere = {{0.1f, 0.0f, 0.2f}, 0.6f};
+                NewSphereShape(worlds[w], body, &sd, &sphere);
+            }
+            else if (kind == 2)
+            {
+                m3Capsule capsule = {{0.0f, -0.5f, 0.1f}, {0.2f, 0.5f, 0.0f}, 0.3f};
+                NewCapsuleShape(worlds[w], body, &sd, &capsule);
+            }
+            else
+            {
+                const m3Vec3 points[5] = {{-0.5f, -0.4f, -0.5f},
+                                          {0.6f, -0.4f, -0.5f},
+                                          {0.0f, -0.4f, 0.7f},
+                                          {0.1f, 0.8f, 0.0f},
+                                          {0.4f, 0.3f, 0.4f}};
+                NewHullShape(worlds[w], body, &sd, points, 5);
+            }
+        }
+        m3Vec3 down = {0.0f, -8.0f, 0.0f};
+        m3Pos3 above = {centers[0].x + 0.05, centers[0].y + 4.0, centers[0].z + 0.05};
+        for (int32_t cast = 0; cast < 3; ++cast)
+        {
+            m3CastHit hits[2] = {0};
+            bool found[2];
+            for (int32_t w = 0; w < 2; ++w)
+            {
+                found[w] =
+                    cast == 0
+                        ? m3World_CastSphereClosest(worlds[w], above, 0.2f, down, all, &hits[w])
+                    : cast == 1
+                        ? m3World_CastBoxClosest(worlds[w], above, (m3Vec3){0.2f, 0.1f, 0.3f}, turn,
+                                                 down, all, &hits[w])
+                        : m3World_CastMover(worlds[w], above, 0.2f, 0.2f, down, &hits[w]);
+            }
+            CHECK(found[0] && found[1], "a cast strikes a shape where its offset puts it");
+            CHECK(fabsf(hits[0].fraction - hits[1].fraction) < 1.0e-3f &&
+                      m3Length3(m3Sub3(hits[0].normal, hits[1].normal)) < 2.0e-2f,
+                  "as it strikes a body standing there");
+        }
+        m3CastHit miss = {0};
+        CHECK(!m3World_CastSphereClosest(worlds[0], (m3Pos3){20.0, 7.0, -7.0}, 0.2f, down, all,
+                                         &miss),
+              "and passes the body's origin, where the shape is not");
+        m3DestroyWorld(worlds[0]);
+        m3DestroyWorld(worlds[1]);
+    }
+}
+
 static void TestRotatedOffsetRests(void)
 {
     // A capsule whose OFFSET rotation lays it on its side: the body
@@ -450,6 +539,7 @@ int main(void)
     TestOffsetEquivalence();
     TestDumbbellInertia();
     TestSweepSeesOffsets();
+    TestCastsSeeOffsets();
     TestRotatedOffsetRests();
     TestQueriesSeeOffsets();
     TestPlaneSitsWithItsBody();

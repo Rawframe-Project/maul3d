@@ -334,6 +334,28 @@ typedef struct m3OverlapContext
     m3QueryFilter filter;
 } m3OverlapContext;
 
+// A sphere against triangles in the surface's frame: whether any comes
+// within its radius.
+typedef struct SphereReach
+{
+    m3Vec3 center;
+    float radius;
+    bool reached;
+} SphereReach;
+
+// Tries one triangle; false once one is reached, which ends the visit.
+M3_NODISCARD static bool SphereMissesTriangle(const m3Vec3 tri[3], void* context)
+{
+    SphereReach* reach = (SphereReach*)context;
+    m3DistanceInput input;
+    memset(&input, 0, sizeof(input));
+    input.proxyA = (m3DistanceProxy){tri, 3, 0.0f};
+    input.proxyB = (m3DistanceProxy){&reach->center, 1, 0.0f};
+    input.q = m3MakeIdentityQuat();
+    reach->reached = m3ShapeDistance(&input).distance <= reach->radius;
+    return !reach->reached;
+}
+
 static int SphereReachesShape(const m3World* world, int32_t shape, m3Pos3 center, float radius)
 {
     uint8_t type = world->shapes.shapeType[shape];
@@ -381,37 +403,22 @@ static int SphereReachesShape(const m3World* world, int32_t shape, m3Pos3 center
     }
     if (type == (uint8_t)m3_heightFieldShape)
     {
-        // Distance to any terrain triangle within reach: the
-        // mesh recipe over the cell gather.
+        // Distance to any terrain triangle within reach.
         m3Transform xfS6 = m3ShapeWorldTransform(world, shape);
         const m3Transform* xfH = &xfS6;
         m3Vec3 localH = m3InvRotateVec3(xfH->q, (m3Vec3){(float)(center.x - xfH->p.x),
                                                          (float)(center.y - xfH->p.y),
                                                          (float)(center.z - xfH->p.z)});
-        const m3HeightFieldData* hf =
-            &world->heightFields.hfData[world->shapes.shapeHfIndex[shape]];
-        m3Vec3 hfTris[512][3];
-        int32_t hfCount = m3HeightFieldGather(
-            hf, (m3Vec3){localH.x - radius, localH.y - radius, localH.z - radius},
-            (m3Vec3){localH.x + radius, localH.y + radius, localH.z + radius}, hfTris, 512);
-        for (int32_t t = 0; t < hfCount; ++t)
-        {
-            // As for meshes: the conservative
-            // vertex-distance check suffices here.
-            m3Vec3 d0 = m3Sub3(localH, hfTris[t][0]);
-            m3Vec3 d1 = m3Sub3(localH, hfTris[t][1]);
-            m3Vec3 d2 = m3Sub3(localH, hfTris[t][2]);
-            float r2 = radius * radius;
-            if (m3Dot3(d0, d0) <= r2 || m3Dot3(d1, d1) <= r2 || m3Dot3(d2, d2) <= r2)
-            {
-                return 1;
-            }
-        }
-        return 0;
+        SphereReach reach = {localH, radius, false};
+        m3HeightFieldVisit(&world->heightFields.hfData[world->shapes.shapeHfIndex[shape]],
+                           (m3Vec3){localH.x - radius, localH.y - radius, localH.z - radius},
+                           (m3Vec3){localH.x + radius, localH.y + radius, localH.z + radius},
+                           SphereMissesTriangle, &reach);
+        return reach.reached;
     }
     if (type == (uint8_t)m3_meshShape)
     {
-        // Distance to any triangle within reach (bounded scan).
+        // Distance to any triangle within reach.
         m3Transform xfS5 = m3ShapeWorldTransform(world, shape);
         const m3Transform* xf = &xfS5;
         m3Vec3 local = m3InvRotateVec3(xf->q, (m3Vec3){(float)(center.x - xf->p.x),
@@ -423,19 +430,13 @@ static int SphereReachesShape(const m3World* world, int32_t shape, m3Pos3 center
         m3Vec3 bhi = {local.x + radius, local.y + radius, local.z + radius};
         const m3MeshBvh* bvh = &world->meshes.meshBvh[world->shapes.shapeMeshIndex[shape]];
         m3MeshBvhGather(bvh, blo, bhi, &gather);
+        SphereReach reach = {local, radius, false};
         for (int32_t t = m3MeshBvhFirstHit(&gather); t >= 0; t = m3MeshBvhNextHit(&gather, t))
         {
-            m3Vec3 a = mesh->vertices[mesh->indices[3 * t + 0]];
-            m3Vec3 b = mesh->vertices[mesh->indices[3 * t + 1]];
-            m3Vec3 c = mesh->vertices[mesh->indices[3 * t + 2]];
-            // Cheap reject on the triangle box, exact on the plane
-            // projection clamped by the closest-point routine's job:
-            // a conservative vertex-distance check suffices here.
-            m3Vec3 d0 = m3Sub3(local, a);
-            m3Vec3 d1 = m3Sub3(local, b);
-            m3Vec3 d2 = m3Sub3(local, c);
-            float r2 = (radius + 0.0f) * (radius + 0.0f);
-            if (m3Dot3(d0, d0) <= r2 || m3Dot3(d1, d1) <= r2 || m3Dot3(d2, d2) <= r2)
+            m3Vec3 tri[3] = {mesh->vertices[mesh->indices[3 * t + 0]],
+                             mesh->vertices[mesh->indices[3 * t + 1]],
+                             mesh->vertices[mesh->indices[3 * t + 2]]};
+            if (!SphereMissesTriangle(tri, &reach))
             {
                 return 1;
             }

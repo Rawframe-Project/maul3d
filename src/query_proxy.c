@@ -49,6 +49,23 @@ static int ProxyCloudReach(const m3Vec3* cloud, int32_t cloudCount, float cloudR
     return out.distance <= cloudRadius + targetRadius;
 }
 
+// The localized cloud against a height field's triangles.
+typedef struct CloudReach
+{
+    const m3Vec3* cloud;
+    int32_t count;
+    float radius;
+    bool reached;
+} CloudReach;
+
+// Tries one triangle; false once one is reached, which ends the visit.
+M3_NODISCARD static bool CloudMissesTriangle(const m3Vec3 tri[3], void* context)
+{
+    CloudReach* reach = (CloudReach*)context;
+    reach->reached = ProxyCloudReach(reach->cloud, reach->count, reach->radius, tri, 3, 0.0f) != 0;
+    return !reach->reached;
+}
+
 static int ProxyReachesShape(const m3ProxyOverlapContext* ctx, int32_t shape)
 {
     const m3World* world = ctx->world;
@@ -124,8 +141,8 @@ static int ProxyReachesShape(const m3ProxyOverlapContext* ctx, int32_t shape)
     }
     if (type == (uint8_t)m3_heightFieldShape)
     {
-        // The overlap family sees terrain: cloud box, cell
-        // gather, the same reach test per triangle.
+        // Terrain: every cell the cloud's box covers, the same reach
+        // test per triangle.
         const m3HeightFieldData* hf =
             &world->heightFields.hfData[world->shapes.shapeHfIndex[shape]];
         m3Vec3 hlo = local[0];
@@ -141,16 +158,9 @@ static int ProxyReachesShape(const m3ProxyOverlapContext* ctx, int32_t shape)
         }
         hlo = (m3Vec3){hlo.x - ctx->radius, hlo.y - ctx->radius, hlo.z - ctx->radius};
         hhi = (m3Vec3){hhi.x + ctx->radius, hhi.y + ctx->radius, hhi.z + ctx->radius};
-        m3Vec3 hfTris[512][3];
-        int32_t hfCount = m3HeightFieldGather(hf, hlo, hhi, hfTris, 512);
-        for (int32_t t = 0; t < hfCount; ++t)
-        {
-            if (ProxyCloudReach(local, ctx->pointCount, ctx->radius, hfTris[t], 3, 0.0f))
-            {
-                return 1;
-            }
-        }
-        return 0;
+        CloudReach reach = {local, ctx->pointCount, ctx->radius, false};
+        m3HeightFieldVisit(hf, hlo, hhi, CloudMissesTriangle, &reach);
+        return reach.reached;
     }
     if (type == (uint8_t)m3_meshShape)
     {

@@ -83,7 +83,7 @@ offsets.
 | `m3CreateCylinderShape` | cylinder | A prism of `2 * segments` vertices, built as a hull; segments clamp to 3 to 32, and 24 rolls smoothly at metre scales. |
 | `m3CreateHullShape` | convex hull | The hull of 4 to 256 points, at most 64 vertices, 124 faces and 372 half edges. |
 | `m3CreateMeshShape` | triangle mesh | Static bodies only; up to 65535 vertices and 65535 triangles, counter-clockwise seen from outside. |
-| `m3CreateHeightFieldShape` | height field | Static bodies only; a grid of 2 to 255 samples per axis, `cellSize` apart, from the body's origin, four bytes per sample. |
+| `m3CreateHeightFieldShape` | height field | Static bodies only; a grid of 2 to 255 samples per axis, `cellSize` apart, from the shape's origin on its body, four bytes per sample. |
 | `m3CreateHeightFieldMeshShape` | height field as a mesh | The same grid, 2 to 32 samples per axis, built as a mesh. |
 | `m3CreatePlaneShape` | plane | Static bodies only; an infinite half-space. |
 | `m3CreateVoxelChunkShape` | voxel chunk | Static bodies only ([destruction](destruction.md)). |
