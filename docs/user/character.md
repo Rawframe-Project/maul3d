@@ -79,12 +79,16 @@ identity; which way the character faces is for the host to draw.
   `maxSlopeAngle` of straight up, +y, is floor; anything steeper is a
   wall. Unless the move itself asks to rise, a slide along a wall
   never turns sideways intent into upward motion, so a character
-  cannot creep up a cliff.
-- **Stairs.** A grounded character whose horizontal move is blocked
-  by a wall tries to lift by up to `stepHeight`, move forward and
-  land. The landing counts only when a ray, cast down half a radius
-  ahead of the capsule's axis, finds floor, and the rise fits one
-  step height. Otherwise the riser is a wall like any other.
+  cannot creep up a cliff. Floor holds the downward part of a move, so
+  a character stands still on a slope it can stand on. Between two steep
+  faces a move goes on along the crease they make.
+- **Stairs.** A grounded character whose move is blocked by something
+  steep tries to lift by up to `stepHeight`, move forward and land. The
+  landing counts only on floor, asked for where the capsule touches and
+  not under its axis, that lies at most `stepHeight` above the floor
+  it stands on. Otherwise the riser is a wall like any other, however
+  many moves it is tried in. The capsule's round end rolls over the edge
+  from move to move, so a slow character climbs as high as a fast one.
 - **Snapping down.** After a descending move, or a move that ended on
   floor, the character looks down by `snapDistance` and settles onto
   any floor it finds there. With none in reach, it is airborne.

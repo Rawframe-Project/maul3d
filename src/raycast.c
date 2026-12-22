@@ -792,11 +792,6 @@ m3CastResult m3RayClosestExcept(m3World* world, m3Pos3 origin, m3Vec3 translatio
     return RayClosest(world, origin, translation, ignoreBody, true, m3DefaultQueryFilter());
 }
 
-m3CastResult m3RayClosestInternal(m3World* world, m3Pos3 origin, m3Vec3 translation)
-{
-    return RayClosest(world, origin, translation, -1, true, m3DefaultQueryFilter());
-}
-
 M3_NODISCARD static M3_NOINLINE bool WorldCastRayClosestWorker(const m3World* world, m3Pos3 origin,
                                                                m3Vec3 translation,
                                                                m3QueryFilter filter,
