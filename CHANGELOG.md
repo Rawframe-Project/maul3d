@@ -12,7 +12,7 @@ API, and an entry says what each changed result changes.
 This release mends rays that fell through the ground. A ray cast
 straight down at whole meters lands exactly on the edges of a terrain's
 cells, and in 1.8.1 about half of those went through a height field, and
-many through a triangle mesh. Now every one of them hits.
+about 1 in 100 through a large triangle mesh. Now every one of them hits.
 
 Results change where such a ray slipped through, and by the last
 rounding of a hit's fraction elsewhere on a mesh or a height field. The
@@ -23,7 +23,11 @@ The formats stay as they were, but 1.8.2 refuses to restore a snapshot
 that 1.8.1 wrote, with `m3_errorVersion`, since it may continue one
 differently. That holds for the snapshot in a replay container too:
 `m3DecodeReplay` reads the container, and restoring its snapshot is
-refused. A journal tape of 1.8.1 is read.
+refused.
+
+A journal tape of 1.8.1 is read, but its steps are made again with the
+new rays: in a world with a vehicle or a character on a mesh or a height
+field it can end on another state, without an error.
 
 ### Fixed
 
@@ -41,10 +45,10 @@ refused. A journal tape of 1.8.1 is read.
     be closed.
 
   A short ray straight down costs a little more: 147 ns instead of 128 on
-  a height field and 148 instead of 91 on a mesh, on an Apple silicon
-  Mac. A long level one costs far less, since rays now try only what lies
-  along them: over 40 cells, 0.5 us instead of 11 on a height field and
-  1.5 instead of 22 on a mesh.
+  a height field, 148 instead of 91 on a mesh and 127 instead of 93 on a
+  voxel chunk, on an Apple silicon Mac. A long level one costs far less,
+  since rays now try only what lies along them: over 40 cells, 0.5 us
+  instead of 11 on a height field and 1.5 instead of 22 on a mesh.
   ([#521](https://github.com/Rawframe-Project/maul3d/pull/521))
 
 ## [1.8.1](https://github.com/Rawframe-Project/maul3d/compare/v1.8.0...v1.8.1) (2026-12-22)
