@@ -7,6 +7,13 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.8.2](https://github.com/Rawframe-Project/maul3d/compare/v1.8.1...v1.8.2) (2026-12-22)
+
+
+### Fixed
+
+* **query:** a ray that meets a shared edge hits one of its faces ([#521](https://github.com/Rawframe-Project/maul3d/issues/521)) ([93446b6](https://github.com/Rawframe-Project/maul3d/commit/93446b68c68c66bdf2d342a2c990b2cd69b320d2)), closes [#519](https://github.com/Rawframe-Project/maul3d/issues/519)
+
 ## [1.8.1](https://github.com/Rawframe-Project/maul3d/compare/v1.8.0...v1.8.1) (2026-12-22)
 
 This release makes worlds with many voxel chunks load much faster, and
