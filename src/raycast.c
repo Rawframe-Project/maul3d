@@ -200,7 +200,79 @@ static m3RayLocalHit RayHull(m3Vec3 o, m3Vec3 d, const m3HullData* hull)
     return out;
 }
 
-// Mesh: bounded per-triangle scan, front faces only.
+// How far rounding can move a point of a ray in a shape's frame, in
+// meters: the origin rounds into the frame, and a vertex into the plane a
+// TriangleRay sees, each by a few units in the last place of the sizes in
+// play. extent is the largest coordinate of the surface.
+static float RaySlack(m3Vec3 o, float extent)
+{
+    float size = extent + m3MaxF(m3AbsF(o.x), m3MaxF(m3AbsF(o.y), m3AbsF(o.z)));
+    return 4.0f * FLT_EPSILON * size;
+}
+
+// A coordinate on the border of a grid, 0 or end, moved outward by the
+// slack. A neighbor's frame rounds the same ray another way, and without
+// this a ray could pass between the two. Callers hold the slack to a
+// quarter of a cell.
+static float WidenBorder(float v, float end, float slack)
+{
+    return v == 0.0f ? -slack : (v == end ? end + slack : v);
+}
+
+static float Component(m3Vec3 v, int32_t axis)
+{
+    return axis == 0 ? v.x : (axis == 1 ? v.y : v.z);
+}
+
+// A ray against one box of a voxel chunk, size meters wide: keeps the hit
+// on the face it enters by when it comes before the best so far. The ray
+// leaves the box past the chunk's border by the slack, so a chunk beside
+// it takes over in time.
+static void RayBox(m3Vec3 o, m3Vec3 d, m3Vec3 lo, m3Vec3 hi, float size, float slack,
+                   m3RayLocalHit* best)
+{
+    float tEnter = 0.0f;
+    float tExit = 1.0f;
+    float enter[3] = {0.0f, 0.0f, 0.0f};
+    bool entered = false;
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        float from = Component(o, k);
+        float along = Component(d, k);
+        float wideLo = WidenBorder(Component(lo, k), size, slack);
+        float wideHi = WidenBorder(Component(hi, k), size, slack);
+        if (along == 0.0f)
+        {
+            if (from < wideLo || from > wideHi)
+            {
+                return;
+            }
+            continue;
+        }
+        bool up = along > 0.0f;
+        float t = (Component(up ? lo : hi, k) - from) / along;
+        if (t > tEnter)
+        {
+            tEnter = t;
+            entered = true;
+            enter[0] = 0.0f;
+            enter[1] = 0.0f;
+            enter[2] = 0.0f;
+            enter[k] = up ? -1.0f : 1.0f;
+        }
+        tExit = m3MinF(tExit, ((up ? wideHi : wideLo) - from) / along);
+    }
+    // No entry face inside [0, 1]: a ray born inside the box has no front
+    // face to hit.
+    if (!entered || tEnter > tExit || (best->hit && tEnter >= best->fraction))
+    {
+        return;
+    }
+    best->hit = 1;
+    best->fraction = tEnter;
+    best->normal = (m3Vec3){enter[0], enter[1], enter[2]};
+}
+
 // Ray versus the merged-box surface: slab clip per candidate box,
 // front faces only, a ray starting inside reports a miss (the ray
 // contract; ask point-inside for containment). Ascending candidates
@@ -208,202 +280,270 @@ static m3RayLocalHit RayHull(m3Vec3 o, m3Vec3 d, const m3HullData* hull)
 static m3RayLocalHit RayVoxel(m3Vec3 o, m3Vec3 d, const m3VoxelSurface* surface, float cellSize)
 {
     m3RayLocalHit best = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
-    m3Vec3 end = m3Add3(o, d);
-    m3Vec3 blo = {m3MinF(o.x, end.x), m3MinF(o.y, end.y), m3MinF(o.z, end.z)};
-    m3Vec3 bhi = {m3MaxF(o.x, end.x), m3MaxF(o.y, end.y), m3MaxF(o.z, end.z)};
+    float size = (float)M3_VOXEL_DIM * cellSize;
+    float slack = RaySlack(o, size);
+    m3SurfacePath path = {o, m3Add3(o, d), 2.0f * slack, 1.0f};
+    slack = m3MinF(slack, 0.25f * cellSize);
     m3MeshBvhHits gather;
-    m3MeshBvhGather(&surface->bvh, blo, bhi, &gather);
+    m3MeshBvhGatherPath(&surface->bvh, &path, &gather);
     for (int32_t g = m3MeshBvhFirstHit(&gather); g >= 0; g = m3MeshBvhNextHit(&gather, g))
     {
         m3Vec3 lo;
         m3Vec3 hi;
         m3VoxelBoxBounds(surface, cellSize, g, &lo, &hi);
-        float tEnter = 0.0f;
-        float tExit = 1.0f;
-        int32_t enterAxis = -1;
-        float enterSign = 0.0f;
-        bool miss = false;
-        for (int32_t k = 0; k < 3 && !miss; ++k)
-        {
-            float ok = k == 0 ? o.x : (k == 1 ? o.y : o.z);
-            float dk = k == 0 ? d.x : (k == 1 ? d.y : d.z);
-            float lok = k == 0 ? lo.x : (k == 1 ? lo.y : lo.z);
-            float hik = k == 0 ? hi.x : (k == 1 ? hi.y : hi.z);
-            if (dk == 0.0f)
-            {
-                if (ok < lok || ok > hik)
-                {
-                    miss = true;
-                }
-                continue;
-            }
-            float t1 = (lok - ok) / dk;
-            float t2 = (hik - ok) / dk;
-            float sign = -1.0f;
-            if (t1 > t2)
-            {
-                float tmp = t1;
-                t1 = t2;
-                t2 = tmp;
-                sign = 1.0f;
-            }
-            if (t1 > tEnter)
-            {
-                tEnter = t1;
-                enterAxis = k;
-                enterSign = sign;
-            }
-            tExit = m3MinF(tExit, t2);
-        }
-        if (miss || tEnter > tExit || enterAxis < 0)
-        {
-            continue; // no entry face inside [0, 1]: a ray born
-                      // inside the box has no front face to hit
-        }
-        if (best.hit && tEnter >= best.fraction)
-        {
-            continue;
-        }
-        m3Vec3 n = {0.0f, 0.0f, 0.0f};
-        if (enterAxis == 0)
-        {
-            n.x = enterSign;
-        }
-        else if (enterAxis == 1)
-        {
-            n.y = enterSign;
-        }
-        else
-        {
-            n.z = enterSign;
-        }
-        best.hit = 1;
-        best.fraction = tEnter;
-        best.normal = n;
+        RayBox(o, d, lo, hi, size, slack, &best);
     }
     return best;
 }
 
-static m3RayLocalHit RayMesh(m3Vec3 o, m3Vec3 d, const m3MeshData* mesh, const m3MeshBvh* bvh)
+// A ray against triangles, watertight (Woop, Benthin and Wald, 2013): seen
+// along the ray, each vertex is one point of a plane and the ray is the
+// origin. The point comes from the vertex and the ray alone, rounded to
+// floats, so triangles that share a vertex place it at the same bits, and
+// the side of an edge the origin lies on is exact, a difference of two
+// products of floats in double. Triangles that share an edge so agree on
+// it, and each takes the edge as its own: no ray passes between them.
+typedef struct TriangleRay
 {
-    m3RayLocalHit best = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
-    // Segment box gather: a hit point lies on the segment and
-    // in the triangle, so it lies in both boxes; the pruned set is a
-    // safe superset and ascending order keeps tie winners identical.
-    m3Vec3 end = m3Add3(o, d);
-    m3Vec3 blo = {m3MinF(o.x, end.x), m3MinF(o.y, end.y), m3MinF(o.z, end.z)};
-    m3Vec3 bhi = {m3MaxF(o.x, end.x), m3MaxF(o.y, end.y), m3MaxF(o.z, end.z)};
-    m3MeshBvhHits gather;
-    m3MeshBvhGather(bvh, blo, bhi, &gather);
-    for (int32_t t = m3MeshBvhFirstHit(&gather); t >= 0; t = m3MeshBvhNextHit(&gather, t))
+    m3Vec3 origin;
+    int32_t axis[3]; // the plane's two axes, then the ray's longest one
+    double shear[2]; // the ray's travel along the plane's axes per unit along its own
+    double along;    // the translation along the ray's own axis
+} TriangleRay;
+
+static TriangleRay MakeTriangleRay(m3Vec3 o, m3Vec3 d)
+{
+    TriangleRay ray;
+    ray.origin = o;
+    m3Vec3 size = {m3AbsF(d.x), m3AbsF(d.y), m3AbsF(d.z)};
+    int32_t k = size.x > size.y ? (size.x > size.z ? 0 : 2) : (size.y > size.z ? 1 : 2);
+    // The plane's axes in the order that gives a front face a positive area.
+    bool up = Component(d, k) > 0.0f;
+    ray.axis[0] = up ? (k + 2) % 3 : (k + 1) % 3;
+    ray.axis[1] = up ? (k + 1) % 3 : (k + 2) % 3;
+    ray.axis[2] = k;
+    ray.along = (double)Component(d, k);
+    ray.shear[0] = (double)Component(d, ray.axis[0]) / ray.along;
+    ray.shear[1] = (double)Component(d, ray.axis[1]) / ray.along;
+    return ray;
+}
+
+typedef struct SeenVertex
+{
+    double x;
+    double y;
+    double depth;
+} SeenVertex;
+
+static SeenVertex SeeVertex(const TriangleRay* ray, m3Vec3 v)
+{
+    double depth =
+        (double)Component(v, ray->axis[2]) - (double)Component(ray->origin, ray->axis[2]);
+    double x = (double)Component(v, ray->axis[0]) - (double)Component(ray->origin, ray->axis[0]);
+    double y = (double)Component(v, ray->axis[1]) - (double)Component(ray->origin, ray->axis[1]);
+    return (SeenVertex){(double)(float)(x - ray->shear[0] * depth),
+                        (double)(float)(y - ray->shear[1] * depth), depth};
+}
+
+// Twice the area between the ray and an edge from p to q, positive when the
+// ray is on the inner side, and 0 when it is outside by at most widen.
+static double EdgeWeight(SeenVertex p, SeenVertex q, double widen)
+{
+    double w = p.x * q.y - p.y * q.x;
+    if (w >= 0.0 || widen == 0.0)
+    {
+        return w;
+    }
+    double dx = q.x - p.x;
+    double dy = q.y - p.y;
+    return w * w <= widen * widen * (dx * dx + dy * dy) ? 0.0 : w;
+}
+
+static float LargestOf(m3Vec3 v)
+{
+    return m3MaxF(m3AbsF(v.x), m3MaxF(m3AbsF(v.y), m3AbsF(v.z)));
+}
+
+// The width under which rounding decides a triangle's shape: how far its
+// corners, rounded to floats, can lie off one line. Its own coordinates
+// set it, so a small triangle in a wide mesh keeps its area.
+static float ThinWidth(m3Vec3 a, m3Vec3 b, m3Vec3 c)
+{
+    return 2.0f * FLT_EPSILON * m3MaxF(LargestOf(a), m3MaxF(LargestOf(b), LargestOf(c)));
+}
+
+// How far a triangle reaches over a thin one beside it: twice that one's
+// width, as the plane of the ray can stretch it, and the rounding of its
+// own corners into that plane.
+static double ReachOver(m3Vec3 a, m3Vec3 b, m3Vec3 c, const SeenVertex seen[3])
+{
+    double farthest = 0.0;
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        double x = seen[k].x < 0.0 ? -seen[k].x : seen[k].x;
+        double y = seen[k].y < 0.0 ? -seen[k].y : seen[k].y;
+        farthest = x > farthest ? x : farthest;
+        farthest = y > farthest ? y : farthest;
+    }
+    return 2.0 * (double)ThinWidth(a, b, c) + 2.0 * (double)FLT_EPSILON * farthest;
+}
+
+// Keeps the triangle's hit when it is a front face the ray meets, edges and
+// corners included, before the best hit so far. With over, the ray may
+// pass outside an edge by as much as a thin triangle there is wide.
+M3_NODISCARD static bool RayTriangle(const TriangleRay* ray, m3Vec3 a, m3Vec3 b, m3Vec3 c,
+                                     bool over, m3RayLocalHit* best)
+{
+    const SeenVertex seen[3] = {SeeVertex(ray, a), SeeVertex(ray, b), SeeVertex(ray, c)};
+    double widen = over ? ReachOver(a, b, c, seen) : 0.0;
+    double wa = EdgeWeight(seen[1], seen[2], widen);
+    double wb = EdgeWeight(seen[2], seen[0], widen);
+    double wc = EdgeWeight(seen[0], seen[1], widen);
+    if (!(wa >= 0.0 && wb >= 0.0 && wc >= 0.0))
+    {
+        return false; // outside, or a back face
+    }
+    double area = wa + wb + wc;
+    if (!(area > 0.0))
+    {
+        return false; // seen edge on
+    }
+    double depth = (wa * seen[0].depth + wb * seen[1].depth + wc * seen[2].depth) / area;
+    float t = (float)(depth / ray->along);
+    if (!(t >= 0.0f && t <= 1.0f) || (best->hit && t >= best->fraction))
+    {
+        return false;
+    }
+    best->fraction = t;
+    best->normal = m3Normalize3(m3Cross3(m3Sub3(b, a), m3Sub3(c, a)));
+    best->hit = 1;
+    return true;
+}
+
+// The largest coordinate of a box.
+static float BoxExtent(m3Vec3 lo, m3Vec3 hi)
+{
+    m3Vec3 far = {m3MaxF(m3AbsF(lo.x), m3AbsF(hi.x)), m3MaxF(m3AbsF(lo.y), m3AbsF(hi.y)),
+                  m3MaxF(m3AbsF(lo.z), m3AbsF(hi.z))};
+    return m3MaxF(far.x, m3MaxF(far.y, far.z));
+}
+
+// Whether a triangle has all its corners on one line but for rounding.
+// Exporters close a T-junction with such a triangle.
+M3_NODISCARD static bool ThinTriangle(m3Vec3 a, m3Vec3 b, m3Vec3 c)
+{
+    double width = (double)ThinWidth(a, b, c);
+    const double u[3] = {(double)b.x - (double)a.x, (double)b.y - (double)a.y,
+                         (double)b.z - (double)a.z};
+    const double v[3] = {(double)c.x - (double)a.x, (double)c.y - (double)a.y,
+                         (double)c.z - (double)a.z};
+    double nx = u[1] * v[2] - u[2] * v[1];
+    double ny = u[2] * v[0] - u[0] * v[2];
+    double nz = u[0] * v[1] - u[1] * v[0];
+    double uu = u[0] * u[0] + u[1] * u[1] + u[2] * u[2];
+    double vv = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+    double uv = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+    double ww = uu + vv - 2.0 * uv;
+    double longest = uu > vv ? (uu > ww ? uu : ww) : (vv > ww ? vv : ww);
+    return nx * nx + ny * ny + nz * nz <= width * width * longest;
+}
+
+// The gathered triangles, front faces only, in ascending order, so the
+// lower triangle wins a tie. A thin one has no normal to give and only
+// says so: true when one took the ray before the triangles tried so far.
+M3_NODISCARD static bool RayTriangles(const TriangleRay* ray, const m3MeshData* mesh,
+                                      const m3MeshBvhHits* gather, bool over, m3RayLocalHit* best)
+{
+    bool thinFirst = false;
+    for (int32_t t = m3MeshBvhFirstHit(gather); t >= 0; t = m3MeshBvhNextHit(gather, t))
     {
         m3Vec3 a = mesh->vertices[mesh->indices[3 * t + 0]];
         m3Vec3 b = mesh->vertices[mesh->indices[3 * t + 1]];
         m3Vec3 c = mesh->vertices[mesh->indices[3 * t + 2]];
-        m3Vec3 e1 = m3Sub3(b, a);
-        m3Vec3 e2 = m3Sub3(c, a);
-        m3Vec3 n = m3Cross3(e1, e2);
-        float denom = m3Dot3(n, d);
-        if (denom >= 0.0f)
-        {
-            continue; // back face or parallel
-        }
-        float dist = m3Dot3(n, m3Sub3(o, a));
-        float tHit = dist / -denom; // denom < 0: tHit >= 0 when o is in front
-        if (tHit < 0.0f || tHit > 1.0f)
+        m3RayLocalHit hit = *best;
+        if (!RayTriangle(ray, a, b, c, over, &hit))
         {
             continue;
         }
-        if (best.hit && tHit >= best.fraction)
+        if (ThinTriangle(a, b, c))
         {
+            thinFirst = true;
             continue;
         }
-        // Inside test via edge cross products.
-        m3Vec3 p = m3Add3(o, m3MulSV3(tHit, d));
-        m3Vec3 ap = m3Sub3(p, a);
-        m3Vec3 bp = m3Sub3(p, b);
-        m3Vec3 cp = m3Sub3(p, c);
-        if (m3Dot3(m3Cross3(e1, ap), n) < 0.0f || m3Dot3(m3Cross3(m3Sub3(c, b), bp), n) < 0.0f ||
-            m3Dot3(m3Cross3(m3Sub3(a, c), cp), n) < 0.0f)
-        {
-            continue;
-        }
-        best.fraction = tHit;
-        best.normal = m3Normalize3(n);
-        best.hit = 1;
-        best.material = mesh->triMaterials[t];
+        *best = hit;
+        best->material = mesh->triMaterials[t];
+    }
+    return thinFirst;
+}
+
+// Mesh: the triangles along the ray. Where a thin one takes it first, the
+// triangles beside that one answer, each reaching over it, so the junction
+// it closes stays closed.
+static m3RayLocalHit RayMesh(m3Vec3 o, m3Vec3 d, const m3MeshData* mesh, const m3MeshBvh* bvh)
+{
+    TriangleRay ray = MakeTriangleRay(o, d);
+    // The whole mesh sets only how wide the gather looks, no less than any
+    // triangle reaches; each triangle answers by its own size.
+    float slack = RaySlack(o, BoxExtent(bvh->rootLo, bvh->rootHi));
+    m3SurfacePath path = {o, m3Add3(o, d), 4.0f * slack, 1.0f};
+    m3MeshBvhHits gather;
+    m3MeshBvhGatherPath(bvh, &path, &gather);
+    m3RayLocalHit best = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
+    if (RayTriangles(&ray, mesh, &gather, false, &best))
+    {
+        best = (m3RayLocalHit){0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
+        (void)RayTriangles(&ray, mesh, &gather, true, &best);
     }
     return best;
 }
 
+// A ray over a height field: its path over the cells, cut at the best hit
+// so far, and the cell being tried.
+typedef struct FieldRay
+{
+    TriangleRay ray;
+    const m3HeightFieldData* hf;
+    m3SurfacePath path;
+    float slack;
+    int32_t cell;
+    m3RayLocalHit best;
+} FieldRay;
+
+// One triangle of a cell, the field's border at 0 and its far end widened
+// by the slack.
+M3_NODISCARD static bool RayFieldTriangle(const m3Vec3 tri[3], void* context)
+{
+    FieldRay* field = (FieldRay*)context;
+    const m3HeightFieldData* hf = field->hf;
+    float endX = (float)(hf->nx - 1) * hf->cellSize;
+    float endZ = (float)(hf->nz - 1) * hf->cellSize;
+    m3Vec3 v[3];
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        v[k] = (m3Vec3){WidenBorder(tri[k].x, endX, field->slack), tri[k].y,
+                        WidenBorder(tri[k].z, endZ, field->slack)};
+    }
+    if (RayTriangle(&field->ray, v[0], v[1], v[2], false, &field->best))
+    {
+        field->best.material = hf->materialCount > 0 ? hf->cellMaterials[field->cell] : 0;
+        field->path.until = field->best.fraction;
+    }
+    return true;
+}
+
+// Height field: the triangles of the cells along the ray, on either side
+// of an edge it lies on, in ascending cell order. A hole lets it pass.
 static m3RayLocalHit RayHeightField(m3Vec3 o, m3Vec3 d, const m3HeightFieldData* hf)
 {
-    // Cell-span scan: the segment's XZ box picks the cells;
-    // each contributes its two parity triangles to the same
-    // front-face test the mesh path runs. A long diagonal ray
-    // scans its whole span box, which is simple and deterministic.
-    m3RayLocalHit best = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
-    m3Vec3 end = m3Add3(o, d);
-    float inv = 1.0f / hf->cellSize;
-    int32_t cx0 = m3CellFromF(floorf(m3MinF(o.x, end.x) * inv), 2.0e9f);
-    int32_t cx1 = m3CellFromF(floorf(m3MaxF(o.x, end.x) * inv), -2.0e9f);
-    int32_t cz0 = m3CellFromF(floorf(m3MinF(o.z, end.z) * inv), 2.0e9f);
-    int32_t cz1 = m3CellFromF(floorf(m3MaxF(o.z, end.z) * inv), -2.0e9f);
-    cx0 = cx0 < 0 ? 0 : cx0;
-    cz0 = cz0 < 0 ? 0 : cz0;
-    cx1 = cx1 > hf->nx - 2 ? hf->nx - 2 : cx1;
-    cz1 = cz1 > hf->nz - 2 ? hf->nz - 2 : cz1;
-    for (int32_t cz = cz0; cz <= cz1; ++cz)
-    {
-        for (int32_t cx = cx0; cx <= cx1; ++cx)
-        {
-            if (!m3HeightFieldCellOpen(hf, cx, cz))
-            {
-                continue; // a hole: the ray passes
-            }
-            m3Vec3 cell[2][3];
-            m3HeightFieldCellTris(hf, cx, cz, cell);
-            for (int32_t t = 0; t < 2; ++t)
-            {
-                m3Vec3 a = cell[t][0];
-                m3Vec3 b = cell[t][1];
-                m3Vec3 c = cell[t][2];
-                m3Vec3 e1 = m3Sub3(b, a);
-                m3Vec3 e2 = m3Sub3(c, a);
-                m3Vec3 n = m3Cross3(e1, e2);
-                float denom = m3Dot3(n, d);
-                if (denom >= 0.0f)
-                {
-                    continue;
-                }
-                float dist = m3Dot3(n, m3Sub3(o, a));
-                float tHit = dist / -denom;
-                if (tHit < 0.0f || tHit > 1.0f)
-                {
-                    continue;
-                }
-                if (best.hit && tHit >= best.fraction)
-                {
-                    continue;
-                }
-                m3Vec3 pnt = m3Add3(o, m3MulSV3(tHit, d));
-                m3Vec3 ap = m3Sub3(pnt, a);
-                m3Vec3 bp = m3Sub3(pnt, b);
-                m3Vec3 cp = m3Sub3(pnt, c);
-                if (m3Dot3(m3Cross3(e1, ap), n) < 0.0f ||
-                    m3Dot3(m3Cross3(m3Sub3(c, b), bp), n) < 0.0f ||
-                    m3Dot3(m3Cross3(m3Sub3(a, c), cp), n) < 0.0f)
-                {
-                    continue;
-                }
-                best.fraction = tHit;
-                best.normal = m3Normalize3(n);
-                best.hit = 1;
-                best.material = hf->materialCount > 0 ? m3HeightFieldCellByte(hf, cx, cz) : 0;
-            }
-        }
-    }
-    return best;
+    m3Vec3 lo = {0.0f, hf->minHeight, 0.0f};
+    m3Vec3 hi = {(float)(hf->nx - 1) * hf->cellSize, hf->maxHeight,
+                 (float)(hf->nz - 1) * hf->cellSize};
+    float slack = RaySlack(o, BoxExtent(lo, hi));
+    FieldRay field = {.ray = MakeTriangleRay(o, d), .hf = hf};
+    field.path = (m3SurfacePath){o, m3Add3(o, d), 2.0f * slack, 1.0f};
+    field.slack = m3MinF(slack, 0.25f * hf->cellSize);
+    m3HeightFieldVisitPath(hf, &field.path, RayFieldTriangle, &field, &field.cell);
+    return field.best;
 }
 
 typedef struct m3RayCastContext
