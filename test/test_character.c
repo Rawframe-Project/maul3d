@@ -74,6 +74,254 @@ static void TestFlatWalk(void)
     m3DestroyWorld(world);
 }
 
+typedef enum WalkGround
+{
+    WALK_BOX,
+    WALK_WIDE_BOX,
+    WALK_MESH,
+    WALK_FIELD,
+    WALK_VOXELS,
+    WALK_ALONG_WALL,
+    WALK_STEPS,
+    WALK_GROUNDS
+} WalkGround;
+
+// Level ground from x = -4 on, 4 m to either side, its top at 0. A wall
+// along it or steps up it on request.
+static m3World* WalkWorld(WalkGround kind)
+{
+    enum
+    {
+        ALONG = 97, // samples of 25 cm
+        ACROSS = 33
+    };
+    static float heights[ALONG * ACROSS];
+    static m3Vec3 v[ALONG * ACROSS];
+    static uint16_t tris[6 * (ALONG - 1) * (ACROSS - 1)];
+    static uint8_t voxels[16 * 16 * 16];
+    m3WorldDef def = m3DefaultWorldDef();
+    def.voxelCapacity = 6;
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.position = (m3Pos3){-4.0, 0.0, -4.0};
+    m3BodyId ground = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3ShapeId shape;
+    if (kind == WALK_MESH)
+    {
+        int32_t n = 0;
+        for (int32_t i = 0; i < ALONG * ACROSS; ++i)
+        {
+            int32_t x = i % ALONG;
+            int32_t z = i / ALONG;
+            v[i] = (m3Vec3){0.25f * (float)x, 0.0f, 0.25f * (float)z};
+            const int32_t quad[6] = {i, i + ALONG, i + 1, i + 1, i + ALONG, i + ALONG + 1};
+            for (int32_t k = 0; k < 6 && x < ALONG - 1 && z < ACROSS - 1; ++k)
+            {
+                tris[n++] = (uint16_t)quad[k];
+            }
+        }
+        CHECK(m3CreateMeshShape(world, ground, &sd, v, ALONG * ACROSS, tris, n / 3, &shape) ==
+                  m3_success,
+              "the mesh creates");
+        return world;
+    }
+    if (kind == WALK_FIELD)
+    {
+        CHECK(m3CreateHeightFieldShape(world, ground, &sd, heights, ALONG, ACROSS, 0.25f, &shape) ==
+                  m3_success,
+              "the field creates");
+        return world;
+    }
+    if (kind == WALK_VOXELS)
+    {
+        for (int32_t i = 0; i < 16 * 16 * 16; ++i)
+        {
+            voxels[i] = (i / 16) % 16 < 4 ? 1 : 0;
+        }
+        for (int32_t k = 0; k < 6; ++k)
+        {
+            sd.localPosition = (m3Vec3){4.0f * (float)k, -1.0f, 2.0f};
+            (void)NewVoxelChunkShape(world, ground, &sd, voxels, NULL, 0.25f);
+        }
+        return world;
+    }
+    float half = kind == WALK_WIDE_BOX ? 200.0f : 20.0f;
+    sd.localPosition = (m3Vec3){4.0f, -0.5f, 4.0f};
+    NewBoxShape(world, ground, &sd, (m3Vec3){half, 0.5f, 10.0f});
+    if (kind == WALK_ALONG_WALL)
+    {
+        sd.localPosition = (m3Vec3){4.0f, 2.0f, 5.0f};
+        NewBoxShape(world, ground, &sd, (m3Vec3){half, 2.0f, 0.5f});
+    }
+    for (int32_t k = 0; k < 8 && kind == WALK_STEPS; ++k)
+    {
+        sd.localPosition = (m3Vec3){15.0f + 0.5f * (float)k, 0.1f * (float)k - 0.4f, 4.0f};
+        NewBoxShape(world, ground, &sd, (m3Vec3){10.0f, 0.5f + 0.1f * (float)k + 0.1f, 4.0f});
+    }
+    return world;
+}
+
+// The loop of docs/user/character.md, 8 seconds of it: 2 m/s forward and a
+// step of gravity in every move, which is 2.7 mm down while it stands.
+static void TestGuideLoopCoversItsWay(void)
+{
+    static const char* const why[WALK_GROUNDS] = {"the guide's walk gets all its way on a box",
+                                                  "on a box of 400 m",
+                                                  "on a mesh",
+                                                  "on a height field",
+                                                  "on voxels",
+                                                  "along a wall it leans on",
+                                                  "and up eight steps"};
+    for (int32_t kind = 0; kind < WALK_GROUNDS; ++kind)
+    {
+        m3World* world = WalkWorld((WalkGround)kind);
+        m3CharacterDef def = m3DefaultCharacterDef();
+        def.position = (m3Pos3){0.0, 1.0, 0.0};
+        m3CharacterId hero = NewCharacter(world, &def);
+        const float dt = 1.0f / 60.0f;
+        float aside = kind == WALK_ALONG_WALL ? 0.2f * dt : 0.0f;
+        float fallSpeed = 0.0f;
+        double shake = 0.0;
+        double y = 0.0;
+        for (int32_t tick = 0; tick < 480; ++tick)
+        {
+            fallSpeed -= 9.81f * dt;
+            m3Character_Move(world, hero, (m3Vec3){2.0f * dt, fallSpeed * dt, aside});
+            if (m3Character_IsGrounded(world, hero))
+            {
+                fallSpeed = 0.0f;
+            }
+            (void)m3World_Step(world, dt, 4);
+            double now = m3Character_GetPosition(world, hero).y;
+            shake = tick > 30 && kind != WALK_STEPS ? fmax(shake, fabs(now - y)) : shake;
+            y = now;
+        }
+        m3Pos3 p = m3Character_GetPosition(world, hero);
+        CHECK(fabs(p.x - 16.0) < (kind == WALK_STEPS ? 0.8 : 0.02), why[kind]);
+        CHECK(shake < 0.0005, "it does not tremble");
+        CHECK(fabs(p.y - StandingY(&def) - (kind == WALK_STEPS ? 1.6 : 0.0)) < 0.01,
+              "and stands a skin above the ground");
+        m3DestroyWorld(world);
+    }
+}
+
+// A lane a little wider than the character lets it through, in the middle.
+static void TestNarrowLanes(void)
+{
+    const double wider[] = {0.002, 0.008, 0.0155, 0.03};
+    for (int32_t k = 0; k < 4; ++k)
+    {
+        m3WorldDef def = m3DefaultWorldDef();
+        m3World* world = NewWorld(&def);
+        m3BodyDef bd = m3DefaultBodyDef();
+        m3BodyId ground = NewBody(world, &bd);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        sd.localPosition = (m3Vec3){0.0f, -0.5f, 0.0f};
+        NewBoxShape(world, ground, &sd, (m3Vec3){10.0f, 0.5f, 5.0f});
+        m3ShapeDef wall = m3DefaultShapeDef();
+        m3CharacterDef cd = m3DefaultCharacterDef();
+        double face = (double)cd.radius + 0.5 * wider[k];
+        for (int32_t side = -1; side <= 1; side += 2)
+        {
+            bd.position = (m3Pos3){0.0, 2.0, side * (face + 0.5)};
+            NewBoxShape(world, NewBody(world, &bd), &wall, (m3Vec3){10.0f, 2.0f, 0.5f});
+        }
+        cd.position = (m3Pos3){0.0, 0.92, 0.2 * wider[k]};
+        m3CharacterId hero = NewCharacter(world, &cd);
+        for (int32_t i = 0; i < 120; ++i)
+        {
+            m3Character_Move(world, hero, (m3Vec3){2.0f / 60.0f, -0.0027f, 0.0f});
+        }
+        m3Pos3 p = m3Character_GetPosition(world, hero);
+        CHECK(fabs(p.x - 4.0) < 0.01, "it walks through a narrow lane");
+        CHECK(fabs(p.y - StandingY(&cd)) < 0.002, "a skin above its floor");
+        CHECK(fabs(p.z) < 0.001, "and in the middle");
+        m3DestroyWorld(world);
+    }
+}
+
+// A door that closes on a wall, and a lift that closes on a ceiling, pass
+// the character by. It is in neither when they open again, and walks on.
+static void TestWalksOnAfterADoor(void)
+{
+    const float dt = 1.0f / 60.0f;
+    const float speeds[] = {0.3f, 0.75f, 3.0f};
+    for (int32_t k = 0; k < 6; ++k)
+    {
+        bool lift = k >= 3;
+        float speed = speeds[k % 3];
+        m3WorldDef def = m3DefaultWorldDef();
+        m3World* world = NewWorld(&def);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.position = (m3Pos3){0.0, -0.5, 0.0};
+        NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){5.0f, 0.5f, 3.0f});
+        // The wall's face is at z = 0.6, the ceiling at y = 2.4.
+        bd.position = lift ? (m3Pos3){0.0, 2.9, 0.0} : (m3Pos3){0.0, 1.0, 1.1};
+        NewBoxShape(world, NewBody(world, &bd), &sd,
+                    lift ? (m3Vec3){5.0f, 0.5f, 3.0f} : (m3Vec3){5.0f, 2.0f, 0.5f});
+        bd.type = m3_kinematicBody;
+        bd.position = lift ? (m3Pos3){0.0, -0.09, 0.0} : (m3Pos3){0.0, 1.0, -1.1};
+        m3BodyId mover = NewBody(world, &bd);
+        NewBoxShape(world, mover, &sd,
+                    lift ? (m3Vec3){5.0f, 0.1f, 3.0f} : (m3Vec3){5.0f, 1.0f, 0.1f});
+        m3CharacterDef cd = m3DefaultCharacterDef();
+        cd.position = (m3Pos3){0.0, 0.94, 0.0};
+        m3CharacterId hero = NewCharacter(world, &cd);
+        // The door goes until it touches the wall, the lift until 0.9 m are
+        // left.
+        int32_t ticks = (int32_t)((lift ? 1.49f : 1.6f) / (speed * dt));
+        for (int32_t tick = 0; tick < 2 * ticks; ++tick)
+        {
+            float v = tick < ticks ? speed : -speed;
+            m3Body_SetLinearVelocity(world, mover,
+                                     lift ? (m3Vec3){0.0f, v, 0.0f} : (m3Vec3){0.0f, 0.0f, v});
+            (void)m3World_Step(world, dt, 4);
+            m3Character_Move(world, hero, (m3Vec3){0.0f, -0.0027f, 0.0f});
+        }
+        double x = m3Character_GetPosition(world, hero).x;
+        for (int32_t tick = 0; tick < 60; ++tick)
+        {
+            m3Character_Move(world, hero, (m3Vec3){2.0f * dt, -0.1f, 0.0f});
+        }
+        m3Pos3 p = m3Character_GetPosition(world, hero);
+        CHECK(fabs(p.x - x - 2.0) < 0.01,
+              lift ? "it walks on after a lift" : "it walks on after a door");
+        m3DestroyWorld(world);
+    }
+}
+
+// A sideways part too small to have a direction asks for no step, and is no
+// misuse, beside a face steep enough to step up.
+static void TestTinySidewaysPart(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.position = (m3Pos3){0.0, -0.5, 0.0};
+    NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){10.0f, 0.5f, 5.0f});
+    float half = 40.0f * 3.14159265f / 180.0f;
+    bd.position = (m3Pos3){0.5 * (double)sinf(2.0f * half), -0.5 * (double)cosf(2.0f * half), 0.0};
+    bd.rotation = (m3Quat){0.0f, 0.0f, sinf(half), cosf(half)};
+    NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){5.0f, 0.5f, 3.0f});
+    for (int32_t i = 0; i < 40; ++i)
+    {
+        m3CharacterDef cd = m3DefaultCharacterDef();
+        cd.position = (m3Pos3){-0.25 - 0.005 * i, 0.92, 0.0};
+        m3CharacterId hero = NewCharacter(world, &cd);
+        for (int32_t k = 0; k < 3; ++k)
+        {
+            m3Character_Move(world, hero, (m3Vec3){0.0f, -0.01f, 0.0f});
+        }
+        m3Character_Move(world, hero, (m3Vec3){1.0e-24f, -0.04f, 0.0f});
+        CHECK(m3DestroyCharacter(world, hero) == m3_success, "it is destroyed");
+    }
+    CHECK(m3World_GetCounters(world).misuseCount == 0, "a tiny sideways part is no misuse");
+    m3DestroyWorld(world);
+}
+
 static void TestWallSlideAndCeiling(void)
 {
     m3World* world = ArenaWorld();
@@ -409,8 +657,9 @@ static void TestPushCrate(void)
     {
         m3Character_Move(world, hero, (m3Vec3){0.0f, -0.1f, 0.0f});
     }
-    // Park against the crate face at x = 1.5, then shove once.
-    for (int32_t i = 0; i < 4; ++i)
+    // Park near the crate face at x = 1.5, more than a skin away, then
+    // shove once.
+    for (int32_t i = 0; i < 3; ++i)
     {
         m3Character_Move(world, hero, (m3Vec3){0.05f, 0.0f, 0.0f});
     }
@@ -862,6 +1111,10 @@ static void TestHostileMoves(void)
 int main(void)
 {
     TestFlatWalk();
+    TestGuideLoopCoversItsWay();
+    TestNarrowLanes();
+    TestWalksOnAfterADoor();
+    TestTinySidewaysPart();
     TestWallSlideAndCeiling();
     TestLedgeDropAndSnap();
     TestCharacterContracts();

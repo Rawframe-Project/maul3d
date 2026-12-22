@@ -71,7 +71,10 @@ identity; which way the character faces is for the host to draw.
 
 - **Collide and slide.** The move casts the capsule along the
   displacement, stops one skin short of the first surface it meets,
-  and slides what is left along that surface, up to four times.
+  and slides what is left along that surface, up to four times. The
+  skin is measured off the surface, at any angle, and a move ends by
+  giving back what of it was lost. Between two walls nearer than two
+  skins the character stands in the middle.
 - **Floors and walls.** A surface whose normal is within
   `maxSlopeAngle` of straight up, +y, is floor; anything steeper is a
   wall. Unless the move itself asks to rise, a slide along a wall
