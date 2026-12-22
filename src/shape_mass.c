@@ -6,6 +6,7 @@
 #include "joint_lever.h"
 #include "rigid_flow.h"
 #include "shape.h"
+#include "shape_state.h"
 #include "world_internal.h"
 
 #include <float.h>
@@ -335,29 +336,27 @@ static void BodyExtents(const m3World* world, int32_t bodyIndex, m3Vec3 bodyCent
          s = world->shapes.shapeNext[s])
     {
         uint8_t type = world->shapes.shapeType[s];
+        if (type == (uint8_t)m3_sphereShape || type == (uint8_t)m3_capsuleShape ||
+            type == (uint8_t)m3_hullShape)
+        {
+            minExtent = m3MinF(minExtent, m3ShapeThickness(world, s));
+        }
         const m3ShapeGeom* g = &world->shapes.shapeGeom[s];
         m3Vec3 center = CenterInShapeFrame(world, s, bodyCenter);
         if (type == (uint8_t)m3_sphereShape)
         {
             m3Vec3 d = m3Sub3(g->v, center);
-            minExtent = m3MinF(minExtent, g->s);
             maxExtent = m3MaxF(maxExtent, sqrtf(m3Dot3(d, d)) + g->s);
         }
         else if (type == (uint8_t)m3_capsuleShape)
         {
             m3Vec3 d1 = m3Sub3(g->v, center);
             m3Vec3 d2 = m3Sub3(g->v2, center);
-            minExtent = m3MinF(minExtent, g->s);
             maxExtent = m3MaxF(maxExtent, sqrtf(m3MaxF(m3Dot3(d1, d1), m3Dot3(d2, d2))) + g->s);
         }
         else if (type == (uint8_t)m3_hullShape)
         {
             const m3HullData* hull = &world->hulls.hullData[world->shapes.shapeHullIndex[s]];
-            for (int32_t f = 0; f < hull->faceCount; ++f)
-            {
-                minExtent =
-                    m3MinF(minExtent, hull->faceOffsets[f] - m3Dot3(hull->faceNormals[f], center));
-            }
             for (int32_t v = 0; v < hull->vertexCount; ++v)
             {
                 m3Vec3 d = m3Sub3(hull->vertices[v], center);

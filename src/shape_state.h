@@ -48,4 +48,10 @@ static inline int m3FilterPass(uint64_t catA, uint64_t maskA, uint64_t catB, uin
     return (catA & maskB) != 0 && (catB & maskA) != 0;
 }
 
+// How far the middle of a sphere, a capsule or a hull is from its nearest
+// side: a radius, or for a hull the least distance from its centroid to a
+// face. Measured in the shape alone, as a body's center of mass need not
+// lie in the shape at all.
+float m3ShapeThickness(const m3World* world, int32_t shape);
+
 #endif

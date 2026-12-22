@@ -73,7 +73,7 @@ shape_bounds: shape_state world_internal
 shape_cast: distance fpenv manifold misuse query raycast shape_state world_internal
 shape_create: body_state fpenv journal manifold misuse quickhull shape snapshot_walk world_internal
 shape_data: world_internal
-shape_mass: joint_lever rigid_flow shape world_internal
+shape_mass: joint_lever rigid_flow shape shape_state world_internal
 shape_params: body_state broad_phase fpenv journal misuse shape shape_state world_internal
 shape_state: world_internal
 simd:
