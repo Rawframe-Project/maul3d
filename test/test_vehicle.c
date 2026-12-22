@@ -185,6 +185,33 @@ static void TestSuspensionSettle(void)
     m3DestroyWorld(world);
 }
 
+static void TestWheelsPassThroughTriggers(void)
+{
+    m3Pos3 ends[2];
+    for (int32_t trigger = 0; trigger < 2; ++trigger)
+    {
+        m3World* world = PlaneWorld();
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.position = (m3Pos3){0.0, 0.1, 0.0};
+        m3ShapeDef sd = m3DefaultShapeDef();
+        sd.isSensor = true;
+        if (trigger != 0)
+        {
+            NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){5.0f, 0.1f, 5.0f});
+        }
+        m3BodyId chassis;
+        (void)MakeCar(world, (m3Pos3){0.0, 1.2, 0.0}, &chassis);
+        for (int32_t i = 0; i < 120; ++i)
+        {
+            (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        }
+        ends[trigger] = m3Body_GetPosition(world, chassis);
+        m3DestroyWorld(world);
+    }
+    CHECK(memcmp(&ends[0], &ends[1], sizeof(m3Pos3)) == 0,
+          "a car stands on the ground under a trigger");
+}
+
 static void TestVoxelDeckAndSeam(void)
 {
     // Two welded chunks make one long deck: the car drives across
@@ -639,6 +666,7 @@ int main(void)
     TestStraightLine();
     TestSteerCircle();
     TestBrakeStop();
+    TestWheelsPassThroughTriggers();
     TestVoxelDeckAndSeam();
     TestRampClimbAndWall();
     TestCarveUnderParkedCar();

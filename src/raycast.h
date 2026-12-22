@@ -51,6 +51,7 @@ m3CastResult m3RayTestOneShape(const m3World* world, int32_t shape, m3Pos3 origi
 m3CastResult m3PathMeetsShape(const m3World* world, int32_t shape, m3Pos3 origin,
                               m3Vec3 translation, float margin);
 
+// The closest hit of a character's ray, which sensors do not stop.
 m3CastResult m3RayClosestInternal(m3World* world, m3Pos3 origin, m3Vec3 translation);
 
 // The caster's float budget: a translation
@@ -58,7 +59,8 @@ m3CastResult m3RayClosestInternal(m3World* world, m3Pos3 origin, m3Vec3 translat
 // and mints NaN. Every cast path refuses longer translations with
 // a documented miss; the character treats them as hostile no-ops.
 
-// The closest hit that skips one body (the caster's own), unfiltered.
+// The closest hit that skips one body (the caster's own) and sensors: a
+// wheel's ray.
 m3CastResult m3RayClosestExcept(m3World* world, m3Pos3 origin, m3Vec3 translation,
                                 int32_t ignoreBody);
 
