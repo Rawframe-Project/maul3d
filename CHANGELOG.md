@@ -9,20 +9,21 @@ API, and an entry says what each changed result changes.
 
 ## [1.8.3](https://github.com/Rawframe-Project/maul3d/compare/v1.8.2...v1.8.3) (2026-12-22)
 
-This release keeps bodies on the ground. In 1.8.2 a small or thin body
-that landed could sink through a height field, a mesh or a voxel floor
-seconds later, a box on finely cut ground tilted or fell through, and one
-that stood across a narrow trench was dragged aside. A character that
-walked with a little gravity in its moves, as the guide shows it, stopped
-after a quarter of a meter; others climbed walls and slopes over their
-limits, and a trigger stopped them like a wall. All of these are mended.
-Bodies of several shapes that lie awake on a height field also cost far
-less.
+This release keeps bodies on the ground. In 1.8.2 a small or thin body that
+landed could sink through a height field, a mesh or a voxel floor seconds
+later, a box on finely cut ground tilted or fell through, and one that
+stood across a narrow trench was dragged aside. A character that walked
+with a little gravity in its moves, as the guide shows it, stopped after a
+quarter of a meter; others climbed walls and slopes over their limits, and
+a trigger stopped them like a wall. These are mended; "Known" says what is
+left. Bodies of several shapes that lie awake on a height field also cost
+far less.
 
 Results change in any world where a body with a hull, or a fast body,
 touches a mesh, a height field, a voxel chunk or a thin static shape, and
 for bodies of several shapes with a hull among them, and for soft bodies
-on very fine ground, and in every world with a character. Each entry below says
+on very fine ground, in every world with a character, and where a wheel
+meets a trigger or a body lies beside a very wide box. Each entry below says
 what moved.
 
 A program that lists the source files itself needs `src/mesh_dense.c` and
@@ -33,22 +34,27 @@ that 1.8.2 wrote, with `m3_errorVersion`, since it may continue one
 differently. That holds for the snapshot in a replay container too:
 `m3DecodeReplay` reads the container, and restoring its snapshot is
 refused. A journal tape of 1.8.2 is read, but its steps are made again
-with the new contacts, so it can end on another state, without an error.
+with the new rules, so it can end on another state, without an error.
 
 ### Known
 
 - **A ray, a cast or an overlap after a step can miss a body that moved
   fast in it**, in this release as in every earlier one. A short ray
   through the top of a box 1 m high that rises misses it after 10 of 20
-  steps at 5 m/s and after all 20 at 10 m/s. A longer ray or a larger
-  shape that also reaches the body's old place finds it, at its new one.
-  So does a body asked for right after `m3Body_SetTransform`. The next
-  release is to mend it.
+  steps at 5 m/s and after all 20 at 10 m/s. The same goes for a body asked
+  for right after `m3Body_SetTransform`, or right after `m3Shape_SetSphere`
+  made it larger. A longer ray or a larger shape that also reaches the old
+  place finds it, at its new one. The next release is to mend it.
   ([#543](https://github.com/Rawframe-Project/maul3d/issues/543))
 - **A box cast can miss a wide floor.** Of casts of a box turned at random,
   1 in 1,000 misses a box floor 40 m wide, and 1 in 60 one of 200 m.
   Sphere and capsule casts did not in 300,000.
   ([#546](https://github.com/Rawframe-Project/maul3d/issues/546))
+- **A thin coin can fall through a sharp pit of a height field.** Of 1,907
+  small things thrown on a field that rises 30 cm within a cell of 50 cm,
+  7 coins of 4 and 10 mm did, 2 to 3 seconds later; 1.8.2 lost 443 of
+  1,422 there. On level fields, a mesh and voxels none of 6,000 did.
+  ([#552](https://github.com/Rawframe-Project/maul3d/issues/552))
 - **Small characters and thin skins can stop before a step they may take:**
   in random scenes 11 % of those with a radius under 10 cm, and 1.4 % of
   larger ones with a skin under 5 mm. On a plane shape a skin under 1 cm
@@ -57,7 +63,11 @@ with the new contacts, so it can end on another state, without an error.
 - **A character stays where it is while a crate lies more than about 4 mm
   deep in it.** The crate is pushed out by itself where it has room;
   between the character and a wall it stays. Move the crate away. A much
-  smaller stance, set with `m3Character_SetStance`, mostly helps too.
+  smaller stance, set with `m3Character_SetStance`, mostly helps too. With
+  crates left around it a character is held far less often than in 1.8.2,
+  but it can be in places where it was not: 41 of 3,000 random scenes.
+- **A lift that rises faster than about 1.4 m/s leaves its rider behind**,
+  as in 1.8.2.
 - **A fast body that rolls or slides on the ground covers only part of its
   way**, in this release as in every earlier one. A ball of 20 cm radius
   on a level mesh or height field with cells of 25 cm gets half as far as
@@ -78,15 +88,16 @@ with the new contacts, so it can end on another state, without an error.
   step of gravity in each move, as in the guide's loop, it stuck to a box,
   a mesh, a height field or voxels at once; only a plane let it pass. It
   also gets through a lane hardly wider than itself. Of 4,000 random
-  scenes with doors, lifts and crates, 1,470 held the character in 1.8.2,
-  26 do now, and none does that did not before.
+  scenes with doors, lifts and crates, 1,470 still held the character in
+  1.8.2 once those had gone away, 26 do now, and none does that did not
+  before.
   - A character stands a skin above the ground, 2 cm by default, where it
     stood up to 1 cm in it before. It stops a skin before a crate, so a
     push can begin that much earlier.
   - A door slower than about 1.5 m/s pushes a character that makes moves
     ahead of it, where it passed it by.
-  - A move on a height field takes 24 us instead of 19, on voxels 1.7
-    instead of 1.0 and on a mesh about 30 instead of 48, on an Apple
+  - A move on a height field takes 24 us instead of 19, on voxels 1.6
+    instead of 1.0 and on a mesh about 31 instead of 47, on an Apple
     silicon Mac.
 
   ([#542](https://github.com/Rawframe-Project/maul3d/pull/542))
@@ -100,6 +111,10 @@ with the new contacts, so it can end on another state, without an error.
     `stepHeight` are climbed at any speed, and nothing over `stepHeight`
     or `maxSlopeAngle` is. A level whose way led over a wall that is too
     high needs a larger `stepHeight`.
+  - This holds for crates too. A character with gravity in its moves steps
+    onto a crate lower than `stepHeight` at any speed, where up to about
+    1.1 m/s it pushed a light one before. Make a crate that is to be pushed
+    higher than `stepHeight`, or give the character a lower `stepHeight`.
   - It walks along a gutter of two steep faces, which held it before.
   - Characters with a radius under 10 cm or a skin under 5 mm climb far
     better than before; see "Known" for what is left.
@@ -107,9 +122,9 @@ with the new contacts, so it can end on another state, without an error.
   ([#550](https://github.com/Rawframe-Project/maul3d/pull/550))
 - **Characters, movers and wheels pass through triggers.** A trigger
   stopped a character like a wall, and one put around it held it for good.
-  A character that stood on a sensor needs a solid shape there now, and
-  one that crouches in a trigger can stand up again. Other queries go on
-  seeing sensors.
+  A character or a car that stood on a sensor needs a solid shape there
+  now, and one that crouches in a trigger can stand up again. Other queries
+  go on seeing sensors.
   ([#548](https://github.com/Rawframe-Project/maul3d/pull/548))
 - **The distance between shapes holds beside a wide box.** For a capsule
   that lies level by a box 20 m wide it was meters off about once in 160
@@ -117,34 +132,35 @@ with the new contacts, so it can end on another state, without an error.
   and `m3World_OverlapCapsule` missed a box it was in.
   ([#547](https://github.com/Rawframe-Project/maul3d/pull/547))
 - **A body that landed stays in front of the ground.** Of small balls,
-  coins and casings thrown at the ground at 10 to 350 m/s, about one in
-  four was lost in 1.8.2, and now none of 192,000. The middle of each
-  shape no longer passes a static face. A pair that a pre-solve callback
-  refuses still passes, so one-way platforms work as before, and a body
-  moves only along the axes it may move on. A ray at a voxel chunk takes
-  144 ns instead of 136 for it.
+  coins, casings and crumbs thrown at height fields, a mesh and voxels at
+  10 to 350 m/s, 1.8.2 lost 729 of 7,146, and 7 of 7,907 are lost now, all
+  coins in sharp pits. The middle of each shape is held in front of static
+  faces. A pair that a pre-solve callback refuses still passes, so one-way
+  platforms work as before, and a body moves only along the axes it may
+  move on. A ray at a voxel chunk takes 144 ns instead of 136 for it.
   ([#527](https://github.com/Rawframe-Project/maul3d/pull/527))
 - **A body stands on ground however fine its triangles.** From about 60
   triangles under it a box on a mesh or a height field drifted and tilted,
   and at 400 it fell through. A soft body fell through cells of 1.2 cm.
   Now every triangle counts, and the order of a mesh's triangles no longer
-  matters. Balls and capsules roll over fine ground without a hop.
-  - Fine ground costs time: a box of 1 m takes about 50 us a step on 90
-    triangles of a mesh, 24 in 1.8.2, and 150 on 400, on an Apple silicon
+  matters. Balls, and capsules up to 10 m/s, roll over fine ground without
+  a hop.
+  - Fine ground costs time: a box of 1 m takes about 36 us a step on 90
+    triangles of a mesh, 20 in 1.8.2, and 105 on 400, on an Apple silicon
     Mac. Up to about 30 triangles the cost is as before. The guide says
     when to cut ground coarser, and `limits.md` what a server has to bound.
 
   ([#532](https://github.com/Rawframe-Project/maul3d/pull/532))
 - **A box or a cylinder across a trench or a step stays where it stands.**
-  It was dragged off, about half a meter even with friction. A sliver in
-  a flat mesh did the same. A fast box now keeps more of its speed over a
-  low curb: one that slides at 20 m/s over a mesh curb of 20 cm is 37 m
-  past it after two seconds, 14 in 1.8.2.
+  It was dragged off, about half a meter even with friction. A sliver in a
+  flat mesh did the same. A fast box now keeps more of its speed over a low
+  curb: one that slides at 20 m/s without friction over a mesh curb of 20
+  cm is 37 m past it after two seconds, 14 in 1.8.2.
   ([#528](https://github.com/Rawframe-Project/maul3d/pull/528))
 - **A body of several shapes is swept only when it is fast.** A table, a
   dumbbell or a tree of hulls counted as fast even at rest. At a wall it
   could stand still for a step, and awake on a height field a table of 5
-  boxes took 48 us a step, now 7, and a tree of 4 boxes 79, now 3.
+  boxes took 47 us a step, now 7, and a tree of 4 boxes 78, now 3.
   ([#534](https://github.com/Rawframe-Project/maul3d/pull/534))
 
 ## [1.8.2](https://github.com/Rawframe-Project/maul3d/compare/v1.8.1...v1.8.2) (2026-12-22)
