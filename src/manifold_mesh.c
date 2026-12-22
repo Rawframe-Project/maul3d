@@ -294,7 +294,7 @@ M3_NODISCARD static bool MakeCandidate(const m3MeshData* mesh, const Ghosts* gho
 {
     m3Vec3 tri[3];
     int32_t ghost = t - ghosts->own;
-    if (ghost >= 0)
+    if (ghosts->window != NULL && ghost >= 0)
     {
         memcpy(tri, ghosts->window->ghostTris[ghost], sizeof(tri));
         probe = &ghosts->probes[ghosts->window->ghostField[ghost / 2]];
