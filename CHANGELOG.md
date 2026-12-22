@@ -23,9 +23,10 @@ Coming from 1.4.1:
   fills either one positionally changes. No function was removed.
 - Snapshots, tapes and containers that 1.4.x wrote are refused with
   `m3_errorVersion`. Take new ones.
-- Recorded results move: soft bodies in a gusting wind since 1.5.0,
-  closest casts and character moves since 1.6.0, and what this release
-  lists below.
+- Recorded results move: worlds that change static shapes or bodies near
+  sleeping ones since 1.4.2, soft bodies in a gusting wind and worlds
+  that overflow their frozen pair buffer since 1.5.0, closest casts and
+  character moves since 1.6.0, and what this release lists below.
 - A terrain made of `m3CreateHeightFieldShape` tiles needs no mesh in
   its place any more: holes and materials came in 1.5.0, and seams, moved
   tiles and turned tiles work from this release.
