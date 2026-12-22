@@ -805,6 +805,157 @@ static void TestSmallFastThingsStayUp(void)
     CHECK(ThingsLost(EDGE_MESH) == 0, "nor through a mesh");
 }
 
+typedef enum FineGround
+{
+    FINE_FIELD,
+    FINE_MESH,
+    FINE_MESH_STIRRED, // the same triangles in another order
+} FineGround;
+
+// A flat floor of 64 by 64 cells around x = 0 and z = 0.
+static m3World* NewFineWorld(FineGround kind, float cell)
+{
+    enum
+    {
+        SIDE = 65,
+        TRIANGLES = 2 * (SIDE - 1) * (SIDE - 1)
+    };
+    static float heights[SIDE * SIDE];
+    static m3Vec3 v[SIDE * SIDE];
+    static uint16_t tris[3 * TRIANGLES];
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    float edge = -0.5f * (float)(SIDE - 1) * cell;
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.position = (m3Pos3){(double)edge, 0.0, (double)edge};
+    m3BodyId ground = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3ShapeId shape;
+    if (kind == FINE_FIELD)
+    {
+        CHECK(m3CreateHeightFieldShape(world, ground, &sd, heights, SIDE, SIDE, cell, &shape) ==
+                  m3_success,
+              "the fine field creates");
+        return world;
+    }
+    int32_t n = 0;
+    for (int32_t i = 0; i < SIDE * SIDE; ++i)
+    {
+        int32_t x = i % SIDE;
+        int32_t z = i / SIDE;
+        v[i] = (m3Vec3){(float)x * cell, 0.0f, (float)z * cell};
+        if (x < SIDE - 1 && z < SIDE - 1)
+        {
+            const int32_t quad[6] = {i, i + SIDE, i + 1, i + 1, i + SIDE, i + SIDE + 1};
+            for (int32_t k = 0; k < 6; ++k)
+            {
+                // A step that shares no factor with the count visits every
+                // place once.
+                int32_t place = kind == FINE_MESH ? n / 3 : (n / 3 * 4099 + 17) % TRIANGLES;
+                tris[3 * place + n % 3] = (uint16_t)quad[k];
+                n += 1;
+            }
+        }
+    }
+    CHECK(m3CreateMeshShape(world, ground, &sd, v, SIDE * SIDE, tris, TRIANGLES, &shape) ==
+              m3_success,
+          "the fine mesh creates");
+    return world;
+}
+
+// How far a box 1 m wide ends from where it was set down, on up to 4,000
+// triangles.
+static double BoxError(FineGround kind, float cell)
+{
+    m3World* world = NewFineWorld(kind, cell);
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.type = m3_dynamicBody;
+    bd.position = (m3Pos3){0.01, 0.51, 0.01};
+    m3BodyId box = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    NewBoxShape(world, box, &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
+    for (int32_t i = 0; i < 90; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    }
+    m3Pos3 p = m3Body_GetPosition(world, box);
+    m3DestroyWorld(world);
+    return fabs(p.y - 0.5) + fabs(p.x - 0.01) + fabs(p.z - 0.01);
+}
+
+// The lowest particle of a soft cube that came to rest on it.
+static double SoftHeight(FineGround kind, float cell)
+{
+    m3World* world = NewFineWorld(kind, cell);
+    m3SoftBodyDef def = m3DefaultSoftBodyDef();
+    def.countX = 2;
+    def.countY = 2;
+    def.countZ = 2;
+    def.spacing = 0.1f;
+    def.position = (m3Pos3){-0.05, 0.1, -0.05};
+    m3SoftBodyId soft;
+    CHECK(m3CreateSoftBody(world, &def, &soft) == m3_success, "the soft cube creates");
+    for (int32_t i = 0; i < 90; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    }
+    double lowest = 1.0;
+    for (int32_t i = 0; i < 8; ++i)
+    {
+        lowest = fmin(lowest, m3SoftBody_GetParticlePosition(world, soft, i).y);
+    }
+    m3DestroyWorld(world);
+    return lowest;
+}
+
+// The most a ball of 1 m radius, or a capsule on its side, leaves the
+// height of its radius while it rolls at 5 m/s over cells 5 cm wide.
+static double RollHop(FineGround kind, bool capsule)
+{
+    m3World* world = NewFineWorld(kind, 0.05f);
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.type = m3_dynamicBody;
+    double radius = capsule ? 0.5 : 1.0;
+    bd.position = (m3Pos3){-1.2, radius, 0.003};
+    bd.linearVelocity = (m3Vec3){5.0f, 0.0f, 0.0f};
+    bd.angularVelocity = (m3Vec3){0.0f, 0.0f, (float)(-5.0 / radius)};
+    m3BodyId body = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    if (capsule)
+    {
+        m3Capsule core = {{0.0f, 0.0f, -0.3f}, {0.0f, 0.0f, 0.3f}, 0.5f};
+        NewCapsuleShape(world, body, &sd, &core);
+    }
+    else
+    {
+        m3Sphere ball = {{0.0f, 0.0f, 0.0f}, 1.0f};
+        NewSphereShape(world, body, &sd, &ball);
+    }
+    double hop = 0.0;
+    for (int32_t i = 0; i < 28; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        hop = fmax(hop, m3Body_GetPosition(world, body).y - radius);
+    }
+    CHECK(fabs(m3Body_GetPosition(world, body).x - (28.0 * 5.0 / 60.0 - 1.2)) < 0.01,
+          "it rolls as far as its speed says");
+    m3DestroyWorld(world);
+    return hop;
+}
+
+static void TestFineGroundHolds(void)
+{
+    for (int32_t kind = FINE_FIELD; kind <= FINE_MESH_STIRRED; ++kind)
+    {
+        CHECK(BoxError((FineGround)kind, 0.15f) < 0.005, "a box stands on 90 triangles");
+        CHECK(BoxError((FineGround)kind, 0.05f) < 0.005, "on 800");
+        CHECK(BoxError((FineGround)kind, 0.025f) < 0.005, "and on 3,200");
+        CHECK(fabs(SoftHeight((FineGround)kind, 0.01f) - 0.05) < 0.002, "a soft body as well");
+        CHECK(RollHop((FineGround)kind, false) < 0.001, "a ball rolls without a hop");
+        CHECK(RollHop((FineGround)kind, true) < 0.001, "and a capsule on its side");
+    }
+}
+
 int main(void)
 {
     TestCreateAndWalls();
@@ -813,6 +964,7 @@ int main(void)
     TestRaysMeetSharedEdges();
     TestRaysAtAHolesEdge();
     TestSmallFastThingsStayUp();
+    TestFineGroundHolds();
     TestCastsMeetTheGrid();
     TestFastBodiesAndCharactersStayOnTheGrid();
     TestMovedAndTurnedFields();

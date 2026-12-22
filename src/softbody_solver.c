@@ -18,11 +18,6 @@
 #include <math.h>
 #include <string.h>
 
-// A particle clamps against at most this many voxel boxes or mesh
-// triangles of one shape per substep: the first in ascending order. Each
-// gather's buffer holds every entry its tree can return.
-#define SOFT_GATHER_CAP 32
-
 // The particle checks below. Release builds compile the asserts out, and
 // this helper with them.
 #ifndef NDEBUG
@@ -205,6 +200,40 @@ static void SoftProject(m3World* world, int32_t k, m3Vec3 n, float depth, float 
     world->softBodies.softPos[k] = m3HoldPosition(world->softBodies.softPos[k]);
 }
 
+// A particle against the triangles of a mesh or a height field.
+typedef struct SoftGround
+{
+    m3World* world;
+    int32_t particle;
+    const m3Transform* xf; // the ground's
+    m3Vec3 at;             // the particle in the ground's frame
+    float radius;
+    float mu;
+    int32_t body;
+    float invH;
+} SoftGround;
+
+// Pushes the particle out of one triangle, and finds it again in the
+// ground's frame for the next.
+M3_NODISCARD static bool SoftTriangle(const m3Vec3 tri[3], void* context)
+{
+    SoftGround* ground = (SoftGround*)context;
+    m3Vec3 d = m3Sub3(ground->at, ClosestOnTriangle(ground->at, tri[0], tri[1], tri[2]));
+    float len2 = m3Dot3(d, d);
+    if (len2 > 1.0e-12f && len2 < ground->radius * ground->radius)
+    {
+        const m3Transform* xf = ground->xf;
+        float len = sqrtf(len2);
+        m3Vec3 n = m3RotateVec3(xf->q, m3MulSV3(1.0f / len, d));
+        SoftProject(ground->world, ground->particle, n, ground->radius - len, ground->mu,
+                    ground->body, ground->invH);
+        m3Pos3 p = ground->world->softBodies.softPos[ground->particle];
+        m3Vec3 rel = {(float)(p.x - xf->p.x), (float)(p.y - xf->p.y), (float)(p.z - xf->p.z)};
+        ground->at = m3InvRotateVec3(xf->q, rel);
+    }
+    return true;
+}
+
 // One particle against one shape, in the shape body's local frame. xf is
 // the shape's world transform, which nothing in the pass moves.
 static void SoftCollideParticle(m3World* world, int32_t k, int32_t shape, uint8_t stype,
@@ -330,16 +359,13 @@ static void SoftCollideParticle(m3World* world, int32_t k, int32_t shape, uint8_
             return;
         }
         // Near the surface: clamp against the merged boxes the BVH
-        // hands back around the particle, the first SOFT_GATHER_CAP in
-        // ascending box order.
+        // hands back around the particle, in ascending box order.
         const m3VoxelSurface* surface = &world->voxels.voxelSurface[vslot];
         m3Vec3 qlo = {lp.x - radius, lp.y - radius, lp.z - radius};
         m3Vec3 qhi = {lp.x + radius, lp.y + radius, lp.z + radius};
         m3MeshBvhHits boxes;
         m3MeshBvhGather(&surface->bvh, qlo, qhi, &boxes);
-        int32_t taken = 0;
-        for (int32_t box = m3MeshBvhFirstHit(&boxes); box >= 0 && taken < SOFT_GATHER_CAP;
-             box = m3MeshBvhNextHit(&boxes, box), ++taken)
+        for (int32_t box = m3MeshBvhFirstHit(&boxes); box >= 0; box = m3MeshBvhNextHit(&boxes, box))
         {
             m3Vec3 blo;
             m3Vec3 bhi;
@@ -363,65 +389,28 @@ static void SoftCollideParticle(m3World* world, int32_t k, int32_t shape, uint8_
         }
         return;
     }
-    if (stype == (uint8_t)m3_heightFieldShape)
+    if (stype != (uint8_t)m3_heightFieldShape && stype != (uint8_t)m3_meshShape)
     {
-        // Native terrain: the mesh recipe over the cell
-        // gather, particle-sized window.
-        const m3HeightFieldData* hf =
-            &world->heightFields.hfData[world->shapes.shapeHfIndex[shape]];
-        m3Vec3 hfTris[32][3];
-        int32_t nt =
-            m3HeightFieldGather(hf, (m3Vec3){lp.x - radius, lp.y - radius, lp.z - radius},
-                                (m3Vec3){lp.x + radius, lp.y + radius, lp.z + radius}, hfTris, 32);
-        for (int32_t t = 0; t < nt; ++t)
-        {
-            m3Vec3 cp = ClosestOnTriangle(lp, hfTris[t][0], hfTris[t][1], hfTris[t][2]);
-            m3Vec3 d = m3Sub3(lp, cp);
-            float len2 = m3Dot3(d, d);
-            if (len2 > 1.0e-12f && len2 < radius * radius)
-            {
-                float len = sqrtf(len2);
-                m3Vec3 n = m3RotateVec3(xf->q, m3MulSV3(1.0f / len, d));
-                SoftProject(world, k, n, radius - len, mu, body, invH);
-                m3Vec3 rel2 = {(float)(world->softBodies.softPos[k].x - xf->p.x),
-                               (float)(world->softBodies.softPos[k].y - xf->p.y),
-                               (float)(world->softBodies.softPos[k].z - xf->p.z)};
-                lp = m3InvRotateVec3(xf->q, rel2);
-            }
-        }
         return;
     }
-    if (stype == (uint8_t)m3_meshShape) // mesh-backed terrain interns here
+    SoftGround ground = {world, k, xf, lp, radius, mu, body, invH};
+    m3Vec3 qlo = {lp.x - radius, lp.y - radius, lp.z - radius};
+    m3Vec3 qhi = {lp.x + radius, lp.y + radius, lp.z + radius};
+    if (stype == (uint8_t)m3_heightFieldShape)
     {
-        const m3MeshData* mesh = &world->meshes.meshData[world->shapes.shapeMeshIndex[shape]];
-        const m3MeshBvh* bvh = &world->meshes.meshBvh[world->shapes.shapeMeshIndex[shape]];
-        m3Vec3 qlo = {lp.x - radius, lp.y - radius, lp.z - radius};
-        m3Vec3 qhi = {lp.x + radius, lp.y + radius, lp.z + radius};
-        // The first SOFT_GATHER_CAP triangles in ascending order.
-        m3MeshBvhHits tris;
-        m3MeshBvhGather(bvh, qlo, qhi, &tris);
-        int32_t taken = 0;
-        for (int32_t tri = m3MeshBvhFirstHit(&tris); tri >= 0 && taken < SOFT_GATHER_CAP;
-             tri = m3MeshBvhNextHit(&tris, tri), ++taken)
-        {
-            m3Vec3 a = mesh->vertices[mesh->indices[3 * tri + 0]];
-            m3Vec3 bb2 = mesh->vertices[mesh->indices[3 * tri + 1]];
-            m3Vec3 cc = mesh->vertices[mesh->indices[3 * tri + 2]];
-            m3Vec3 cp = ClosestOnTriangle(lp, a, bb2, cc);
-            m3Vec3 d = m3Sub3(lp, cp);
-            float len2 = m3Dot3(d, d);
-            if (len2 > 1.0e-12f && len2 < radius * radius)
-            {
-                float len = sqrtf(len2);
-                m3Vec3 n = m3RotateVec3(xf->q, m3MulSV3(1.0f / len, d));
-                SoftProject(world, k, n, radius - len, mu, body, invH);
-                m3Vec3 rel2 = {(float)(world->softBodies.softPos[k].x - xf->p.x),
-                               (float)(world->softBodies.softPos[k].y - xf->p.y),
-                               (float)(world->softBodies.softPos[k].z - xf->p.z)};
-                lp = m3InvRotateVec3(xf->q, rel2);
-            }
-        }
+        m3HeightFieldVisit(&world->heightFields.hfData[world->shapes.shapeHfIndex[shape]], qlo, qhi,
+                           SoftTriangle, &ground);
         return;
+    }
+    const m3MeshData* mesh = &world->meshes.meshData[world->shapes.shapeMeshIndex[shape]];
+    m3MeshBvhHits tris;
+    m3MeshBvhGather(&world->meshes.meshBvh[world->shapes.shapeMeshIndex[shape]], qlo, qhi, &tris);
+    for (int32_t t = m3MeshBvhFirstHit(&tris); t >= 0; t = m3MeshBvhNextHit(&tris, t))
+    {
+        const m3Vec3 tri[3] = {mesh->vertices[mesh->indices[3 * t + 0]],
+                               mesh->vertices[mesh->indices[3 * t + 1]],
+                               mesh->vertices[mesh->indices[3 * t + 2]]};
+        (void)SoftTriangle(tri, &ground);
     }
 }
 

@@ -293,42 +293,6 @@ void m3HeightFieldVisitPath(const m3HeightFieldData* hf, const m3SurfacePath* pa
     }
 }
 
-int32_t m3HeightFieldGather(const m3HeightFieldData* hf, m3Vec3 lo, m3Vec3 hi, m3Vec3 (*tris)[3],
-                            int32_t cap)
-{
-    int32_t cells[4];
-    CellRange(hf, lo, hi, cells);
-    int32_t cx0 = cells[0];
-    int32_t cx1 = cells[1];
-    int32_t cz0 = cells[2];
-    int32_t cz1 = cells[3];
-    int32_t count = 0;
-    for (int32_t cz = cz0; cz <= cz1; ++cz)
-    {
-        for (int32_t cx = cx0; cx <= cx1; ++cx)
-        {
-            if (count + 2 > cap)
-            {
-                return count; // bounded by contract
-            }
-            if (!m3HeightFieldCellOpen(hf, cx, cz))
-            {
-                continue; // a hole
-            }
-            m3Vec3 cell[2][3];
-            m3HeightFieldCellTris(hf, cx, cz, cell);
-            for (int32_t t = 0; t < 2; ++t)
-            {
-                tris[count][0] = cell[t][0];
-                tris[count][1] = cell[t][1];
-                tris[count][2] = cell[t][2];
-                count += 1;
-            }
-        }
-    }
-    return count;
-}
-
 bool m3MeshDataAlloc(m3Heap* heap, m3MeshData* mesh)
 {
     m3Free(heap, mesh->vertices);
