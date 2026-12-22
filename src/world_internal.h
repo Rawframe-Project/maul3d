@@ -51,7 +51,7 @@ static inline int32_t m3CellFromF(float f, float nanPark)
 // integration order, constants). It is part of the snapshot config hash,
 // so a snapshot from another behavior revision is refused instead of
 // silently diverging.
-#define M3_SOLVER_REV 33
+#define M3_SOLVER_REV 34
 
 // Def cookies: a def that did not come from its m3Default*Def factory
 // is rejected loudly (the Maul2D pattern).
@@ -245,13 +245,6 @@ static inline void m3HeightFieldCellTris(const m3HeightFieldData* hf, int32_t cx
         out[1][2] = c;
     }
 }
-
-// Bounded triangle gather from a local-frame box: fills up
-// to cap corner triples in ascending cell order and returns the
-// count. Consumers that must NEVER truncate (the raycast) walk
-// cells themselves.
-int32_t m3HeightFieldGather(const m3HeightFieldData* hf, m3Vec3 lo, m3Vec3 hi, m3Vec3 (*tris)[3],
-                            int32_t cap);
 
 // Whether a triangle's bounds overlap the box lo..hi.
 M3_NODISCARD static inline bool m3TriangleTouchesBox(const m3Vec3 tri[3], m3Vec3 lo, m3Vec3 hi)

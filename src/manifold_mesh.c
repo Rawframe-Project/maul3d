@@ -8,6 +8,8 @@
 
 #include "heightfield_window.h"
 #include "manifold.h"
+#include "mesh_dense.h"
+#include "mesh_weld.h"
 #include "shape_state.h"
 #include "triangle_contact.h"
 #include "voxel.h"
@@ -70,40 +72,6 @@ static int32_t ClaimTriangle(Claims* claims, const m3MeshData* mesh, int32_t t)
     return fresh;
 }
 
-// Whether a waiting contact survives, given which of its triangle's
-// features were still unclaimed. A convex edge is a real feature and
-// always collides; a tilted hull face on a triangle with any convex edge
-// is real too (a box teetering on a ridge), and on an all-flat triangle
-// only when nothing of the triangle was claimed yet.
-M3_NODISCARD static bool WaitingSurvives(int32_t feature, uint8_t convex, int32_t fresh)
-{
-    switch (feature)
-    {
-    case 1 | 2:
-        return (convex & 1) != 0 || (fresh & 1) != 0;
-    case 2 | 4:
-        return (convex & 2) != 0 || (fresh & 2) != 0;
-    case 1 | 4:
-        return (convex & 4) != 0 || (fresh & 4) != 0;
-    case 1:
-        return (fresh & 8) != 0;
-    case 2:
-        return (fresh & 16) != 0;
-    case 4:
-        return (fresh & 32) != 0;
-    case M3_TRI_FEATURE_HULL_FACE:
-        return convex != 0 || fresh == 63;
-    default:
-        return false;
-    }
-}
-
-typedef struct m3MeshCandidate
-{
-    m3TriManifold local;
-    int32_t triIndex;
-} m3MeshCandidate;
-
 // A bit per edge of triangle t that one of the ghosts among the contacts
 // shares: the ghosts are the triangles from own on. Asked with the contacts
 // that come before t's, those of a face or nearer ones: the ground under
@@ -134,122 +102,6 @@ static uint8_t EdgesHeldByGhosts(const m3MeshData* mesh, const m3MeshCandidate* 
     return held;
 }
 
-// The convex shape in the mesh frame, and what the triangle kernels need
-// of it.
-typedef struct MeshProbe
-{
-    uint8_t type;
-    m3Quat qRel; // convex frame to mesh frame
-    m3Vec3 pRel;
-    m3Vec3 s1; // sphere center, or capsule core ends
-    m3Vec3 s2;
-    float radius;
-    const m3HullData* hull;
-    m3Quat qHull; // mesh frame to hull frame
-    m3Vec3 pHull;
-    m3Vec3 lo; // core bounds
-    m3Vec3 hi;
-} MeshProbe;
-
-static void GrowBounds(MeshProbe* probe, m3Vec3 p)
-{
-    probe->lo =
-        (m3Vec3){m3MinF(probe->lo.x, p.x), m3MinF(probe->lo.y, p.y), m3MinF(probe->lo.z, p.z)};
-    probe->hi =
-        (m3Vec3){m3MaxF(probe->hi.x, p.x), m3MaxF(probe->hi.y, p.y), m3MaxF(probe->hi.z, p.z)};
-}
-
-static MeshProbe MakeMeshProbe(const m3World* world, const m3Transform* xfM, int32_t otherShape)
-{
-    MeshProbe probe;
-    memset(&probe, 0, sizeof(probe));
-    m3Transform xfO = m3ShapeWorldTransform(world, otherShape);
-    m3Quat conjM = {-xfM->q.x, -xfM->q.y, -xfM->q.z, xfM->q.w};
-    probe.type = world->shapes.shapeType[otherShape];
-    probe.qRel = m3MulQuat(conjM, xfO.q);
-    m3Vec3 dp = {(float)(xfO.p.x - xfM->p.x), (float)(xfO.p.y - xfM->p.y),
-                 (float)(xfO.p.z - xfM->p.z)};
-    probe.pRel = m3InvRotateVec3(xfM->q, dp);
-    probe.radius = world->shapes.shapeGeom[otherShape].s;
-    probe.lo = (m3Vec3){FLT_MAX, FLT_MAX, FLT_MAX};
-    probe.hi = (m3Vec3){-FLT_MAX, -FLT_MAX, -FLT_MAX};
-    const m3ShapeGeom* g = &world->shapes.shapeGeom[otherShape];
-    if (probe.type == (uint8_t)m3_hullShape)
-    {
-        // The hull kernel runs in the hull's frame: triangles go in,
-        // results come back out.
-        probe.hull = &world->hulls.hullData[world->shapes.shapeHullIndex[otherShape]];
-        probe.qHull = (m3Quat){-probe.qRel.x, -probe.qRel.y, -probe.qRel.z, probe.qRel.w};
-        probe.pHull = m3Neg3(m3InvRotateVec3(probe.qRel, probe.pRel));
-        probe.radius = 0.0f;
-        for (int32_t v = 0; v < probe.hull->vertexCount; ++v)
-        {
-            GrowBounds(&probe,
-                       m3Add3(m3RotateVec3(probe.qRel, probe.hull->vertices[v]), probe.pRel));
-        }
-        return probe;
-    }
-    probe.s1 = m3Add3(m3RotateVec3(probe.qRel, g->v), probe.pRel);
-    probe.s2 = probe.type == (uint8_t)m3_capsuleShape
-                   ? m3Add3(m3RotateVec3(probe.qRel, g->v2), probe.pRel)
-                   : probe.s1;
-    GrowBounds(&probe, probe.s1);
-    GrowBounds(&probe, probe.s2);
-    return probe;
-}
-
-// One triangle's contact in the mesh frame; false without points.
-M3_NODISCARD static bool TriangleContact(const MeshProbe* probe, const m3Vec3 tri[3],
-                                         uint8_t convex, m3TriManifold* local)
-{
-    memset(local, 0, sizeof(*local));
-    if (probe->type == (uint8_t)m3_sphereShape)
-    {
-        m3CollideSphereTriangle(local, probe->s1, probe->radius, tri);
-    }
-    else if (probe->type == (uint8_t)m3_capsuleShape)
-    {
-        m3CollideCapsuleTriangle(local, probe->s1, probe->s2, probe->radius, tri);
-    }
-    else
-    {
-        m3Vec3 inHull[3];
-        for (int32_t k = 0; k < 3; ++k)
-        {
-            inHull[k] = m3Add3(m3RotateVec3(probe->qHull, tri[k]), probe->pHull);
-        }
-        m3CollideHullTriangle(local, probe->hull, inHull, convex);
-        local->normal = m3RotateVec3(probe->qRel, local->normal);
-        local->triNormal = m3RotateVec3(probe->qRel, local->triNormal);
-        for (int32_t k = 0; k < local->pointCount; ++k)
-        {
-            local->point[k] = m3Add3(m3RotateVec3(probe->qRel, local->point[k]), probe->pRel);
-        }
-    }
-    return local->pointCount > 0;
-}
-
-// Face contacts are trusted. A hull face resting on a triangle is trusted
-// too when its normal agrees with the triangle's or it sinks deep;
-// otherwise it waits like an edge or vertex contact.
-M3_NODISCARD static bool TrustedContact(const m3TriManifold* local)
-{
-    if (local->feature == 7)
-    {
-        return true;
-    }
-    if (local->feature != M3_TRI_FEATURE_HULL_FACE)
-    {
-        return false;
-    }
-    float deepest = FLT_MAX;
-    for (int32_t k = 0; k < local->pointCount; ++k)
-    {
-        deepest = m3MinF(deepest, local->separation[k]);
-    }
-    return m3Dot3(local->triNormal, local->normal) > 0.5f || deepest < -2.0f * 0.005f;
-}
-
 // Nearest first, the lower triangle on ties.
 static void SortWaiting(m3MeshCandidate* waiting, int32_t count)
 {
@@ -272,60 +124,9 @@ static void SortWaiting(m3MeshCandidate* waiting, int32_t count)
     }
 }
 
-// The ghosts of a height field window, judged as the pair of their own
-// field judges them: the same triangle in the same frame against the same
-// probe gives the same bits. So the pairs of two fields see one set of
-// contacts and one order among them, and never decide apart whether the
-// other holds the shape. A ghost's face contact is one its own pair keeps.
-// Of the waiting contacts the nearest of all is kept by its own pair, as
-// only a nearer one, or an equal one of its own field, comes before it. So
-// a contact is left out only where another one holds.
-typedef struct Ghosts
-{
-    int32_t own; // the first ghost triangle; a mesh has none
-    const m3HfWindowBuffer* window;
-    MeshProbe probes[M3_HF_SEAM_FIELDS];
-} Ghosts;
-
-// Triangle t's contact, in its own field's frame for a ghost. False
-// without points.
-M3_NODISCARD static bool MakeCandidate(const m3MeshData* mesh, const Ghosts* ghosts,
-                                       const MeshProbe* probe, int32_t t, m3MeshCandidate* cand)
-{
-    m3Vec3 tri[3];
-    int32_t ghost = t - ghosts->own;
-    if (ghosts->window != NULL && ghost >= 0)
-    {
-        memcpy(tri, ghosts->window->ghostTris[ghost], sizeof(tri));
-        probe = &ghosts->probes[ghosts->window->ghostField[ghost / 2]];
-    }
-    else
-    {
-        for (int32_t k = 0; k < 3; ++k)
-        {
-            tri[k] = mesh->vertices[mesh->indices[3 * t + k]];
-        }
-    }
-    float reach = probe->radius + M3_SPECULATIVE_DISTANCE;
-    m3Vec3 tlo = {m3MinF(tri[0].x, m3MinF(tri[1].x, tri[2].x)) - reach,
-                  m3MinF(tri[0].y, m3MinF(tri[1].y, tri[2].y)) - reach,
-                  m3MinF(tri[0].z, m3MinF(tri[1].z, tri[2].z)) - reach};
-    m3Vec3 thi = {m3MaxF(tri[0].x, m3MaxF(tri[1].x, tri[2].x)) + reach,
-                  m3MaxF(tri[0].y, m3MaxF(tri[1].y, tri[2].y)) + reach,
-                  m3MaxF(tri[0].z, m3MaxF(tri[1].z, tri[2].z)) + reach};
-    if (probe->hi.x < tlo.x || probe->lo.x > thi.x || probe->hi.y < tlo.y || probe->lo.y > thi.y ||
-        probe->hi.z < tlo.z || probe->lo.z > thi.z)
-    {
-        return false;
-    }
-    cand->triIndex = t;
-    return TriangleContact(probe, tri, mesh->edgeFlags[t], &cand->local);
-}
-
 // Whether a contact with a triangle the shape lies beside stands: one of
 // the accepted contacts has to push roughly the same way, or none of them
-// has a say. An edge that pushes along its triangle rather than off it has
-// none.
+// has a say.
 M3_NODISCARD static bool BesideStands(const m3MeshCandidate* accepted, int32_t count,
                                       const m3TriManifold* local)
 {
@@ -337,59 +138,73 @@ M3_NODISCARD static bool BesideStands(const m3MeshCandidate* accepted, int32_t c
         {
             return true;
         }
-        bool say = other->feature == M3_TRI_FEATURE_HULL_FACE ||
-                   m3Dot3(other->normal, other->triNormal) > 0.5f;
-        against += say ? 1 : 0;
+        against += m3MeshContactHasSay(other) ? 1 : 0;
     }
     return against == 0;
 }
 
 // Accepts the waiting contacts beside the shape that stand against those
-// accepted before them. Returns the new count.
+// accepted before them. Returns the new count, or -1 when there are more
+// than fit.
 static int32_t AcceptBeside(m3MeshCandidate* accepted, int32_t acceptedCount,
                             const m3MeshCandidate* waiting, int32_t waitingCount)
 {
     int32_t settled = acceptedCount;
-    for (int32_t k = 0; k < waitingCount && acceptedCount < M3_MESH_CANDIDATE_CAP; ++k)
+    for (int32_t k = 0; k < waitingCount; ++k)
     {
         if (waiting[k].local.feature == M3_TRI_FEATURE_BESIDE &&
             BesideStands(accepted, settled, &waiting[k].local))
         {
+            if (acceptedCount == M3_MESH_CANDIDATE_CAP)
+            {
+                return -1;
+            }
             accepted[acceptedCount++] = waiting[k];
         }
     }
     return acceptedCount;
 }
 
-// Runs every candidate triangle and welds the result: trusted contacts
-// first, then the waiting ones that survive the claims. Returns how many
-// contacts were accepted.
+// Runs every candidate triangle and lists its contact, trusted or waiting.
+// False when there are more of either than fit.
+M3_NODISCARD static bool ListContacts(const m3MeshData* mesh, const m3MeshBvhHits* gather,
+                                      const m3MeshGhosts* ghosts, const m3MeshProbe* probe,
+                                      m3MeshCandidate* trusted, int32_t* trustedCount,
+                                      m3MeshCandidate* waiting, int32_t* waitingCount)
+{
+    int32_t t = gather != NULL ? m3MeshBvhFirstHit(gather) : 0;
+    while (t >= 0 && t < mesh->triangleCount)
+    {
+        m3MeshCandidate cand;
+        if (m3MakeMeshCandidate(mesh, ghosts, probe, t, &cand))
+        {
+            bool trust = m3TrustedMeshContact(&cand.local);
+            int32_t* count = trust ? trustedCount : waitingCount;
+            if (*count == M3_MESH_CANDIDATE_CAP)
+            {
+                return false;
+            }
+            (trust ? trusted : waiting)[(*count)++] = cand;
+        }
+        t = gather != NULL ? m3MeshBvhNextHit(gather, t) : t + 1;
+    }
+    return true;
+}
+
+// Welds the listed contacts: the trusted ones first, then the waiting ones
+// that survive the claims. Returns how many contacts were accepted, or -1
+// when there are more than fit.
 static int32_t WeldTriangles(const m3MeshData* mesh, const m3MeshBvhHits* gather,
-                             const Ghosts* ghosts, const MeshProbe* probe,
+                             const m3MeshGhosts* ghosts, const m3MeshProbe* probe,
                              m3MeshCandidate* accepted)
 {
     m3MeshCandidate waiting[M3_MESH_CANDIDATE_CAP];
     int32_t acceptedCount = 0;
     int32_t waitingCount = 0;
-    for (int32_t t = m3MeshBvhFirstHit(gather); t >= 0; t = m3MeshBvhNextHit(gather, t))
+    if (!ListContacts(mesh, gather, ghosts, probe, accepted, &acceptedCount, waiting,
+                      &waitingCount))
     {
-        if (acceptedCount >= M3_MESH_CANDIDATE_CAP || waitingCount >= M3_MESH_CANDIDATE_CAP)
-        {
-            break;
-        }
-        m3MeshCandidate cand;
-        if (!MakeCandidate(mesh, ghosts, probe, t, &cand))
-        {
-            continue;
-        }
-        if (TrustedContact(&cand.local))
-        {
-            accepted[acceptedCount++] = cand;
-        }
-        else
-        {
-            waiting[waitingCount++] = cand;
-        }
+        return -1;
     }
     Claims claims;
     claims.edgeCount = 0;
@@ -400,7 +215,7 @@ static int32_t WeldTriangles(const m3MeshData* mesh, const m3MeshBvhHits* gather
     }
     int32_t trustedCount = acceptedCount;
     SortWaiting(waiting, waitingCount);
-    for (int32_t k = 0; k < waitingCount && acceptedCount < M3_MESH_CANDIDATE_CAP; ++k)
+    for (int32_t k = 0; k < waitingCount; ++k)
     {
         if (waiting[k].local.feature == M3_TRI_FEATURE_BESIDE)
         {
@@ -418,20 +233,92 @@ static int32_t WeldTriangles(const m3MeshData* mesh, const m3MeshBvhHits* gather
             held |= probe->hull == NULL ? EdgesHeldByGhosts(mesh, waiting, k, own, t) : 0;
             convex &= (uint8_t)~held;
         }
-        if (WaitingSurvives(waiting[k].local.feature, convex, fresh))
+        if (m3WaitingContactSurvives(waiting[k].local.feature, convex, fresh))
         {
+            if (acceptedCount == M3_MESH_CANDIDATE_CAP)
+            {
+                return -1;
+            }
             accepted[acceptedCount++] = waiting[k];
         }
     }
     return AcceptBeside(accepted, acceptedCount, waiting, waitingCount);
 }
 
-// Emits one manifold: the accepted contacts whose normals agree with the
-// deepest one, reduced to four points spread over the patch, in ascending
-// id. Each midway point splits into both anchors along the normal.
-static void EmitMeshManifold(m3World* world, m3Manifold* fresh, const m3MeshData* mesh,
-                             const m3MeshCandidate* accepted, int32_t count, const m3Transform* xfM,
-                             int32_t meshShape, int32_t otherShape, int meshIsA)
+// The points a manifold is made of, in the mesh's frame.
+typedef struct MeshPoints
+{
+    const m3Vec3* point; // midway between the surfaces
+    const float* sep;
+    const uint16_t* id;
+    const uint16_t* material;
+    int32_t count;
+} MeshPoints;
+
+// Which pair a mesh contact is for.
+typedef struct MeshPair
+{
+    const m3Transform* xfM;
+    int32_t meshShape;
+    int32_t otherShape;
+    int meshIsA;
+} MeshPair;
+
+// Writes the manifold: four of the points spread over the patch, in
+// ascending id. Each midway point splits into both anchors along the
+// normal.
+static void WriteMeshManifold(const m3World* world, m3Manifold* fresh, const MeshPair* pair,
+                              m3Vec3 normal, const MeshPoints* from)
+{
+    const m3Transform* xfM = pair->xfM;
+    const m3Vec3* point = from->point;
+    const float* sep = from->sep;
+    const uint16_t* id = from->id;
+    int32_t kept[M3_MANIFOLD_MAX_POINTS];
+    int32_t keptCount = m3ReduceContactPoints(point, sep, from->count, normal, kept);
+    for (int32_t a = 0; a < keptCount; ++a)
+    {
+        for (int32_t b = a + 1; b < keptCount; ++b)
+        {
+            if (id[kept[b]] < id[kept[a]])
+            {
+                int32_t swap = kept[a];
+                kept[a] = kept[b];
+                kept[b] = swap;
+            }
+        }
+    }
+    int32_t meshBody = world->shapes.shapeBody[pair->meshShape];
+    int32_t otherBody = world->shapes.shapeBody[pair->otherShape];
+    m3Vec3 nWorld = m3RotateVec3(xfM->q, normal); // mesh toward shape
+    fresh->normal = pair->meshIsA ? nWorld : m3Neg3(nWorld);
+    fresh->pointCount = keptCount;
+    for (int32_t k = 0; k < keptCount; ++k)
+    {
+        int32_t c = kept[k];
+        m3Vec3 pw = m3RotateVec3(xfM->q, point[c]);
+        double px = xfM->p.x + (double)pw.x;
+        double py = xfM->p.y + (double)pw.y;
+        double pz = xfM->p.z + (double)pw.z;
+        float half = 0.5f * sep[c];
+        m3Vec3 onMesh =
+            m3AnchorFromCom(world, meshBody, px - (double)(nWorld.x * half),
+                            py - (double)(nWorld.y * half), pz - (double)(nWorld.z * half));
+        m3Vec3 onOther =
+            m3AnchorFromCom(world, otherBody, px + (double)(nWorld.x * half),
+                            py + (double)(nWorld.y * half), pz + (double)(nWorld.z * half));
+        fresh->points[k].anchorA = pair->meshIsA ? onMesh : onOther;
+        fresh->points[k].anchorB = pair->meshIsA ? onOther : onMesh;
+        fresh->points[k].separation = sep[c];
+        fresh->points[k].id = id[c];
+        fresh->points[k].flags = from->material[c];
+    }
+}
+
+// Emits one manifold: the points of the accepted contacts whose normals
+// agree with the deepest one's.
+static void EmitMeshManifold(const m3World* world, m3Manifold* fresh, const m3MeshData* mesh,
+                             const m3MeshCandidate* accepted, int32_t count, const MeshPair* pair)
 {
     int32_t rep = 0;
     float deepest = FLT_MAX;
@@ -450,7 +337,7 @@ static void EmitMeshManifold(m3World* world, m3Manifold* fresh, const m3MeshData
     m3Vec3 normal = accepted[rep].local.normal;
     enum
     {
-        POINT_CAP = 2 * M3_MESH_CANDIDATE_CAP
+        POINT_CAP = M3_MANIFOLD_MAX_POINTS * M3_MESH_CANDIDATE_CAP
     };
     m3Vec3 point[POINT_CAP];
     float sep[POINT_CAP];
@@ -474,93 +361,65 @@ static void EmitMeshManifold(m3World* world, m3Manifold* fresh, const m3MeshData
             n += 1;
         }
     }
-    int32_t kept[M3_MANIFOLD_MAX_POINTS];
-    int32_t keptCount = m3ReduceContactPoints(point, sep, n, normal, kept);
-    for (int32_t a = 0; a < keptCount; ++a)
+    WriteMeshManifold(world, fresh, pair, normal, &(MeshPoints){point, sep, id, material, n});
+}
+
+// Writes the manifold of a dense pass.
+static void EmitDense(const m3World* world, m3Manifold* fresh, const MeshPair* pair,
+                      const m3DenseManifold* dense)
+{
+    m3Vec3 point[M3_DENSE_WAYS + 1];
+    float sep[M3_DENSE_WAYS + 1];
+    uint16_t id[M3_DENSE_WAYS + 1];
+    uint16_t material[M3_DENSE_WAYS + 1];
+    int32_t n = m3DensePoints(dense, point, sep, id, material);
+    if (n > 0)
     {
-        for (int32_t b = a + 1; b < keptCount; ++b)
-        {
-            if (id[kept[b]] < id[kept[a]])
-            {
-                int32_t swap = kept[a];
-                kept[a] = kept[b];
-                kept[b] = swap;
-            }
-        }
-    }
-    int32_t meshBody = world->shapes.shapeBody[meshShape];
-    int32_t otherBody = world->shapes.shapeBody[otherShape];
-    m3Vec3 nWorld = m3RotateVec3(xfM->q, normal); // mesh toward shape
-    fresh->normal = meshIsA ? nWorld : m3Neg3(nWorld);
-    fresh->pointCount = keptCount;
-    for (int32_t k = 0; k < keptCount; ++k)
-    {
-        int32_t c = kept[k];
-        m3Vec3 pw = m3RotateVec3(xfM->q, point[c]);
-        double px = xfM->p.x + (double)pw.x;
-        double py = xfM->p.y + (double)pw.y;
-        double pz = xfM->p.z + (double)pw.z;
-        float half = 0.5f * sep[c];
-        m3Vec3 onMesh =
-            m3AnchorFromCom(world, meshBody, px - (double)(nWorld.x * half),
-                            py - (double)(nWorld.y * half), pz - (double)(nWorld.z * half));
-        m3Vec3 onOther =
-            m3AnchorFromCom(world, otherBody, px + (double)(nWorld.x * half),
-                            py + (double)(nWorld.y * half), pz + (double)(nWorld.z * half));
-        fresh->points[k].anchorA = meshIsA ? onMesh : onOther;
-        fresh->points[k].anchorB = meshIsA ? onOther : onMesh;
-        fresh->points[k].separation = sep[c];
-        fresh->points[k].id = id[c];
-        fresh->points[k].flags = material[c];
+        WriteMeshManifold(world, fresh, pair, dense->normal,
+                          &(MeshPoints){point, sep, id, material, n});
     }
 }
 
-// The welded pipeline, mesh-agnostic: the mesh and its BVH arrive as
-// parameters so the heightfield can feed a scratch window mesh through
-// the same flow. A NULL bvh means every triangle is a candidate (the
-// window is pre-clipped). The BVH prunes in ascending triangle order, so
-// the accepted sequence matches a full scan. A height field's window comes
-// with its buffer: its ghosts claim the features they share, and give no
-// contact.
-static void CollideMeshCore(m3World* world, m3Manifold* fresh, const m3MeshData* mesh,
-                            const m3MeshBvh* bvh, const m3HfWindowBuffer* window, int32_t own,
-                            int32_t meshShape, int32_t otherShape, int meshIsA)
+static void WeldDense(const m3World* world, m3Manifold* fresh, const MeshPair* pair,
+                      const m3DenseSurface* surface)
 {
-    m3Transform xfM = m3ShapeWorldTransform(world, meshShape);
-    MeshProbe probe = MakeMeshProbe(world, &xfM, otherShape);
-    Ghosts ghosts;
-    ghosts.own = own;
-    ghosts.window = window;
-    for (int32_t f = 0; window != NULL && f < window->ghostFieldCount; ++f)
+    m3DenseManifold dense;
+    m3DenseBegin(&dense);
+    do
     {
-        ghosts.probes[f] = MakeMeshProbe(world, &window->ghostXf[f], otherShape);
-    }
-    float reach = probe.radius + M3_SPECULATIVE_DISTANCE;
-    m3MeshBvhHits gather;
-    if (bvh != NULL)
-    {
-        m3Vec3 lo = {probe.lo.x - reach, probe.lo.y - reach, probe.lo.z - reach};
-        m3Vec3 hi = {probe.hi.x + reach, probe.hi.y + reach, probe.hi.z + reach};
-        m3MeshBvhGather(bvh, lo, hi, &gather);
-    }
-    else
-    {
-        m3MeshBvhHitAll(&gather, mesh->triangleCount);
-    }
+        if (surface->hf != NULL)
+        {
+            m3DenseAddWindow(&dense, surface);
+        }
+        else
+        {
+            m3DenseAddMesh(&dense, surface);
+        }
+    } while (m3DenseAgain(&dense));
+    EmitDense(world, fresh, pair, &dense);
+}
+
+// Welds with a list of the contacts. False when they do not fit it. Kept
+// out of line, so its list is off the stack before a dense pass begins.
+M3_NODISCARD static bool WeldListed(const m3World* world, m3Manifold* fresh, const MeshPair* pair,
+                                    const m3DenseSurface* surface)
+{
     m3MeshCandidate accepted[M3_MESH_CANDIDATE_CAP];
-    int32_t welded = WeldTriangles(mesh, &gather, &ghosts, &probe, accepted);
+    int32_t welded =
+        WeldTriangles(surface->mesh, surface->gather, surface->ghosts, surface->probe, accepted);
     int32_t count = 0;
     for (int32_t k = 0; k < welded; ++k)
     {
-        if (accepted[k].triIndex < own)
+        if (accepted[k].triIndex < surface->ghosts->own)
         {
             accepted[count++] = accepted[k];
         }
     }
     if (count > 0)
     {
-        EmitMeshManifold(world, fresh, mesh, accepted, count, &xfM, meshShape, otherShape, meshIsA);
+        EmitMeshManifold(world, fresh, surface->mesh, accepted, count, pair);
     }
+    return welded >= 0;
 }
 
 void m3CollideMeshConvex(m3World* world, m3Manifold* fresh, int32_t meshShape, int32_t otherShape,
@@ -568,8 +427,132 @@ void m3CollideMeshConvex(m3World* world, m3Manifold* fresh, int32_t meshShape, i
 {
     int32_t meshIndex = world->shapes.shapeMeshIndex[meshShape];
     const m3MeshData* mesh = &world->meshes.meshData[meshIndex];
-    CollideMeshCore(world, fresh, mesh, &world->meshes.meshBvh[meshIndex], NULL,
-                    mesh->triangleCount, meshShape, otherShape, meshIsA);
+    m3Transform xfM = m3ShapeWorldTransform(world, meshShape);
+    m3MeshProbe probe = m3MakeMeshProbe(world, &xfM, otherShape);
+    m3MeshGhosts ghosts;
+    ghosts.own = mesh->triangleCount;
+    ghosts.window = NULL;
+    float reach = probe.radius + M3_SPECULATIVE_DISTANCE;
+    m3Vec3 lo = {probe.lo.x - reach, probe.lo.y - reach, probe.lo.z - reach};
+    m3Vec3 hi = {probe.hi.x + reach, probe.hi.y + reach, probe.hi.z + reach};
+    // The BVH prunes in ascending triangle order, so the accepted sequence
+    // matches a full scan.
+    m3MeshBvhHits gather;
+    m3MeshBvhGather(&world->meshes.meshBvh[meshIndex], lo, hi, &gather);
+    m3DenseSurface surface = {.mesh = mesh, .gather = &gather, .ghosts = &ghosts, .probe = &probe};
+    MeshPair pair = {&xfM, meshShape, otherShape, meshIsA};
+    if (!WeldListed(world, fresh, &pair, &surface))
+    {
+        WeldDense(world, fresh, &pair, &surface);
+    }
+}
+
+// Lays out one window of the field and what a pass over it needs.
+static void OpenWindow(const m3World* world, const MeshPair* pair, const m3MeshProbe* probe,
+                       m3HfCells cells, m3HfWindowBuffer* buffer, m3MeshData* window,
+                       m3MeshGhosts* ghosts, m3DenseSurface* surface)
+{
+    ghosts->own =
+        m3HeightFieldWindow(world, pair->meshShape, pair->otherShape, cells, buffer, window);
+    ghosts->window = buffer;
+    for (int32_t f = 0; f < buffer->ghostFieldCount; ++f)
+    {
+        ghosts->probes[f] = m3MakeMeshProbe(world, &buffer->ghostXf[f], pair->otherShape);
+    }
+    *surface = (m3DenseSurface){
+        .mesh = window,
+        .ghosts = ghosts,
+        .probe = probe,
+        .hf = &world->heightFields.hfData[world->shapes.shapeHfIndex[pair->meshShape]],
+        .first = cells,
+        .own = cells,
+    };
+}
+
+static void WeldWindow(const m3World* world, m3Manifold* fresh, const MeshPair* pair,
+                       const m3MeshProbe* probe, m3HfCells cells)
+{
+    m3HfWindowBuffer buffer;
+    m3MeshData window;
+    m3MeshGhosts ghosts;
+    m3DenseSurface surface;
+    OpenWindow(world, pair, probe, cells, &buffer, &window, &ghosts, &surface);
+    if (!WeldListed(world, fresh, pair, &surface))
+    {
+        WeldDense(world, fresh, pair, &surface);
+    }
+}
+
+static int32_t LeastOf(int32_t a, int32_t b)
+{
+    return a < b ? a : b;
+}
+
+// The window that answers for the cells own, with a ring of cells around
+// them that only claims.
+static void AddWindow(m3DenseManifold* dense, const m3World* world, const MeshPair* pair,
+                      const m3MeshProbe* probe, m3HfCells own)
+{
+    const m3HeightFieldData* hf =
+        &world->heightFields.hfData[world->shapes.shapeHfIndex[pair->meshShape]];
+    m3HfCells cells = {own.x0 > 0 ? own.x0 - 1 : 0, own.x1 < hf->nx - 2 ? own.x1 + 1 : own.x1,
+                       own.z0 > 0 ? own.z0 - 1 : 0, own.z1 < hf->nz - 2 ? own.z1 + 1 : own.z1};
+    m3HfWindowBuffer buffer;
+    m3MeshData window;
+    m3MeshGhosts ghosts;
+    m3DenseSurface surface;
+    OpenWindow(world, pair, probe, cells, &buffer, &window, &ghosts, &surface);
+    surface.own = own;
+    m3DenseAddWindow(dense, &surface);
+}
+
+// Whether the ground of these cells lies wholly below or above the shape's
+// reach, so none of its triangles can touch.
+M3_NODISCARD static bool OutOfReach(const m3HeightFieldData* hf, const m3MeshProbe* probe,
+                                    m3HfCells cells)
+{
+    float lowest = FLT_MAX;
+    float highest = -FLT_MAX;
+    for (int32_t z = cells.z0; z <= cells.z1 + 1; ++z)
+    {
+        for (int32_t x = cells.x0; x <= cells.x1 + 1; ++x)
+        {
+            float height = hf->heights[z * hf->nx + x];
+            lowest = m3MinF(lowest, height);
+            highest = m3MaxF(highest, height);
+        }
+    }
+    float reach = probe->radius + M3_SPECULATIVE_DISTANCE;
+    return highest + reach < probe->lo.y || lowest - reach > probe->hi.y;
+}
+
+// A shape over more cells than a window holds: window after window, whose
+// seams weld as the rest does.
+static void WeldWindows(const m3World* world, m3Manifold* fresh, const MeshPair* pair,
+                        const m3MeshProbe* probe, m3HfCells range)
+{
+    const m3HeightFieldData* hf =
+        &world->heightFields.hfData[world->shapes.shapeHfIndex[pair->meshShape]];
+    const int32_t step = M3_HF_WINDOW - 2;
+    int32_t across = (range.x1 - range.x0) / step + 1;
+    int32_t count = across * ((range.z1 - range.z0) / step + 1);
+    m3DenseManifold dense;
+    m3DenseBegin(&dense);
+    do
+    {
+        for (int32_t k = 0; k < count; ++k)
+        {
+            int32_t x = range.x0 + step * (k % across);
+            int32_t z = range.z0 + step * (k / across);
+            m3HfCells own = {x, LeastOf(x + step - 1, range.x1), z,
+                             LeastOf(z + step - 1, range.z1)};
+            if (!OutOfReach(hf, probe, own))
+            {
+                AddWindow(&dense, world, pair, probe, own);
+            }
+        }
+    } while (m3DenseAgain(&dense));
+    EmitDense(world, fresh, pair, &dense);
 }
 
 // Native heightfield versus convex: clip the convex's reach to a cell
@@ -646,19 +629,17 @@ void m3CollideHeightFieldConvex(m3World* world, m3Manifold* fresh, int32_t hfSha
     {
         return; // fully off the grid
     }
-    if (cx1 - cx0 + 1 > M3_HF_WINDOW)
+    m3HfCells range = {cx0, cx1, cz0, cz1};
+    MeshPair pair = {&xfHv, hfShape, otherShape, hfIsA};
+    m3MeshProbe probe = m3MakeMeshProbe(world, &xfHv, otherShape);
+    if (cx1 - cx0 >= M3_HF_WINDOW || cz1 - cz0 >= M3_HF_WINDOW)
     {
-        cx1 = cx0 + M3_HF_WINDOW - 1; // the documented window bound
+        WeldWindows(world, fresh, &pair, &probe, range);
+        return;
     }
-    if (cz1 - cz0 + 1 > M3_HF_WINDOW)
-    {
-        cz1 = cz0 + M3_HF_WINDOW - 1;
-    }
-    m3HfWindowBuffer buffer;
-    m3MeshData window;
-    int32_t own = m3HeightFieldWindow(world, hfShape, otherShape, (m3HfCells){cx0, cx1, cz0, cz1},
-                                      &buffer, &window);
-    CollideMeshCore(world, fresh, &window, NULL, &buffer, own, hfShape, otherShape, hfIsA);
+    // One window: a list, or a dense pass where that is too short. The
+    // whole range is its own, so its cells need no telling apart.
+    WeldWindow(world, fresh, &pair, &probe, range);
 }
 
 // Voxel chunk versus convex: the surface BVH gathers merged

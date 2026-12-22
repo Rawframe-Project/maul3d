@@ -155,3 +155,9 @@ Each shape's own ceilings, hulls of 64 vertices from up to 256 input
 points, meshes of 65,535 vertices and 65,535 triangles, and height
 fields of up to 255 by 255 samples, are described with the shapes in
 [bodies and shapes](bodies-and-shapes.md).
+
+A step's time grows with the triangles that touch a body: a box over all
+65,535 of the largest mesh takes about 15 milliseconds a step on a desktop
+while it is awake, and one over the largest height field about 50. A server
+that builds worlds from what strangers send has to bound the triangles
+itself.

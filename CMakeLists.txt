@@ -119,6 +119,8 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/manifold_mesh.c
     src/math_functions.c
     src/mesh_bvh.c
+    src/mesh_dense.c
+    src/mesh_weld.c
     src/misuse.c
     src/motor_joint_params.c
     src/mover.c
