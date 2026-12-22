@@ -11,7 +11,7 @@ Every state format starts with the same 16 bytes, shared with maul2d, each a lit
 | 0 | `magic` | Four ASCII bytes naming the library and the format. |
 | 4 | `abiVersion` | The writer's `M3_ABI_VERSION`. A reader refuses any other value with `m3_errorVersion`. |
 | 8 | `formatVersion` | The format's own number, bumped whenever its bytes change. A reader refuses any other value with `m3_errorVersion`. |
-| 12 | `headerBytes` | The size of the whole header, this prefix and the format's own fields, a multiple of 8. The content starts there. A reader refuses any other value with `m3_errorFormat`. |
+| 12 | `headerBytes` | The size of the whole header, this prefix and the format's own fields. The content starts there. A reader refuses any other value with `m3_errorFormat`. |
 
 A reader checks in this order:
 - Bytes shorter than the prefix, or with another magic, are not this format: `m3_errorFormat`.
@@ -29,11 +29,11 @@ The golden lines that pin a format's bytes, the snapshot's and the tape's, hash 
 
 | Format | Magic | Number | Header | After the prefix |
 |---|---|---|---|---|
-| Snapshot | `M3SN` | 6 | 60 bytes | `configHash` (`uint64_t`) at 16, then the nine capacities (`int32_t`) at 24: bodies, shapes, meshes, joints, voxels, characters, vehicles, soft bodies, pairs |
-| Journal tape | `M3JN` | 1 | 16 bytes | nothing; the records start at 16 |
-| Replay container | `M3RP` | 4 | 56 bytes | `finalHash` (`uint64_t`) at 16, then `snapshotBytes`, `journalBytes`, `stepCount` and `opCount` (`int64_t`) at 24, then the snapshot and the tape, each with its own header |
+| Snapshot | `M3SN` | `M3_SNAPSHOT_VERSION` | 60 bytes | `configHash` (`uint64_t`) at 16, then the nine capacities (`int32_t`) at 24: bodies, shapes, meshes, joints, voxels, characters, vehicles, soft bodies, pairs |
+| Journal tape | `M3JN` | `M3_JOURNAL_VERSION` | 16 bytes | nothing; the records start at 16 |
+| Replay container | `M3RP` | `M3_REPLAY_VERSION` | 56 bytes | `finalHash` (`uint64_t`) at 16, then `snapshotBytes`, `journalBytes`, `stepCount` and `opCount` (`int64_t`) at 24, then the snapshot and the tape, each with its own header |
 
-The snapshot's `configHash` covers what the bytes mean within one minor version: the format number, the solver revision, the sizes of a float and of a position, and the floating-point policy. A snapshot restores only into a world with the same eight capacities.
+The snapshot's `configHash` covers what the bytes mean within one minor version: the format number, the solver revision, the sizes of a float and of a position, and the floating-point policy. A snapshot restores only into a world with the same nine capacities.
 
 A tape's records follow its prefix, each an `int32_t` op, an `int32_t` payload size and the payload. `m3World_StartJournal` writes the prefix when it starts, so a session of no op is 16 bytes, and a run of records cut at record boundaries behind that prefix is a tape too.
 
