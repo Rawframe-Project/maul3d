@@ -937,6 +937,296 @@ static void TestVoxelStairs(void)
     m3DestroyWorld(world);
 }
 
+// What a character may climb, just below and just above each limit: a step
+// of the height, or a face of the angle when degrees is not 0, at x = 2.
+typedef enum ClimbGround
+{
+    CLIMB_BOX,
+    CLIMB_MESH,
+    CLIMB_VOXELS
+} ClimbGround;
+
+typedef struct Climb
+{
+    ClimbGround ground;
+    float height;
+    float degrees;
+    bool climbs;
+    const char* why;
+} Climb;
+
+static m3World* ClimbWorld(const Climb* c)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    def.voxelCapacity = 1;
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.position = (m3Pos3){2.0, 0.0, 0.0};
+    m3BodyId ground = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    float angle = c->degrees * 3.14159265f / 180.0f;
+    // The face goes 3 m far, or the step's tread does.
+    float run = c->degrees > 0.0f ? 3.0f * cosf(angle) : 0.0f;
+    float rise = c->degrees > 0.0f ? 3.0f * sinf(angle) : c->height;
+    if (c->ground == CLIMB_VOXELS)
+    {
+        static uint8_t voxels[16 * 16 * 16];
+        for (int32_t i = 0; i < 16 * 16 * 16; ++i)
+        {
+            voxels[i] = (i / 16) % 16 < (i % 16 < 8 ? 2 : 4) ? 1 : 0;
+        }
+        float size = 0.5f * c->height;
+        sd.localPosition = (m3Vec3){-8.0f * size, -2.0f * size, -8.0f * size};
+        (void)NewVoxelChunkShape(world, ground, &sd, voxels, NULL, size);
+        return world;
+    }
+    if (c->ground == CLIMB_MESH)
+    {
+        const float x[4] = {-6.0f, 0.0f, run, run + 3.0f};
+        const float y[4] = {0.0f, 0.0f, rise, rise};
+        m3Vec3 v[8];
+        uint16_t tris[18];
+        for (int32_t i = 0; i < 4; ++i)
+        {
+            v[2 * i] = (m3Vec3){x[i], y[i], -3.0f};
+            v[2 * i + 1] = (m3Vec3){x[i], y[i], 3.0f};
+        }
+        for (int32_t i = 0; i < 3; ++i)
+        {
+            const int32_t quad[6] = {2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 2, 2 * i + 1, 2 * i + 3};
+            for (int32_t k = 0; k < 6; ++k)
+            {
+                tris[6 * i + k] = (uint16_t)quad[k];
+            }
+        }
+        m3ShapeId shape;
+        CHECK(m3CreateMeshShape(world, ground, &sd, v, 8, tris, 6, &shape) == m3_success,
+              "the mesh creates");
+        return world;
+    }
+    sd.localPosition = (m3Vec3){0.0f, -0.5f, 0.0f};
+    NewBoxShape(world, ground, &sd, (m3Vec3){6.0f, 0.5f, 3.0f});
+    if (c->degrees > 0.0f)
+    {
+        sd.localRotation = (m3Quat){0.0f, 0.0f, sinf(0.5f * angle), cosf(0.5f * angle)};
+        sd.localPosition =
+            (m3Vec3){0.5f * run + 0.5f * sinf(angle), 0.5f * rise - 0.5f * cosf(angle), 0.0f};
+        NewBoxShape(world, ground, &sd, (m3Vec3){1.5f, 0.5f, 3.0f});
+        return world;
+    }
+    sd.localPosition = (m3Vec3){1.5f, 0.5f * rise, 0.0f};
+    NewBoxShape(world, ground, &sd, (m3Vec3){1.5f, 0.5f * rise, 3.0f});
+    return world;
+}
+
+static void TestClimbsWhatItMay(void)
+{
+    // The default limits: 0.35 m, and 0.8 radians or 45.8 degrees.
+    static const Climb climbs[] = {
+        {CLIMB_BOX, 0.34f, 0.0f, true, "a step of 34 cm"},
+        {CLIMB_BOX, 0.37f, 0.0f, false, "a step of 37 cm"},
+        {CLIMB_BOX, 0.6f, 0.0f, false, "a wall of 60 cm"},
+        {CLIMB_BOX, 0.0f, 44.0f, true, "a face of 44 degrees"},
+        {CLIMB_BOX, 0.0f, 48.0f, false, "a face of 48 degrees"},
+        {CLIMB_BOX, 0.0f, 75.0f, false, "a face of 75 degrees"},
+        {CLIMB_MESH, 0.34f, 0.0f, true, "a step of 34 cm in a mesh"},
+        {CLIMB_MESH, 0.37f, 0.0f, false, "a step of 37 cm in a mesh"},
+        {CLIMB_MESH, 0.0f, 44.0f, true, "a face of 44 degrees in a mesh"},
+        {CLIMB_MESH, 0.0f, 48.0f, false, "a face of 48 degrees in a mesh"},
+        {CLIMB_VOXELS, 0.34f, 0.0f, true, "a step of 34 cm of voxels"},
+        {CLIMB_VOXELS, 0.37f, 0.0f, false, "a step of 37 cm of voxels"},
+    };
+    const float dt = 1.0f / 60.0f;
+    const float speeds[] = {0.5f, 2.0f, 6.0f};
+    // Without a downward part a move does not keep the ground, so nothing
+    // has to be climbed.
+    const float downs[] = {0.0f, 0.0027f, 0.1f};
+    for (size_t i = 0; i < 9 * sizeof(climbs) / sizeof(climbs[0]); ++i)
+    {
+        const Climb* c = &climbs[i / 9];
+        float speed = speeds[i / 3 % 3];
+        float down = downs[i % 3];
+        m3World* world = ClimbWorld(c);
+        m3CharacterDef cd = m3DefaultCharacterDef();
+        cd.position = (m3Pos3){1.2, 0.92, 0.0};
+        m3CharacterId hero = NewCharacter(world, &cd);
+        double most = 0.0;
+        double y = 0.0;
+        for (int32_t tick = 0; tick < (int32_t)(1.8f / (speed * dt)); ++tick)
+        {
+            m3Character_Move(world, hero, (m3Vec3){speed * dt, -down, 0.0f});
+            y = m3Character_GetPosition(world, hero).y - StandingY(&cd);
+            most = fmax(most, y);
+        }
+        if (c->climbs)
+        {
+            double top = c->degrees > 0.0f ? 0.5 : (double)c->height;
+            CHECK(down == 0.0f || (c->degrees > 0.0f ? y > top : fabs(y - top) < 0.01), c->why);
+        }
+        else
+        {
+            CHECK(most < 0.02, c->why);
+        }
+        m3DestroyWorld(world);
+    }
+}
+
+// Small and large characters and thin skins step up to nine tenths of their
+// step height and not eleven, at a walk and at a run, also where a trigger
+// zone half their height lies over the step, which is never their ground.
+static void TestStepsAtEverySize(void)
+{
+    typedef struct Build
+    {
+        float size; // times the default character
+        float skin;
+        const char* why;
+    } Build;
+    static const Build builds[] = {
+        {1.0f, 0.02f, "the default character"},   {1.0f, 0.002f, "a skin of 2 mm"},
+        {0.25f, 0.002f, "a quarter of the size"}, {0.1f, 0.001f, "a tenth of the size"},
+        {10.0f, 0.2f, "ten times the size"},
+    };
+    for (int32_t i = 0; i < 40; ++i)
+    {
+        const Build* build = &builds[i % 5];
+        float size = build->size;
+        bool climbs = i / 5 % 2 == 0;
+        float speed = (i / 10 % 2 == 0 ? 2.0f : 6.0f) * size;
+        m3CharacterDef cd = m3DefaultCharacterDef();
+        cd.radius *= size;
+        cd.halfHeight *= size;
+        cd.stepHeight *= size;
+        cd.snapDistance *= size;
+        cd.skin = build->skin;
+        float height = (climbs ? 0.9f : 1.1f) * cd.stepHeight;
+
+        m3WorldDef def = m3DefaultWorldDef();
+        m3World* world = NewWorld(&def);
+        m3BodyDef bd = m3DefaultBodyDef();
+        m3BodyId ground = NewBody(world, &bd);
+        m3BodyId zone = NewBody(world, &bd);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        sd.localPosition = (m3Vec3){0.0f, -0.5f * size, 0.0f};
+        NewBoxShape(world, ground, &sd, (m3Vec3){8.0f * size, 0.5f * size, 2.0f * size});
+        sd.localPosition = (m3Vec3){3.0f * size, 0.5f * height, 0.0f};
+        NewBoxShape(world, ground, &sd, (m3Vec3){2.0f * size, 0.5f * height, 2.0f * size});
+        if (i >= 20)
+        {
+            sd.localPosition = (m3Vec3){1.0f * size, 0.25f * size, 0.0f};
+            sd.isSensor = true;
+            NewBoxShape(world, zone, &sd, (m3Vec3){2.0f * size, 0.25f * size, 2.0f * size});
+        }
+        cd.position = (m3Pos3){0.0, StandingY(&cd), 0.0};
+        m3CharacterId hero = NewCharacter(world, &cd);
+        bool onZone = false;
+        for (int32_t tick = 0; tick < (int32_t)(2.5f * size / (speed / 60.0f)); ++tick)
+        {
+            m3Character_Move(world, hero, (m3Vec3){speed / 60.0f, -0.0027f * size, 0.0f});
+            onZone = onZone || m3Character_GetGroundBody(world, hero).index1 == zone.index1;
+        }
+        double y = m3Character_GetPosition(world, hero).y - StandingY(&cd);
+        double slack = 0.01 * (double)size + 0.005;
+        CHECK(fabs(y - (climbs ? (double)height : 0.0)) < slack, build->why);
+        CHECK(!onZone, "a trigger is no ground");
+        m3DestroyWorld(world);
+    }
+}
+
+// Stairs of twelve steps with treads narrower than the character, where it
+// touches the next step before its axis is over the last: up to the top at
+// any speed, and no further than a riser over the limit in the middle.
+static void TestStairsWithNarrowTreads(void)
+{
+    const double treads[] = {0.2, 0.3, 0.4};
+    const double risers[] = {0.13, 0.2, 0.3};
+    const float speeds[] = {0.6f, 2.0f, 6.0f};
+    for (int32_t i = 0; i < 54; ++i)
+    {
+        double tread = treads[i % 3];
+        double riser = risers[i / 3 % 3];
+        float speed = speeds[i / 9 % 3];
+        bool blocked = i >= 27;
+        m3WorldDef def = m3DefaultWorldDef();
+        m3World* world = NewWorld(&def);
+        m3BodyDef bd = m3DefaultBodyDef();
+        m3BodyId ground = NewBody(world, &bd);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        sd.localPosition = (m3Vec3){0.0f, -0.5f, 0.0f};
+        NewBoxShape(world, ground, &sd, (m3Vec3){20.0f, 0.5f, 2.0f});
+        double top = 0.0;
+        double before = 0.0;
+        for (int32_t k = 0; k < 12; ++k)
+        {
+            before = k < 6 ? top : before;
+            top += k == 6 && blocked ? 0.37 : riser;
+            before = k == 5 ? top : before;
+            sd.localPosition = (m3Vec3){(float)(6.0 + tread * k), (float)(0.5 * top), 0.0f};
+            NewBoxShape(world, ground, &sd, (m3Vec3){5.0f, (float)(0.5 * top), 2.0f});
+        }
+        m3CharacterDef cd = m3DefaultCharacterDef();
+        cd.position = (m3Pos3){0.0, 0.92, 0.0};
+        m3CharacterId hero = NewCharacter(world, &cd);
+        int32_t ticks = (int32_t)(12.0f / (speed / 60.0f));
+        for (int32_t tick = 0; tick < ticks; ++tick)
+        {
+            m3Character_Move(world, hero, (m3Vec3){speed / 60.0f, -0.0027f, 0.0f});
+        }
+        double y = m3Character_GetPosition(world, hero).y - StandingY(&cd);
+        CHECK(blocked || fabs(y - top) < 0.01, "it climbs the stairs");
+        CHECK(!blocked || y < before + 0.02, "but no riser of 37 cm");
+        CHECK(!blocked || y > before - 0.35, "and comes up to it");
+        m3DestroyWorld(world);
+    }
+}
+
+// A gutter of two faces too steep to stand on is no obstacle along its way.
+static void TestWalksAlongAGutter(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3BodyId ground = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    for (int32_t side = -1; side <= 1; side += 2)
+    {
+        float half = (float)side * 30.0f * 3.14159265f / 180.0f;
+        sd.localRotation = (m3Quat){-sinf(half), 0.0f, 0.0f, cosf(half)};
+        sd.localPosition = (m3Vec3){0.0f, -0.5f * cosf(2.0f * half), 0.5f * sinf(2.0f * half)};
+        NewBoxShape(world, ground, &sd, (m3Vec3){10.0f, 0.5f, 4.0f});
+    }
+    m3CharacterDef cd = m3DefaultCharacterDef();
+    cd.position = (m3Pos3){0.0, 1.45, 0.0};
+    m3CharacterId hero = NewCharacter(world, &cd);
+    for (int32_t i = 0; i < 120; ++i)
+    {
+        m3Character_Move(world, hero, (m3Vec3){2.0f / 60.0f, -0.0027f, 0.0f});
+    }
+    m3Pos3 p = m3Character_GetPosition(world, hero);
+    CHECK(fabs(p.x - 4.0) < 0.01, "it walks along a gutter of two steep faces");
+    CHECK(!m3Character_IsGrounded(world, hero), "which is no ground to stand on");
+    m3DestroyWorld(world);
+}
+
+// Ground it can stand on holds it, however much a move points down.
+static void TestStandsStillOnASlope(void)
+{
+    m3World* world = ClimbWorld(&(Climb){CLIMB_BOX, 0.0f, 40.0f, true, ""});
+    m3CharacterDef cd = m3DefaultCharacterDef();
+    cd.position = (m3Pos3){2.8, 2.2, 0.0};
+    m3CharacterId hero = NewCharacter(world, &cd);
+    double settled = 0.0;
+    for (int32_t i = 0; i < 120; ++i)
+    {
+        m3Character_Move(world, hero, (m3Vec3){0.0f, -0.04f, 0.0f});
+        settled = i == 30 ? m3Character_GetPosition(world, hero).x : settled;
+    }
+    CHECK(m3Character_IsGrounded(world, hero), "it stands on 40 degrees");
+    CHECK(fabs(m3Character_GetPosition(world, hero).x - settled) < 0.001,
+          "and does not creep down");
+    m3DestroyWorld(world);
+}
+
 static void TestSteepSlopeRefusal(void)
 {
     // A sixty-degree ramp is a wall in walking terms: pressing into
@@ -1159,6 +1449,11 @@ int main(void)
     TestCharacterOwnsItsBodyAndCapsule();
     TestReplayHoldsTheOwnership();
     TestVoxelStairs();
+    TestClimbsWhatItMay();
+    TestStepsAtEverySize();
+    TestStairsWithNarrowTreads();
+    TestWalksAlongAGutter();
+    TestStandsStillOnASlope();
     TestSteepSlopeRefusal();
     TestCarvedFloorDrop();
     TestWeldedSeamWalk();
