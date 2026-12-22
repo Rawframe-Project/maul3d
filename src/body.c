@@ -287,6 +287,7 @@ void m3SetTransformInternal(m3World* world, int32_t index, m3Transform pose)
     WakeAroundStatic(world, index);
     world->bodies.transforms[index] = pose;
     m3VoxelBodyMoved(world, index);
+    m3RefreshBodyProxies(world, index);
     BodyRegion(world, index, lo, hi);
     m3WakeRegionAabb(world, lo, hi); // the arrival neighborhood
     WakeAroundStatic(world, index);

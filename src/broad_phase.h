@@ -73,6 +73,11 @@ uint32_t m3ProxyMask(const m3World* world, int32_t shape);
 
 void m3ShapeFatAabb(const m3World* world, int32_t shape, double lo[3], double hi[3]);
 
+// Brings the tree's boxes of a body's shapes along. Whatever moves a body or
+// changes its shapes calls it, since every query finds a shape by its box: the
+// step, a teleport, a character's move and stance, a new geometry.
+void m3RefreshBodyProxies(m3World* world, int32_t body);
+
 // Whether shapes i and j may touch: the one pair rule the broadphase and
 // the continuous phase both ask, so they cannot drift apart.
 M3_NODISCARD bool m3PairAllowed(const m3World* world, int32_t i, int32_t j);

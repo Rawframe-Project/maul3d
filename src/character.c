@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
 //
-// The character controller core: collide-and-slide over the
-// engine's own convex casts, deterministic front to back. The
-// character owns a zero-velocity kinematic capsule body: the solver
-// never moves it, dynamics collide with it, and every displacement
-// is a journaled command that replays and rolls back like any other
-// mutation.
+// The character controller core: collide-and-slide over the engine's own
+// convex casts. The character owns a kinematic capsule body of no velocity:
+// the solver never moves it, dynamics collide with it, and every move is a
+// journaled command that replays and rolls back like any other mutation.
 
 #include "maul3d/character.h"
 
 #include "body.h"
+#include "broad_phase.h"
 #include "character.h"
 #include "fpenv.h"
 #include "journal.h"
@@ -617,6 +616,7 @@ void m3CharacterMoveInternal(m3World* world, int32_t slot, m3Vec3 translation)
     // Write the kinematic body's new pose (rotation stays identity:
     // characters translate; facing is the host's render concern).
     world->bodies.transforms[body].p = m3HoldPosition(pos);
+    m3RefreshBodyProxies(world, body);
     world->bodies.sleepTimes[body] = 0.0f;
 }
 
@@ -931,6 +931,7 @@ m3Result m3CharacterStanceInternal(m3World* world, int32_t slot, float halfHeigh
     world->shapes.shapeGeom[shape].s = radius;
     m3RestartStillness(world, body); // the capsule changed under the body
     world->bodies.transforms[body].p = m3HoldPosition(newCenter);
+    m3RefreshBodyProxies(world, body);
     world->bodies.sleepTimes[body] = 0.0f;
     // The grounded state stays correct through the resize (the same
     // refresh a restore runs).

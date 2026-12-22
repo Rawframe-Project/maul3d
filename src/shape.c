@@ -629,6 +629,7 @@ bool m3SetShapeGeomInternal(m3World* world, int32_t slot, uint8_t type, const m3
                     newHi[2] > oldHi[2] ? newHi[2] : oldHi[2]};
     int32_t body = world->shapes.shapeBody[slot];
     m3RecomputeMass(world, body);
+    m3RefreshBodyProxies(world, body);
     m3WakeRegionAabb(world, lo, hi);
     world->bodies.awake[body] = 1;
     world->bodies.sleepTimes[body] = 0.0f;

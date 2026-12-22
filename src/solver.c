@@ -394,6 +394,25 @@ static m3Result ScratchRanShort(void)
     return m3_errorCapacity;
 }
 
+// Fast bodies stop where they would tunnel, which ends the step's moves; then
+// the boxes in the tree follow the bodies, so that the sleep pass, the
+// characters the step carries and every query after it find them there.
+static void FinishMoves(m3World* world, const m3StepScratch* s, m3Profile* prof)
+{
+    double t0 = m3NowMs();
+    if (world->continuousEnabled != 0)
+    {
+        m3SolveContinuousPhase(world, s->com0, s->rot0, &s->contacts, (uint8_t*)s->deltaPos);
+    }
+    prof->continuous = (float)(m3NowMs() - t0);
+    t0 = m3NowMs();
+    for (int32_t m = 0; m < s->moverCount; ++m)
+    {
+        m3RefreshBodyProxies(world, s->movers[m]);
+    }
+    prof->broadphase += (float)(m3NowMs() - t0);
+}
+
 m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
 {
     // The profile is written to the world only when the step completes,
@@ -443,12 +462,7 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
     FinishSolve(world, &s);
     prof.solve = (float)(m3NowMs() - t0);
 
-    t0 = m3NowMs();
-    if (world->continuousEnabled != 0)
-    {
-        m3SolveContinuousPhase(world, s.com0, s.rot0, &s.contacts, (uint8_t*)s.deltaPos);
-    }
-    prof.continuous = (float)(m3NowMs() - t0);
+    FinishMoves(world, &s, &prof);
     int32_t islands = LabelIslands(world, s.islandParent);
     t0 = m3NowMs();
     if (world->sleepEnabled != 0)

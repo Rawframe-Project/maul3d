@@ -13,6 +13,9 @@ the same bytes, and queries are safe at any point between steps.
 
 ## Queries
 
+A query finds every body where it is when you ask: after a step at any
+speed, a teleport, a new geometry or a character's move.
+
 ```c
 m3Pos3 from = {0.0, 10.0, 0.0};
 m3Vec3 down = {0.0f, -20.0f, 0.0f}; // the ray runs to y = -10
