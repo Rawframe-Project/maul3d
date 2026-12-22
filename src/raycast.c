@@ -148,9 +148,12 @@ static m3RayLocalHit RayCapsule(m3Vec3 o, m3Vec3 d, m3Vec3 p1, m3Vec3 p2, float 
 }
 
 // Convex hull: clip the ray against every face plane (enter on
-// front-facing planes, exit on back-facing); classic slab logic.
-static m3RayLocalHit RayHull(m3Vec3 o, m3Vec3 d, const m3HullData* hull)
+// front-facing planes, exit on back-facing); classic slab logic. A ray
+// that begins inside enters by the face it is least far behind, when that
+// is within the margin.
+static m3RayLocalHit RayHull(m3Vec3 o, m3Vec3 d, const m3HullData* hull, float margin)
 {
+    float nearest = margin > 0.0f ? margin : -1.0f;
     m3RayLocalHit out = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
     float tEnter = 0.0f;
     float tExit = 1.0f;
@@ -172,6 +175,11 @@ static m3RayLocalHit RayHull(m3Vec3 o, m3Vec3 d, const m3HullData* hull)
         float t = -dist / denom;
         if (denom < 0.0f)
         {
+            if (!haveEnter && dist <= 0.0f && -dist <= nearest)
+            {
+                nearest = -dist;
+                enterNormal = n;
+            }
             // Entering through this plane.
             if (t > tEnter)
             {
@@ -190,7 +198,7 @@ static m3RayLocalHit RayHull(m3Vec3 o, m3Vec3 d, const m3HullData* hull)
             return out;
         }
     }
-    if (!haveEnter)
+    if (!haveEnter && !(nearest >= 0.0f && m3Dot3(enterNormal, enterNormal) > 0.0f))
     {
         return out; // started inside: no front-face hit
     }
@@ -224,65 +232,87 @@ static float Component(m3Vec3 v, int32_t axis)
     return axis == 0 ? v.x : (axis == 1 ? v.y : v.z);
 }
 
+static m3Vec3 AxisNormal(int32_t axis, float sign)
+{
+    return (m3Vec3){axis == 0 ? sign : 0.0f, axis == 1 ? sign : 0.0f, axis == 2 ? sign : 0.0f};
+}
+
+// How a ray crosses a box, one axis after the other.
+typedef struct BoxCrossing
+{
+    float enter; // fractions along the ray
+    float leave;
+    float nearest; // how far behind a face the ray may begin
+    bool entered;
+    m3Vec3 normal; // of the face it enters by
+} BoxCrossing;
+
+// One axis: the ray goes from from by along between the box's faces lo and
+// hi, and leaves at the wide ones. False when it stays outside.
+M3_NODISCARD static bool CrossAxis(BoxCrossing* cross, int32_t axis, float from, float along,
+                                   const float faces[2], const float wide[2])
+{
+    if (along == 0.0f)
+    {
+        return from >= wide[0] && from <= wide[1];
+    }
+    bool up = along > 0.0f;
+    float face = up ? faces[0] : faces[1];
+    float behind = up ? from - face : face - from;
+    float t = (face - from) / along;
+    bool within = cross->enter == 0.0f && behind >= 0.0f && behind <= cross->nearest;
+    if (within || t > cross->enter)
+    {
+        cross->nearest = within ? behind : cross->nearest;
+        cross->enter = within ? 0.0f : t;
+        cross->entered = true;
+        cross->normal = AxisNormal(axis, up ? -1.0f : 1.0f);
+    }
+    cross->leave = m3MinF(cross->leave, ((up ? wide[1] : wide[0]) - from) / along);
+    return true;
+}
+
 // A ray against one box of a voxel chunk, size meters wide: keeps the hit
 // on the face it enters by when it comes before the best so far. The ray
 // leaves the box past the chunk's border by the slack, so a chunk beside
-// it takes over in time.
-static void RayBox(m3Vec3 o, m3Vec3 d, m3Vec3 lo, m3Vec3 hi, float size, float slack,
+// it takes over in time. A ray that begins inside enters by the face it is
+// least far behind, when that is within the margin.
+static void RayBox(m3Vec3 o, m3Vec3 d, m3Vec3 lo, m3Vec3 hi, float size, float slack, float margin,
                    m3RayLocalHit* best)
 {
-    float tEnter = 0.0f;
-    float tExit = 1.0f;
-    float enter[3] = {0.0f, 0.0f, 0.0f};
-    bool entered = false;
+    BoxCrossing cross = {0.0f, 1.0f, margin > 0.0f ? margin : -1.0f, false, {0.0f, 0.0f, 0.0f}};
     for (int32_t k = 0; k < 3; ++k)
     {
-        float from = Component(o, k);
-        float along = Component(d, k);
-        float wideLo = WidenBorder(Component(lo, k), size, slack);
-        float wideHi = WidenBorder(Component(hi, k), size, slack);
-        if (along == 0.0f)
+        const float faces[2] = {Component(lo, k), Component(hi, k)};
+        const float wide[2] = {WidenBorder(faces[0], size, slack),
+                               WidenBorder(faces[1], size, slack)};
+        if (!CrossAxis(&cross, k, Component(o, k), Component(d, k), faces, wide))
         {
-            if (from < wideLo || from > wideHi)
-            {
-                return;
-            }
-            continue;
+            return;
         }
-        bool up = along > 0.0f;
-        float t = (Component(up ? lo : hi, k) - from) / along;
-        if (t > tEnter)
-        {
-            tEnter = t;
-            entered = true;
-            enter[0] = 0.0f;
-            enter[1] = 0.0f;
-            enter[2] = 0.0f;
-            enter[k] = up ? -1.0f : 1.0f;
-        }
-        tExit = m3MinF(tExit, ((up ? wideHi : wideLo) - from) / along);
     }
     // No entry face inside [0, 1]: a ray born inside the box has no front
     // face to hit.
-    if (!entered || tEnter > tExit || (best->hit && tEnter >= best->fraction))
+    if (!cross.entered || cross.enter > cross.leave || (best->hit && cross.enter >= best->fraction))
     {
         return;
     }
     best->hit = 1;
-    best->fraction = tEnter;
-    best->normal = (m3Vec3){enter[0], enter[1], enter[2]};
+    best->fraction = cross.enter;
+    best->normal = cross.normal;
 }
 
 // Ray versus the merged-box surface: slab clip per candidate box,
 // front faces only, a ray starting inside reports a miss (the ray
 // contract; ask point-inside for containment). Ascending candidates
 // keep tie winners at the lowest box index.
-static m3RayLocalHit RayVoxel(m3Vec3 o, m3Vec3 d, const m3VoxelSurface* surface, float cellSize)
+static m3RayLocalHit RayVoxel(m3Vec3 o, m3Vec3 d, const m3VoxelSurface* surface, float cellSize,
+                              float margin)
 {
     m3RayLocalHit best = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
     float size = (float)M3_VOXEL_DIM * cellSize;
     float slack = RaySlack(o, size);
-    m3SurfacePath path = {o, m3Add3(o, d), 2.0f * slack, 1.0f};
+    m3SurfacePath path = {o, m3Add3(o, d), 2.0f * slack + margin, 1.0f};
     slack = m3MinF(slack, 0.25f * cellSize);
     m3MeshBvhHits gather;
     m3MeshBvhGatherPath(&surface->bvh, &path, &gather);
@@ -291,7 +321,7 @@ static m3RayLocalHit RayVoxel(m3Vec3 o, m3Vec3 d, const m3VoxelSurface* surface,
         m3Vec3 lo;
         m3Vec3 hi;
         m3VoxelBoxBounds(surface, cellSize, g, &lo, &hi);
-        RayBox(o, d, lo, hi, size, slack, &best);
+        RayBox(o, d, lo, hi, size, slack, margin, &best);
     }
     return best;
 }
@@ -309,12 +339,16 @@ typedef struct TriangleRay
     int32_t axis[3]; // the plane's two axes, then the ray's longest one
     double shear[2]; // the ray's travel along the plane's axes per unit along its own
     double along;    // the translation along the ray's own axis
+    m3Vec3 path;     // the translation
+    float margin;    // how far behind a face the ray may begin, in meters
 } TriangleRay;
 
-static TriangleRay MakeTriangleRay(m3Vec3 o, m3Vec3 d)
+static TriangleRay MakeTriangleRay(m3Vec3 o, m3Vec3 d, float margin)
 {
     TriangleRay ray;
     ray.origin = o;
+    ray.path = d;
+    ray.margin = margin;
     m3Vec3 size = {m3AbsF(d.x), m3AbsF(d.y), m3AbsF(d.z)};
     int32_t k = size.x > size.y ? (size.x > size.z ? 0 : 2) : (size.y > size.z ? 1 : 2);
     // The plane's axes in the order that gives a front face a positive area.
@@ -410,6 +444,11 @@ M3_NODISCARD static bool RayTriangle(const TriangleRay* ray, m3Vec3 a, m3Vec3 b,
     }
     double depth = (wa * seen[0].depth + wb * seen[1].depth + wc * seen[2].depth) / area;
     float t = (float)(depth / ray->along);
+    if (t < 0.0f && ray->margin > 0.0f)
+    {
+        m3Vec3 n = m3Normalize3(m3Cross3(m3Sub3(b, a), m3Sub3(c, a)));
+        t = t * m3Dot3(n, ray->path) <= ray->margin ? 0.0f : t;
+    }
     if (!(t >= 0.0f && t <= 1.0f) || (best->hit && t >= best->fraction))
     {
         return false;
@@ -479,13 +518,14 @@ M3_NODISCARD static bool RayTriangles(const TriangleRay* ray, const m3MeshData* 
 // Mesh: the triangles along the ray. Where a thin one takes it first, the
 // triangles beside that one answer, each reaching over it, so the junction
 // it closes stays closed.
-static m3RayLocalHit RayMesh(m3Vec3 o, m3Vec3 d, const m3MeshData* mesh, const m3MeshBvh* bvh)
+static m3RayLocalHit RayMesh(m3Vec3 o, m3Vec3 d, const m3MeshData* mesh, const m3MeshBvh* bvh,
+                             float margin)
 {
-    TriangleRay ray = MakeTriangleRay(o, d);
+    TriangleRay ray = MakeTriangleRay(o, d, margin);
     // The whole mesh sets only how wide the gather looks, no less than any
     // triangle reaches; each triangle answers by its own size.
     float slack = RaySlack(o, BoxExtent(bvh->rootLo, bvh->rootHi));
-    m3SurfacePath path = {o, m3Add3(o, d), 4.0f * slack, 1.0f};
+    m3SurfacePath path = {o, m3Add3(o, d), 4.0f * slack + margin, 1.0f};
     m3MeshBvhHits gather;
     m3MeshBvhGatherPath(bvh, &path, &gather);
     m3RayLocalHit best = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
@@ -533,17 +573,35 @@ M3_NODISCARD static bool RayFieldTriangle(const m3Vec3 tri[3], void* context)
 
 // Height field: the triangles of the cells along the ray, on either side
 // of an edge it lies on, in ascending cell order. A hole lets it pass.
-static m3RayLocalHit RayHeightField(m3Vec3 o, m3Vec3 d, const m3HeightFieldData* hf)
+static m3RayLocalHit RayHeightField(m3Vec3 o, m3Vec3 d, const m3HeightFieldData* hf, float margin)
 {
     m3Vec3 lo = {0.0f, hf->minHeight, 0.0f};
     m3Vec3 hi = {(float)(hf->nx - 1) * hf->cellSize, hf->maxHeight,
                  (float)(hf->nz - 1) * hf->cellSize};
     float slack = RaySlack(o, BoxExtent(lo, hi));
-    FieldRay field = {.ray = MakeTriangleRay(o, d), .hf = hf};
-    field.path = (m3SurfacePath){o, m3Add3(o, d), 2.0f * slack, 1.0f};
+    FieldRay field = {.ray = MakeTriangleRay(o, d, margin), .hf = hf};
+    field.path = (m3SurfacePath){o, m3Add3(o, d), 2.0f * slack + margin, 1.0f};
     field.slack = m3MinF(slack, 0.25f * hf->cellSize);
     m3HeightFieldVisitPath(hf, &field.path, RayFieldTriangle, &field, &field.cell);
     return field.best;
+}
+
+static m3RayLocalHit RayPlane(m3Vec3 o, m3Vec3 d, m3Vec3 n, float offset)
+{
+    m3RayLocalHit out = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
+    float dist = m3Dot3(n, o) - offset;
+    float denom = m3Dot3(n, d);
+    if (dist >= 0.0f && denom < 0.0f)
+    {
+        float t = -dist / denom;
+        if (t >= 0.0f && t <= 1.0f)
+        {
+            out.fraction = t;
+            out.normal = n;
+            out.hit = 1;
+        }
+    }
+    return out;
 }
 
 typedef struct m3RayCastContext
@@ -554,6 +612,7 @@ typedef struct m3RayCastContext
     m3CastResult best;
     int32_t bestShape;
     int32_t ignoreBody;   // -1 none: the suspension casts' self filter
+    float margin;         // how far behind a face the ray may begin: 0 for a cast
     m3QueryFilter filter; // The query behaves like a shape
 } m3RayCastContext;
 
@@ -583,6 +642,8 @@ static void RayTestShape(m3RayCastContext* ctx, int32_t shape)
     m3Vec3 o = m3InvRotateVec3(xf->q, rel);
     m3Vec3 d = m3InvRotateVec3(xf->q, ctx->translation);
 
+    // A margin takes the rounding of the origin into the frame with it.
+    float margin = ctx->margin > 0.0f ? ctx->margin + RaySlack(o, 0.0f) : 0.0f;
     m3RayLocalHit local = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0};
     uint8_t type = world->shapes.shapeType[shape];
     if (type == (uint8_t)m3_sphereShape)
@@ -596,38 +657,27 @@ static void RayTestShape(m3RayCastContext* ctx, int32_t shape)
     }
     else if (type == (uint8_t)m3_hullShape)
     {
-        local = RayHull(o, d, &world->hulls.hullData[world->shapes.shapeHullIndex[shape]]);
+        local = RayHull(o, d, &world->hulls.hullData[world->shapes.shapeHullIndex[shape]], margin);
     }
     else if (type == (uint8_t)m3_meshShape)
     {
         local = RayMesh(o, d, &world->meshes.meshData[world->shapes.shapeMeshIndex[shape]],
-                        &world->meshes.meshBvh[world->shapes.shapeMeshIndex[shape]]);
+                        &world->meshes.meshBvh[world->shapes.shapeMeshIndex[shape]], margin);
     }
     else if (type == (uint8_t)m3_heightFieldShape)
     {
-        local =
-            RayHeightField(o, d, &world->heightFields.hfData[world->shapes.shapeHfIndex[shape]]);
+        local = RayHeightField(o, d, &world->heightFields.hfData[world->shapes.shapeHfIndex[shape]],
+                               margin);
     }
     else if (type == (uint8_t)m3_voxelChunkShape)
     {
         local = RayVoxel(o, d, &world->voxels.voxelSurface[world->shapes.shapeVoxelIndex[shape]],
-                         world->voxels.voxelData[world->shapes.shapeVoxelIndex[shape]].cellSize);
+                         world->voxels.voxelData[world->shapes.shapeVoxelIndex[shape]].cellSize,
+                         margin);
     }
     else if (type == (uint8_t)m3_planeShape)
     {
-        m3Vec3 n = world->shapes.shapeGeom[shape].v;
-        float dist = m3Dot3(n, o) - world->shapes.shapeGeom[shape].s;
-        float denom = m3Dot3(n, d);
-        if (dist >= 0.0f && denom < 0.0f)
-        {
-            float t = -dist / denom;
-            if (t >= 0.0f && t <= 1.0f)
-            {
-                local.fraction = t;
-                local.normal = n;
-                local.hit = 1;
-            }
-        }
+        local = RayPlane(o, d, world->shapes.shapeGeom[shape].v, world->shapes.shapeGeom[shape].s);
     }
 
     if (!local.hit)
@@ -655,8 +705,15 @@ static void RayTestShape(m3RayCastContext* ctx, int32_t shape)
 m3CastResult m3RayTestOneShape(const m3World* world, int32_t shape, m3Pos3 origin,
                                m3Vec3 translation)
 {
+    return m3PathMeetsShape(world, shape, origin, translation, 0.0f);
+}
+
+m3CastResult m3PathMeetsShape(const m3World* world, int32_t shape, m3Pos3 origin,
+                              m3Vec3 translation, float margin)
+{
     m3RayCastContext ctx;
     memset(&ctx, 0, sizeof(ctx));
+    ctx.margin = margin;
     ctx.ignoreBody = -1;                 // zero after memset would ignore body slot 0
     ctx.filter = m3DefaultQueryFilter(); // zero after memset would filter everything
     ctx.best.fraction = 1.0f;

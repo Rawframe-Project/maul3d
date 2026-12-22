@@ -152,7 +152,7 @@ int32_t m3World_CastRayAll(const m3World* world, m3Pos3 origin, m3Vec3 translati
 
 static int PointInVoxel(const m3World* world, int32_t shape, m3Pos3 point);
 
-static int PointInShape(const m3World* world, int32_t shape, m3Pos3 point)
+bool m3PointInShape(const m3World* world, int32_t shape, m3Pos3 point)
 {
     m3Transform xfS7 = m3ShapeWorldTransform(world, shape);
     const m3Transform* xf = &xfS7;
@@ -185,10 +185,10 @@ static int PointInShape(const m3World* world, int32_t shape, m3Pos3 point)
         {
             if (m3Dot3(hull->faceNormals[f], local) - hull->faceOffsets[f] > 0.0f)
             {
-                return 0;
+                return false;
             }
         }
-        return 1;
+        return true;
     }
     if (type == (uint8_t)m3_planeShape)
     {
@@ -198,9 +198,9 @@ static int PointInShape(const m3World* world, int32_t shape, m3Pos3 point)
     }
     if (type == (uint8_t)m3_voxelChunkShape)
     {
-        return PointInVoxel(world, shape, point);
+        return PointInVoxel(world, shape, point) != 0;
     }
-    return 0; // meshes are open surfaces: no interior
+    return false; // meshes are open surfaces: no interior
 }
 
 // Solid voxels are CLOSED volumes: containment is a grid lookup.
@@ -240,7 +240,7 @@ static M3_NOINLINE m3ShapeId WorldTestPointWorker(const m3World* world, m3Pos3 p
             world->bodies.bodyEnabled[world->shapes.shapeBody[s]] != 0 &&
             m3FilterPass(filter.categoryBits, filter.maskBits, world->shapes.shapeCategory[s],
                          world->shapes.shapeMask[s]) &&
-            PointInShape(world, s, point))
+            m3PointInShape(world, s, point))
         {
             return (m3ShapeId){s + 1, world->shapes.shapePool.generations[s]};
         }

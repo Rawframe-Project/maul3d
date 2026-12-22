@@ -1340,6 +1340,42 @@ static void TestSetFillContracts(void)
     m3DestroyWorld(world);
 }
 
+// The way out of the ground goes through a mound, which the chunk holds as
+// a box of its own: the face between the two is no ground.
+static void TestRecoveryThroughAMound(void)
+{
+    m3World* world = SmallWorld();
+    m3BodyDef gd = m3DefaultBodyDef();
+    m3BodyId ground = NewBody(world, &gd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    static uint8_t voxels[M3_VOXEL_COUNT];
+    FillSlab(voxels, 4);
+    for (int32_t y = 4; y < 6; ++y)
+    {
+        for (int32_t z = 4; z < 13; ++z)
+        {
+            for (int32_t x = 4; x < 13; ++x)
+            {
+                voxels[x + M3_VOXEL_DIM * (y + M3_VOXEL_DIM * z)] = 1;
+            }
+        }
+    }
+    (void)NewVoxelChunkShape(world, ground, &sd, voxels, NULL, 1.0f);
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.type = m3_dynamicBody;
+    bd.position = (m3Pos3){8.5, 3.5, 8.5};
+    m3BodyId ball = NewBody(world, &bd);
+    m3Sphere sphere = {{0.0f, 0.0f, 0.0f}, 0.4f};
+    NewSphereShape(world, ball, &sd, &sphere);
+    for (int32_t i = 0; i < 600; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    }
+    double y = m3Body_GetPosition(world, ball).y;
+    CHECK(y > 6.3 && y < 6.5, "a ball buried under a mound comes out on top");
+    m3DestroyWorld(world);
+}
+
 static void TestEmbeddedRecovery(void)
 {
     // Gap 7: a ball born INSIDE a solid voxel block walks out
@@ -1950,6 +1986,7 @@ int main(void)
     TestFillWeightsFragments();
     TestSetFillContracts();
     TestEmbeddedRecovery();
+    TestRecoveryThroughAMound();
     TestNegativeAndEdgeCoordinates();
     TestAnchorConventionPinned();
     TestJournalCompositionRefusal();

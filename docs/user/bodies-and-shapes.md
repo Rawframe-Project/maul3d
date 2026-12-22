@@ -231,7 +231,11 @@ sensors.
 ## Continuous collision
 
 A fast dynamic body sweeps against static geometry each step, so it
-cannot pass through a thin wall or a floor between steps. A body with
+cannot pass through a thin wall or a floor between steps. The middle of
+each of its shapes also stays in front of static ground while it lands,
+slides and tumbles there, so a coin or a shell casing does not sink
+through a height field or a mesh, which have no inside to push it out
+of. A contact the pre-solve callback refuses lets it pass. A body with
 `enableBullet` also sweeps against dynamic and kinematic bodies. Two
 bullets do not sweep against each other. `m3World_EnableContinuous`
 turns the whole pass off or on; it is on by default.
