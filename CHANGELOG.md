@@ -7,6 +7,13 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.8.1](https://github.com/Rawframe-Project/maul3d/compare/v1.8.0...v1.8.1) (2026-12-22)
+
+
+### Fixed
+
+* **voxel:** a chunk's offset on its body counts wherever it is placed ([#515](https://github.com/Rawframe-Project/maul3d/issues/515)) ([2856bc6](https://github.com/Rawframe-Project/maul3d/commit/2856bc68814e4f94020662f20052cd2225c7979c)), closes [#514](https://github.com/Rawframe-Project/maul3d/issues/514)
+
 ## [1.8.0](https://github.com/Rawframe-Project/maul3d/compare/v1.7.0...v1.8.0) (2026-12-22)
 
 This release joins neighboring height fields into one ground, and finds
