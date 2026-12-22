@@ -327,7 +327,7 @@ M3_NODISCARD static bool OfferTightest(int32_t shape, void* userContext)
     float facing = m3Dot3(plane.normal, probe->toward);
     bool met =
         m3Dot3(probe->toward, probe->toward) == 0.0f || facing < -0.1f * m3Length3(probe->toward);
-    if (!pushable && nearer && met)
+    if ((!pushable || probe->dynamicWalls) && nearer && met)
     {
         ctx->best = plane;
         ctx->found = true;

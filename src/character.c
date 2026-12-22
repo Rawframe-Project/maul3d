@@ -240,6 +240,7 @@ static float RoomBack(const m3World* world, m3MoverProbe probe, m3Vec3 back, flo
     float room = 0.0f;
     float share = most;
     probe.toward = back;
+    probe.dynamicWalls = true; // a cast begins in one as in any other
     for (int32_t k = 0; k <= HALVINGS && room < most; ++k)
     {
         probe.center =

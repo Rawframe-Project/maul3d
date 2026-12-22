@@ -15,7 +15,8 @@ typedef struct m3MoverProbe
     float halfHeight;
     float radius;
     float skin;
-    float cosSlope;     // a dynamic body counts only as floor, not as a wall
+    float cosSlope;     // a dynamic body counts only as floor, not as a wall,
+    bool dynamicWalls;  // unless this is set
     int32_t ignoreBody; // the capsule's own
     m3Vec3 toward;      // only surfaces a way in this direction comes nearer to;
                         // zero for all

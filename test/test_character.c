@@ -206,11 +206,12 @@ static void TestGuideLoopCoversItsWay(void)
     }
 }
 
-// A lane a little wider than the character lets it through, in the middle.
+// A lane a little wider than the character lets it through, in the middle,
+// between two walls and between a wall and a crate.
 static void TestNarrowLanes(void)
 {
     const double wider[] = {0.002, 0.008, 0.0155, 0.03};
-    for (int32_t k = 0; k < 4; ++k)
+    for (int32_t k = 0; k < 8; ++k)
     {
         m3WorldDef def = m3DefaultWorldDef();
         m3World* world = NewWorld(&def);
@@ -221,13 +222,15 @@ static void TestNarrowLanes(void)
         NewBoxShape(world, ground, &sd, (m3Vec3){10.0f, 0.5f, 5.0f});
         m3ShapeDef wall = m3DefaultShapeDef();
         m3CharacterDef cd = m3DefaultCharacterDef();
-        double face = (double)cd.radius + 0.5 * wider[k];
+        double face = (double)cd.radius + 0.5 * wider[k % 4];
         for (int32_t side = -1; side <= 1; side += 2)
         {
+            // From the fifth lane on the second wall is a crate at rest.
+            bd.type = k >= 4 && side < 0 ? m3_dynamicBody : m3_staticBody;
             bd.position = (m3Pos3){0.0, 2.0, side * (face + 0.5)};
             NewBoxShape(world, NewBody(world, &bd), &wall, (m3Vec3){10.0f, 2.0f, 0.5f});
         }
-        cd.position = (m3Pos3){0.0, 0.92, 0.2 * wider[k]};
+        cd.position = (m3Pos3){0.0, 0.92, 0.2 * wider[k % 4]};
         m3CharacterId hero = NewCharacter(world, &cd);
         for (int32_t i = 0; i < 120; ++i)
         {
