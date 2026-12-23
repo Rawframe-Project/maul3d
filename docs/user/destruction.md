@@ -123,6 +123,11 @@ count as inside, so a ball rolls across the seam without a bump.
 Chunks that are rotated or off by any amount still collide, but do
 not weld.
 
+Filters count: for a body that the chunk beside lets through, by its mask
+or its group, the ground ends at the border, as it does where there is no
+chunk. So a chunk can be a door for one team in a wall that holds the
+other. The same goes for a chunk whose body is disabled.
+
 Every query sees chunks: contacts, rays, shape casts, overlaps and
 continuous collision. A ray that starts inside solid cells misses
 them, as with every shape. A body whose centre ends up inside the

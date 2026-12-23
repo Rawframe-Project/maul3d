@@ -969,12 +969,12 @@ static void TestEscapeStopsAtWeldedBorder(void)
     int32_t slot = w->shapes.shapeVoxelIndex[chunkA.index1 - 1];
     m3Vec3 normal = {0.0f, 0.0f, 0.0f};
     float way = 0.0f;
-    bool found = m3VoxelEscape(w, slot, (m3Vec3){0.5f, 0.5f, 0.5f}, &normal, &way);
+    bool found = m3VoxelEscape(w, slot, -1, (m3Vec3){0.5f, 0.5f, 0.5f}, &normal, &way);
     CHECK(found, "the corner cell has an exit");
     CHECK(normal.x == 0.0f && normal.y == -1.0f && normal.z == 0.0f,
           "through the open bottom, not across the welded border");
     CHECK(way == 0.5f, "half a cell below the point");
-    found = m3VoxelEscape(w, slot, (m3Vec3){15.25f, 1.5f, 8.0f}, &normal, &way);
+    found = m3VoxelEscape(w, slot, -1, (m3Vec3){15.25f, 1.5f, 8.0f}, &normal, &way);
     CHECK(found && normal.x == 1.0f && way == 0.75f, "the way is counted from the point");
     m3DestroyWorld(world);
 }
@@ -1359,6 +1359,143 @@ static void TestEdgeBesideAChunkThatLetsThrough(void)
     }
     CHECK(fabs(m3Body_GetPosition(world, ball).y - at.y) < 0.006, "a ball rests on a true edge");
     m3DestroyWorld(world);
+}
+
+// A chunk beside others that does not hold a body back, for each reason
+// there is: its mask, its group, or that its body is disabled.
+enum
+{
+    OPEN_MASK,
+    OPEN_GROUP,
+    OPEN_DISABLED,
+    OPEN_KINDS,
+    NO_CHUNK = OPEN_KINDS, // the world that each of them has to equal
+};
+
+// Four chunks around the point (4, 0, 4), all with the same cells. The one
+// farthest along x and z is open, and so is the one along x alone if beside.
+static m3World* ChunksWithAnOpenOne(const uint8_t* voxels, int32_t kind, bool beside)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    def.voxelCapacity = 4;
+    m3World* world = NewWorld(&def);
+    for (int32_t c = 0; c < 4; ++c)
+    {
+        bool open = c == 3 || (beside && c == 1);
+        if (open && kind == NO_CHUNK)
+        {
+            continue;
+        }
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.position =
+            (m3Pos3){4.0 * (c % 2), 0.0, 4.0 * (c / 2)}; // NOLINT(bugprone-integer-division)
+        m3BodyId body = NewBody(world, &bd);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        sd.maskBits = open && kind == OPEN_MASK ? 0 : sd.maskBits;
+        sd.groupIndex = open && kind == OPEN_GROUP ? -7 : 0;
+        m3ShapeId chunk = NewVoxelChunkShape(world, body, &sd, voxels, NULL, 0.25f);
+        CHECK(chunk.index1 != 0, "the ground has its four chunks");
+        if (open && kind == OPEN_DISABLED)
+        {
+            m3Body_Enable(world, body, false);
+        }
+    }
+    return world;
+}
+
+// A ball, a crate or a capsule of the group that OPEN_GROUP lets through.
+static m3BodyId AddOfGroup(m3World* world, int32_t kind, m3Pos3 at)
+{
+    m3BodyId body = AddSmall(world, kind, 0.2f, at, 0.6f);
+    m3ShapeId shape;
+    CHECK(m3Body_GetShapes(world, body, &shape, 1) == 1, "a body has one shape");
+    CHECK(m3Shape_SetFilter(world, shape, 1, UINT64_MAX, -7) == m3_success, "the filter is set");
+    return body;
+}
+
+// How high a body comes to rest that cannot move aside.
+static double RestsAt(m3World* world, int32_t kind, m3Pos3 at)
+{
+    m3BodyId body = AddOfGroup(world, kind, at);
+    m3MotionLocks locks = {.linearX = true, .linearZ = true};
+    locks.angularX = locks.angularY = locks.angularZ = true;
+    m3Body_SetMotionLocks(world, body, locks);
+    for (int32_t k = 0; k < 90; ++k)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    }
+    return m3Body_GetPosition(world, body).y;
+}
+
+// The ground ends where the next chunk is open: a ball past the border rests
+// on the edge and falls beside it, a crate lies on the rest of the floor.
+static void TestGroundEndsAtAnOpenChunk(void)
+{
+    static uint8_t slab[M3_VOXEL_COUNT];
+    FillSlab(slab, 4);
+    for (int32_t k = 0; k < 2 * OPEN_KINDS; ++k)
+    {
+        bool beside = k % 2 == 0;
+        for (int32_t i = 1; i < 6; ++i)
+        {
+            double out = 0.05 * i;
+            m3Pos3 at = {4.0 + out, 1.21, beside ? 6.1 : 4.0 + out};
+            m3World* world = ChunksWithAnOpenOne(slab, k / 2, beside);
+            double ball = RestsAt(world, 0, at);
+            m3DestroyWorld(world);
+            world = ChunksWithAnOpenOne(slab, k / 2, beside);
+            double crate = RestsAt(world, 1, at);
+            m3DestroyWorld(world);
+            if (i < 4)
+            {
+                CHECK(fabs(ball - 1.0 - sqrt(0.04 - out * out)) < 0.006,
+                      "a ball rests on the edge");
+                CHECK(fabs(crate - 1.2) < 0.006, "a crate lies on the floor beside it");
+            }
+            else
+            {
+                CHECK(ball < 0.0 && crate < 0.0, "past the edge both fall");
+            }
+        }
+    }
+}
+
+// Where a ball, a crate or a capsule that starts beside or in an open chunk
+// is after two seconds, over the ground or buried in it.
+static m3Pos3 WayBesideAnOpenChunk(const uint8_t* voxels, int32_t open, int32_t shape, m3Pos3 at)
+{
+    m3World* world = ChunksWithAnOpenOne(voxels, open, true);
+    m3BodyId body = AddOfGroup(world, shape, at);
+    m3Body_SetLinearVelocity(world, body, (m3Vec3){2.0f, 0.0f, 0.3f});
+    for (int32_t k = 0; k < 120; ++k)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    }
+    m3Pos3 end = m3Body_GetPosition(world, body);
+    m3DestroyWorld(world);
+    return end;
+}
+
+// An open chunk is as good as none, to the bit: for what slides over the
+// border, what is buried beside it and leaves into it, and what is in it.
+static void TestOpenChunkIsAsNone(void)
+{
+    static uint8_t voxels[2][M3_VOXEL_COUNT];
+    FillSlab(voxels[0], 4);
+    memset(voxels[1], 1, sizeof(voxels[1]));
+    static const m3Pos3 starts[4] = {
+        {2.0, 1.21, 2.1}, {3.6, 2.1, 2.1}, {3.6, 0.5, 3.7}, {6.1, 3.0, 5.0}};
+    for (int32_t i = 0; i < 2 * 3 * 4; ++i)
+    {
+        const uint8_t* ground = voxels[i % 2];
+        m3Pos3 none = WayBesideAnOpenChunk(ground, NO_CHUNK, i / 2 % 3, starts[i / 6]);
+        for (int32_t open = 0; open < OPEN_KINDS; ++open)
+        {
+            m3Pos3 end = WayBesideAnOpenChunk(ground, open, i / 2 % 3, starts[i / 6]);
+            CHECK(end.x == none.x && end.y == none.y && end.z == none.z,
+                  "an open chunk is as good as none");
+        }
+    }
 }
 
 // Bodies set into 5 x 3 x 5 whole chunks, up to a whole chunk below the
@@ -2502,6 +2639,8 @@ int main(void)
     TestLargeBallsOverSmallCells();
     TestCrateStandsOnItsEdgeOverABorder();
     TestEdgeBesideAChunkThatLetsThrough();
+    TestGroundEndsAtAnOpenChunk();
+    TestOpenChunkIsAsNone();
     TestWideBallOverAChunkThatLetsThrough();
     TestBuriedBodiesComeOut();
     TestPitWhereFourChunksMeet();
