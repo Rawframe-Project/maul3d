@@ -7,6 +7,104 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.9.0](https://github.com/Rawframe-Project/maul3d/compare/v1.8.9...v1.9.0) (2026-12-23)
+
+In this release a game can float its bodies on water it makes itself, and
+long beams lie right on the edges of a mesh.
+
+**Build your program again with these headers.** `m3CreateWorld` refuses a
+def made with those of another minor version. Snapshots, journal tapes and
+replay containers of 1.8.x are refused as well, all with `m3_errorVersion`.
+
+**Results change for boxes and hulls on meshes and height fields,** where
+one of their long edges is nearly parallel to an edge of a triangle.
+Everything else steps as in 1.8.9, and so do all scenes whose results the
+library pins.
+
+### Known
+
+- **A body that rests on two sides of one shape often never falls asleep,**
+  as in earlier releases. It is held by one side after the other and
+  rocks, because a pair of shapes has one contact with one direction. Of
+  300 bodies each, on ground made to be hard, awake after 5 seconds:
+
+  | | One shape | A shape for each face or column |
+  |---|---|---|
+  | Beams dropped among the ridges of a mesh | 257 | 21 |
+  | Balls, capsules and boxes in a V groove of a mesh | 289 | 0 |
+  | Slabs on rough voxels | 290 | 2 |
+
+  Where it matters, make each side a shape of its own. It is worked on for
+  a later release.
+  ([#539](https://github.com/Rawframe-Project/maul3d/issues/539),
+  [#531](https://github.com/Rawframe-Project/maul3d/issues/531))
+- **A capsule deeper in a mesh than its radius can be pushed out a little
+  too far or not far enough** where it is nearly parallel to an edge: by up
+  to 1 cm for one of 2 m. That is read from the code, not measured.
+  ([#589](https://github.com/Rawframe-Project/maul3d/issues/589))
+- The other entries under Known of 1.8.9 still hold, but the one on long
+  edges, which is mended.
+
+### Added
+
+- **`m3Shape_GetSubmergedPart` tells how much of a shape lies below a
+  plane:** the volume, its center, the volume of the whole and the area the
+  surface cuts out, for a sphere, a capsule, a box or another hull. The
+  game keeps the waves, the currents and as many waters as it likes, and
+  pushes its bodies with the answer. `m3WaterVolume` stays as it is, for
+  still pools.
+  ([#591](https://github.com/Rawframe-Project/maul3d/pull/591),
+  [#578](https://github.com/Rawframe-Project/maul3d/issues/578))
+
+  A long boat asks in slices, each with the wave over its middle. Here
+  `WaveAt` is the game's own, and the boat's length runs along its x axis:
+
+  ```c
+  m3Slab slab = {0};
+  slab.origin = m3Body_GetPosition(world, boat);
+  slab.axis = m3Body_GetWorldVector(world, boat, (m3Vec3){1, 0, 0});
+  for (int i = 0; i < 4; ++i)
+  {
+      slab.low = length * (0.25f * (float)i - 0.5f);
+      slab.high = length * (0.25f * (float)(i + 1) - 0.5f);
+      m3Vec3 up;
+      m3Pos3 surface = WaveAt(&slab, time, &up);
+      m3SubmergedPart part;
+      if (m3Shape_GetSubmergedPart(world, hull, surface, up, &slab,
+                                   &part) == m3_success)
+      {
+          m3Vec3 g = m3World_GetGravity(world);
+          m3Vec3 lift = m3MulSV3(-1000.0f * part.volume, g);
+          m3Body_ApplyForceAtPoint(world, boat, lift, part.center);
+      }
+  }
+  ```
+
+  Slices that share a plane share nothing else and leave nothing out. The
+  center is always a point to use, also of a shape that is dry; only the
+  volume can be 0. Every force wakes a body, so one that is pushed before
+  each step never falls asleep.
+  [Water](https://github.com/Rawframe-Project/maul3d/blob/v1.9.0/docs/user/water.md)
+  has the whole of it, with drag, currents and how long a slice may be. The
+  C# binding has the call too.
+
+### Fixed
+
+- **A long edge that crosses the edge of a triangle at a tiny angle lies
+  where it should.** Of 171,000 contacts of beams with a mesh's edge at
+  under 0.3 degrees 1,274 were more than 5 mm off, the worst 5 cm, and
+  1,159 touched where the two were apart. Now 78 are more than 5 mm off,
+  none more than 1 cm, and none touches where the two are apart.
+  ([#588](https://github.com/Rawframe-Project/maul3d/pull/588),
+  [#576](https://github.com/Rawframe-Project/maul3d/issues/576))
+
+### Cost
+
+A step costs what it did in 1.8.9. Crates and planks on a height field cost
+1 to 2 % less. The new question takes about 6,000 instructions for a box
+that the surface cuts, under half a microsecond, and 1,100 for one wholly
+above or below it. A slice costs two to three times one plane.
+
 ## [1.8.9](https://github.com/Rawframe-Project/maul3d/compare/v1.8.8...v1.8.9) (2026-12-23)
 
 In this release balls and capsules go over a floor of many tiles as over one
