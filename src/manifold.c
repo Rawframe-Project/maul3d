@@ -263,12 +263,34 @@ M3_NODISCARD static bool ArcsCross(m3Vec3 a1, m3Vec3 a2, m3Vec3 b1, m3Vec3 b2)
     return b1Side * b2Side < 0.0f && a1Side * a2Side < 0.0f && b1Side * a2Side > 0.0f;
 }
 
+// Whether the hulls are as far apart along an axis as the two edges it came
+// from. The cross product of long edges that are nearly parallel is mostly
+// rounding: over a wide floor its axis misses the edges' other ends by
+// centimeters, and would call two hulls apart that lie on each other.
+M3_NODISCARD static bool EdgesSupport(const PosedHull* a, const PosedHull* b, m3Vec3 axis,
+                                      float separation)
+{
+    const float tolerance = 0.1f * 0.005f;
+    float mostA = -FLT_MAX;
+    for (int32_t v = 0; v < a->hull->vertexCount; ++v)
+    {
+        mostA = m3MaxF(mostA, m3Dot3(axis, a->vertices[v]));
+    }
+    float leastB = FLT_MAX;
+    for (int32_t v = 0; v < b->hull->vertexCount; ++v)
+    {
+        leastB = m3MinF(leastB, m3Dot3(axis, b->vertices[v]));
+    }
+    return leastB - mostA >= separation - tolerance;
+}
+
 // The deepest separation over the edge pairs that form faces of the
 // Minkowski difference A - B, whose arcs are A's (u, v) and B's negated
-// (-u, -v). Each axis is the edges' cross product, turned outward.
-static EdgeAxis BestEdges(const PosedHull* a, const PosedHull* b)
+// (-u, -v), among those over the least one that counts. Each axis is the
+// edges' cross product, turned outward.
+static EdgeAxis BestEdges(const PosedHull* a, const PosedHull* b, float least)
 {
-    EdgeAxis best = {-FLT_MAX, -1, -1, {0.0f, 1.0f, 0.0f}};
+    EdgeAxis best = {least, -1, -1, {0.0f, 1.0f, 0.0f}};
     const m3HullData* ha = a->hull;
     const m3HullData* hb = b->hull;
     for (int32_t ib = 0; ib < hb->edgeCount; ib += 2)
@@ -301,7 +323,7 @@ static EdgeAxis BestEdges(const PosedHull* a, const PosedHull* b)
                 axis = m3Neg3(axis);
             }
             float separation = m3Dot3(axis, m3Sub3(pB, pA));
-            if (separation > best.separation)
+            if (separation > best.separation && EdgesSupport(a, b, axis, separation))
             {
                 best = (EdgeAxis){separation, ia, ib, axis};
                 if (separation > M3_SPECULATIVE_DISTANCE)
@@ -483,19 +505,15 @@ m3Manifold m3CollideHulls(const m3HullData* hullA, const m3HullData* hullB, m3Qu
     {
         return empty;
     }
-    EdgeAxis edge = BestEdges(&a, &b);
-    if (edge.edgeA >= 0 && edge.separation > M3_SPECULATIVE_DISTANCE)
-    {
-        return empty;
-    }
     // An edge axis wins only when clearly deeper than both faces, and B's
     // face only when clearly deeper than A's, so a resting pair keeps its
     // features from step to step.
     const float tolerance = 0.1f * 0.005f;
     float faceBest = m3MaxF(faceA.separation, faceB.separation);
-    if (edge.edgeA >= 0 && edge.separation > faceBest + tolerance)
+    EdgeAxis edge = BestEdges(&a, &b, faceBest + tolerance);
+    if (edge.edgeA >= 0)
     {
-        return EdgeContact(&a, &b, &edge);
+        return edge.separation > M3_SPECULATIVE_DISTANCE ? empty : EdgeContact(&a, &b, &edge);
     }
     bool refIsA = faceB.separation <= faceA.separation + tolerance;
     return FaceContact(&a, &b, refIsA, refIsA ? faceA.face : faceB.face);
