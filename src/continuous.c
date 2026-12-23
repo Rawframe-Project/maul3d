@@ -603,12 +603,14 @@ M3_NODISCARD static bool InsideGround(const Sweeper* sw, const m3CastResult* hit
         fabs(hit->point.x - at.x) + fabs(hit->point.y - at.y) + fabs(hit->point.z - at.z);
     double off = (double)margin + 4.0 * (double)FLT_EPSILON * apart;
     m3Vec3 n = hit->normal;
-    for (int32_t side = 0; side < 6; ++side)
+    // The corners of a small box: none shares a coordinate with the point,
+    // which can lie on the border of two chunks, where each may round it
+    // into the other.
+    for (int32_t corner = 0; corner < 8; ++corner)
     {
-        double step = (side & 1) != 0 ? off : -off;
-        m3Pos3 p = {hit->point.x + 2.0 * off * (double)n.x + (side / 2 == 0 ? step : 0.0),
-                    hit->point.y + 2.0 * off * (double)n.y + (side / 2 == 1 ? step : 0.0),
-                    hit->point.z + 2.0 * off * (double)n.z + (side / 2 == 2 ? step : 0.0)};
+        m3Pos3 p = {hit->point.x + 2.0 * off * (double)n.x + ((corner & 1) != 0 ? off : -off),
+                    hit->point.y + 2.0 * off * (double)n.y + ((corner & 2) != 0 ? off : -off),
+                    hit->point.z + 2.0 * off * (double)n.z + ((corner & 4) != 0 ? off : -off)};
         PointHeld query = {sw, p, false};
         for (int32_t k = 0; k < world->shapes.planeCount && !query.held; ++k)
         {
@@ -638,7 +640,11 @@ M3_NODISCARD static bool MiddleCallback(int32_t shape, void* context)
         return true;
     }
     m3CastResult hit = m3PathMeetsShape(world, shape, cast->from, cast->path, cast->margin);
-    hit.hit = hit.hit && !InsideGround(cast->sw, &hit, cast->margin);
+    // Along a face within rounding is not into it. A middle on the border of
+    // two chunks goes up between their sides, which are no ground up there.
+    float into = -m3Dot3(cast->path, hit.normal);
+    hit.hit = hit.hit && into > 1.0e-5f * m3Length3(cast->path) &&
+              !InsideGround(cast->sw, &hit, cast->margin);
     bool first =
         hit.hit &&
         (!cast->best.hit || hit.fraction < cast->best.fraction ||

@@ -5,6 +5,7 @@
 // are merged into, each seen as far as the solid behind its covered faces
 // goes, and the deepest of them wins.
 
+#include "broad_phase.h"
 #include "manifold.h"
 #include "shape_state.h"
 #include "voxel.h"
@@ -210,6 +211,72 @@ static m3Manifold CollideVoxelBox(const m3World* world, int32_t slot, const Voxe
     return best;
 }
 
+// A coordinate of a center that lies on the border to a welded chunk, give
+// or take a rounding, taken into this one. Each chunk rounds it in its own
+// frame, and both could say that the other has it.
+static float OntoGrid(float at, float extent, int32_t below, int32_t above)
+{
+    float margin = 0.01f / (float)M3_VOXEL_DIM * extent;
+    if (at < 0.0f && at >= -margin && below >= 0)
+    {
+        return 0.0f;
+    }
+    if (at >= extent && at <= extent + margin && above >= 0)
+    {
+        return extent - 0.1f * margin;
+    }
+    return at;
+}
+
+static m3Vec3 CenterOnGrid(const m3World* world, int32_t slot, m3Vec3 center)
+{
+    float extent = (float)M3_VOXEL_DIM * world->voxels.voxelData[slot].cellSize;
+    const int32_t* next = &world->voxels.voxelNeighbors[(size_t)slot * 6];
+    return (m3Vec3){OntoGrid(center.x, extent, next[0], next[1]),
+                    OntoGrid(center.y, extent, next[2], next[3]),
+                    OntoGrid(center.z, extent, next[4], next[5])};
+}
+
+// Whether a body's center lies in the solid of a chunk welded to this one,
+// which pushes it out then. This one sees only a side of its own cells, and
+// would push against that.
+M3_NODISCARD static bool NeighborPushesOut(const m3World* world, int32_t slot, m3Vec3 center,
+                                           int32_t voxelShape, int32_t otherShape)
+{
+    float cell = world->voxels.voxelData[slot].cellSize;
+    int32_t c[3] = {(int32_t)floorf(center.x / cell), (int32_t)floorf(center.y / cell),
+                    (int32_t)floorf(center.z / cell)};
+    int32_t holder = m3VoxelFilledAround(world, slot, c) ? m3VoxelChunkAround(world, slot, c) : -1;
+    if (holder < 0 || holder == slot)
+    {
+        return false;
+    }
+    int32_t shape = world->voxels.voxelShape[holder];
+    return world->shapes.shapeSensor[shape] == world->shapes.shapeSensor[voxelShape] &&
+           m3PairAllowed(world, shape, otherShape);
+}
+
+// How far a shape reaches from its center against a direction: what has to
+// follow the center out for the shape to be free.
+static float ReachBehind(const VoxelOther* other, m3Vec3 center, m3Vec3 n)
+{
+    if (other->type == (uint8_t)m3_sphereShape)
+    {
+        return other->radius;
+    }
+    if (other->type == (uint8_t)m3_capsuleShape)
+    {
+        return other->radius + m3AbsF(0.5f * m3Dot3(m3Sub3(other->s2, other->s1), n));
+    }
+    float reach = 0.0f;
+    for (int32_t v = 0; v < other->hull->vertexCount; ++v)
+    {
+        m3Vec3 p = m3Add3(m3RotateVec3(other->q, other->hull->vertices[v]), other->p);
+        reach = m3MaxF(reach, m3Dot3(m3Sub3(center, p), n));
+    }
+    return reach;
+}
+
 // Voxel chunk versus convex: the surface BVH gathers merged boxes in
 // ascending order; each candidate runs the family's exact kernel in the
 // CHUNK frame (boxes are axis-aligned there by construction, so the sphere
@@ -280,6 +347,11 @@ void m3CollideVoxelConvex(m3World* world, m3Manifold* fresh, int32_t voxelShape,
         boundHi.z = m3MaxF(s1.z, s2.z);
     }
     float reach = radius + M3_SPECULATIVE_DISTANCE;
+    m3Vec3 middle =
+        otherHull != NULL
+            ? m3Add3(m3RotateVec3(qRel, otherHull->center), pRel)
+            : m3MulSV3(0.5f, m3Add3(s1, otherType == (uint8_t)m3_sphereShape ? s1 : s2));
+    VoxelOther other = {otherType, radius, s1, s2, otherHull, qRel, pRel, middle};
 
     // Interior depenetration: when the OTHER shape's center
     // is inside the solid, the surface candidates are meaningless
@@ -301,24 +373,19 @@ void m3CollideVoxelConvex(m3World* world, m3Manifold* fresh, int32_t voxelShape,
         {
             center = m3MulSV3(0.5f, m3Add3(s1, s2));
         }
+        center = CenterOnGrid(world, slot, center);
         m3Vec3 escapeNormal;
-        float escapePlane;
-        if (m3VoxelEscape(world, slot, center, &escapeNormal, &escapePlane))
+        float depth; // from the center to the exit
+        if (m3VoxelEscape(world, slot, center, &escapeNormal, &depth))
         {
-            float along = m3Dot3(escapeNormal, center);
-            float plane = escapePlane *
-                          (escapeNormal.x + escapeNormal.y + escapeNormal.z > 0.0f ? 1.0f : -1.0f);
-            float depth = plane - along; // distance from center to the
-                                         // exit plane along the normal
-            float maxStep = 2.0f * cell;
-            depth = m3MinF(depth, maxStep);
+            depth = m3MinF(depth, 2.0f * cell);
             m3Manifold escape;
             memset(&escape, 0, sizeof(escape));
             escape.normal = escapeNormal;
             escape.pointCount = 1;
             escape.points[0].anchorA = m3Add3(center, m3MulSV3(depth, escapeNormal));
             escape.points[0].anchorB = center;
-            escape.points[0].separation = -(depth + radius);
+            escape.points[0].separation = -(depth + ReachBehind(&other, center, escapeNormal));
             escape.points[0].id = 0x7FFE; // the reserved escape feature
             fresh->normal = m3RotateVec3(xfV->q, escape.normal);
             fresh->pointCount = 1;
@@ -340,6 +407,10 @@ void m3CollideVoxelConvex(m3World* world, m3Manifold* fresh, int32_t voxelShape,
             }
             return;
         }
+        if (NeighborPushesOut(world, slot, center, voxelShape, otherShape))
+        {
+            return;
+        }
     }
 
     m3MeshBvhHits gather;
@@ -347,11 +418,6 @@ void m3CollideVoxelConvex(m3World* world, m3Manifold* fresh, int32_t voxelShape,
     m3Vec3 qhi = {boundHi.x + reach, boundHi.y + reach, boundHi.z + reach};
     m3MeshBvhGather(&surface->bvh, qlo, qhi, &gather);
 
-    m3Vec3 middle =
-        otherHull != NULL
-            ? m3Add3(m3RotateVec3(qRel, otherHull->center), pRel)
-            : m3MulSV3(0.5f, m3Add3(s1, otherType == (uint8_t)m3_sphereShape ? s1 : s2));
-    VoxelOther other = {otherType, radius, s1, s2, otherHull, qRel, pRel, middle};
     m3Manifold best;
     memset(&best, 0, sizeof(best));
     for (int32_t box = m3MeshBvhFirstHit(&gather); box >= 0; box = m3MeshBvhNextHit(&gather, box))

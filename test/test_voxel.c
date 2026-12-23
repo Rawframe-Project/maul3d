@@ -968,11 +968,14 @@ static void TestEscapeStopsAtWeldedBorder(void)
     m3World* w = world;
     int32_t slot = w->shapes.shapeVoxelIndex[chunkA.index1 - 1];
     m3Vec3 normal = {0.0f, 0.0f, 0.0f};
-    float plane = 0.0f;
-    bool found = m3VoxelEscape(w, slot, (m3Vec3){0.5f, 0.5f, 0.5f}, &normal, &plane);
+    float way = 0.0f;
+    bool found = m3VoxelEscape(w, slot, (m3Vec3){0.5f, 0.5f, 0.5f}, &normal, &way);
     CHECK(found, "the corner cell has an exit");
     CHECK(normal.x == 0.0f && normal.y == -1.0f && normal.z == 0.0f,
           "through the open bottom, not across the welded border");
+    CHECK(way == 0.5f, "half a cell below the point");
+    found = m3VoxelEscape(w, slot, (m3Vec3){15.25f, 1.5f, 8.0f}, &normal, &way);
+    CHECK(found && normal.x == 1.0f && way == 0.75f, "the way is counted from the point");
     m3DestroyWorld(world);
 }
 
@@ -1074,6 +1077,55 @@ static void TestFloorEndsAtADeeperWall(void)
         CHECK(i < 2 ? fabs(y - at.y) < 0.005 : y < 1.0, "a body stands on the wall, not beside it");
         m3DestroyWorld(world);
     }
+}
+
+// Bodies set into 5 x 3 x 5 whole chunks, up to a whole chunk below the
+// top, where the chunk that holds them has no open face: they come out on
+// top, a crate with all of itself. Where chunks meet, two or four hold a
+// body's middle or none, as each rounds it.
+static void TestBuriedBodiesComeOut(void)
+{
+    static uint8_t voxels[M3_VOXEL_COUNT];
+    static const double at[4][2] = {{10.1, 9.9}, {8.0, 10.1}, {12.0, 8.0}, {10.1, 11.9}};
+    static const double deep[3] = {0.5, 3.0, 4.9};
+    enum
+    {
+        BODIES = 36
+    };
+    m3WorldDef def = m3DefaultWorldDef();
+    def.voxelCapacity = 75;
+    def.bodyCapacity = 128;
+    def.shapeCapacity = 128;
+    m3World* world = NewWorld(&def);
+    memset(voxels, 1, sizeof(voxels));
+    for (int32_t i = 0; i < 75; ++i)
+    {
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.position = (m3Pos3){4.0 * (i % 5), 4.0 * (i / 25), 4.0 * (i / 5 % 5)};
+        m3ShapeDef sd = m3DefaultShapeDef();
+        NewVoxelChunkShape(world, NewBody(world, &bd), &sd, voxels, NULL, 0.25f);
+    }
+    m3BodyId bodies[BODIES];
+    for (int32_t i = 0; i < BODIES; ++i)
+    {
+        const double* place = at[i / 3 % 4];
+        m3Pos3 p = {place[0], 12.0 - deep[i / 12], place[1]};
+        bodies[i] = AddSmall(world, i % 3, 0.25f, p, 0.6f);
+        m3ShapeId shape;
+        CHECK(m3Body_GetShapes(world, bodies[i], &shape, 1) == 1, "each has its shape");
+        // The bodies do not see each other.
+        CHECK(m3Shape_SetFilter(world, shape, 2, 1, 0) == m3_success, "and its filter");
+    }
+    for (int32_t k = 0; k < 720; ++k)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    }
+    for (int32_t i = 0; i < BODIES; ++i)
+    {
+        m3Pos3 p = m3Body_GetPosition(world, bodies[i]);
+        CHECK(fabs(p.y - 12.25) < 0.01, "a buried body comes to lie on the top");
+    }
+    m3DestroyWorld(world);
 }
 
 // Adds a chunk with cells of 25 cm, filled up to a height, whose corner
@@ -2164,6 +2216,7 @@ int main(void)
     TestRelinkGivesAFullRebuild();
     TestFloorOverCavities();
     TestFloorEndsAtADeeperWall();
+    TestBuriedBodiesComeOut();
     TestPitWhereFourChunksMeet();
     TestPlankLeansOverTheEnd();
     TestRollingAcrossSeams();

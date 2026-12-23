@@ -336,10 +336,10 @@ static void SoftCollideParticle(m3World* world, int32_t k, int32_t shape, uint8_
         {
             // Deep inside filled voxels: the escape kernel owns it.
             m3Vec3 ln;
-            float plane;
-            if (m3VoxelEscape(world, vslot, lp, &ln, &plane))
+            float way;
+            if (m3VoxelEscape(world, vslot, lp, &ln, &way))
             {
-                float depth = plane - m3Dot3(ln, lp) + radius;
+                float depth = way + radius;
                 if (depth > 0.0f)
                 {
                     // The escape depth is unbounded (a moving chunk

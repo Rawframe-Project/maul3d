@@ -128,7 +128,10 @@ continuous collision. A ray that starts inside solid cells misses
 them, as with every shape. A body whose centre ends up inside the
 solid, from a bad spawn or a huge impulse, is pushed out through the
 nearest open face a little each step (in release 1.0.0, at most two
-cells' depth), rather than flung out at once.
+cells' depth), rather than flung out at once. Where its chunk has none,
+the way leads straight on through the chunks welded to it. The nearest
+face can be the ground's underside: a body in the lower half of a solid
+floor leaves it downward.
 
 ## Explosions
 
