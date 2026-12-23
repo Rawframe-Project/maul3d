@@ -7,6 +7,15 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.8.9](https://github.com/Rawframe-Project/maul3d/compare/v1.8.8...v1.8.9) (2026-12-23)
+
+
+### Fixed
+
+* **collision:** bodies keep the face under them at a tile's end ([#586](https://github.com/Rawframe-Project/maul3d/issues/586)) ([c7410e6](https://github.com/Rawframe-Project/maul3d/commit/c7410e62040947faa45f34009a845da907c5b239))
+* **collision:** capsules meet true edges, and level seams stop nothing ([#559](https://github.com/Rawframe-Project/maul3d/issues/559)) ([c99fc86](https://github.com/Rawframe-Project/maul3d/commit/c99fc860c73cfbe1c9bd65b0122ab4d68afa44f1))
+* **collision:** what passes an edge is not touched by it ([#585](https://github.com/Rawframe-Project/maul3d/issues/585)) ([900a5b3](https://github.com/Rawframe-Project/maul3d/commit/900a5b366b62d3109abaa45371970dc152456c57))
+
 ## [1.8.8](https://github.com/Rawframe-Project/maul3d/compare/v1.8.7...v1.8.8) (2026-12-23)
 
 In this release a voxel chunk that lets a body through by its filter is no
