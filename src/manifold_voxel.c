@@ -26,6 +26,9 @@ typedef struct VoxelOther
     m3Quat q;
     m3Vec3 p;
     m3Vec3 middle;
+    m3Vec3 lo; // its bounds
+    m3Vec3 hi;
+    int32_t shape;
 } VoxelOther;
 
 // A ball against a box, exactly.
@@ -162,6 +165,113 @@ M3_NODISCARD static bool OnSurface(const m3World* world, int32_t slot, const m3M
     return open;
 }
 
+M3_NODISCARD static bool InOwnGrid(const int32_t cell[3])
+{
+    return ((cell[0] | cell[1] | cell[2]) & ~(M3_VOXEL_DIM - 1)) == 0;
+}
+
+// Whether the chunk with a cell outside a slot's own grid collides with a
+// shape. If so it pushes the body out whose center is there. The slot's own
+// chunk sees only a side of its cells, and would push against that.
+M3_NODISCARD static bool HolderPushes(const m3World* world, int32_t slot, const int32_t cell[3],
+                                      int32_t otherShape)
+{
+    int32_t holder = m3VoxelChunkAround(world, slot, cell);
+    return holder >= 0 && m3PairAllowed(world, world->voxels.voxelShape[holder], otherShape);
+}
+
+// Whether a cell is filled, of a chunk that collides with a shape.
+M3_NODISCARD static bool SolidFor(const m3World* world, int32_t slot, m3Vec3 p, int32_t otherShape)
+{
+    float cell = world->voxels.voxelData[slot].cellSize;
+    const int32_t c[3] = {m3CellFromF(floorf(p.x / cell), 2.0e9f),
+                          m3CellFromF(floorf(p.y / cell), 2.0e9f),
+                          m3CellFromF(floorf(p.z / cell), 2.0e9f)};
+    return m3VoxelFilledAround(world, slot, c) &&
+           (InOwnGrid(c) || HolderPushes(world, slot, c, otherShape));
+}
+
+// The sides of a box where the solid goes on beside every point of a contact
+// that leans to them, and is no edge there: one bit for each face.
+static uint32_t SolidSides(const m3World* world, int32_t slot, const m3Manifold* m, m3Vec3 lo,
+                           m3Vec3 hi, int32_t otherShape)
+{
+    const float lean = 0.001f;
+    float margin = 0.01f * world->voxels.voxelData[slot].cellSize;
+    uint32_t sides = (m->normal.x < -lean ? 1u : 0u) | (m->normal.x > lean ? 2u : 0u) |
+                     (m->normal.y < -lean ? 4u : 0u) | (m->normal.y > lean ? 8u : 0u) |
+                     (m->normal.z < -lean ? 16u : 0u) | (m->normal.z > lean ? 32u : 0u);
+    if ((sides & (sides - 1u)) == 0)
+    {
+        return 0; // straight on one face
+    }
+    for (int32_t k = 0; k < m->pointCount && sides != 0; ++k)
+    {
+        m3Vec3 p = m->points[k].anchorA;
+        m3Vec3 in = {m3ClampF(p.x, lo.x + margin, hi.x - margin),
+                     m3ClampF(p.y, lo.y + margin, hi.y - margin),
+                     m3ClampF(p.z, lo.z + margin, hi.z - margin)};
+        const m3Vec3 beside[6] = {{lo.x - margin, in.y, in.z}, {hi.x + margin, in.y, in.z},
+                                  {in.x, lo.y - margin, in.z}, {in.x, hi.y + margin, in.z},
+                                  {in.x, in.y, lo.z - margin}, {in.x, in.y, hi.z + margin}};
+        const float past[6] = {in.x - p.x, p.x - in.x, in.y - p.y,
+                               p.y - in.y, in.z - p.z, p.z - in.z};
+        for (uint32_t face = 0; face < 6; ++face)
+        {
+            bool solid = (sides >> face & 1u) != 0 && past[face] > 0.0f &&
+                         SolidFor(world, slot, beside[face], otherShape);
+            sides &= solid ? ~0u : ~(1u << face);
+        }
+    }
+    return sides;
+}
+
+// Moves sides of a box out by one cell. False when one of them is past the
+// body already.
+M3_NODISCARD static bool MoveOut(const VoxelOther* other, uint32_t sides, float cell, m3Vec3* lo,
+                                 m3Vec3* hi)
+{
+    bool past =
+        ((sides & 1u) != 0 && lo->x < other->lo.x) || ((sides & 2u) != 0 && hi->x > other->hi.x) ||
+        ((sides & 4u) != 0 && lo->y < other->lo.y) || ((sides & 8u) != 0 && hi->y > other->hi.y) ||
+        ((sides & 16u) != 0 && lo->z < other->lo.z) || ((sides & 32u) != 0 && hi->z > other->hi.z);
+    lo->x -= (sides & 1u) != 0 ? cell : 0.0f;
+    hi->x += (sides & 2u) != 0 ? cell : 0.0f;
+    lo->y -= (sides & 4u) != 0 ? cell : 0.0f;
+    hi->y += (sides & 8u) != 0 ? cell : 0.0f;
+    lo->z -= (sides & 16u) != 0 ? cell : 0.0f;
+    hi->z += (sides & 32u) != 0 ? cell : 0.0f;
+    return !past;
+}
+
+// What a contact that leans over an edge becomes where the solid goes on
+// beside the edge: the box is moved out over there, a cell at a time, until
+// its contact leans over no such edge. That is where the body's lowest place
+// is over the box or the solid ends, so the way is no longer than the body
+// is wide. Where a contact on the way is not on the grid's surface the first
+// one stays, as the body may have no other.
+static m3Manifold StraightContact(const m3World* world, int32_t slot, const VoxelOther* other,
+                                  const m3Manifold* m, m3Vec3 lo, m3Vec3 hi)
+{
+    float cell = world->voxels.voxelData[slot].cellSize;
+    m3Manifold straight = *m;
+    uint32_t sides = SolidSides(world, slot, m, lo, hi, other->shape);
+    while (sides != 0)
+    {
+        if (!MoveOut(other, sides, cell, &lo, &hi))
+        {
+            return *m;
+        }
+        straight = CollideBounds(other, lo, hi);
+        if (straight.pointCount == 0 || !OnSurface(world, slot, &straight, other->middle, lo, hi))
+        {
+            return *m;
+        }
+        sides = SolidSides(world, slot, &straight, lo, hi, other->shape);
+    }
+    return straight;
+}
+
 static float DeepestOf(const m3Manifold* m)
 {
     float deepest = 3.4e38f;
@@ -205,7 +315,8 @@ static m3Manifold CollideVoxelBox(const m3World* world, int32_t slot, const Voxe
             }
             else if (DeepestOf(&m) < DeepestOf(&best))
             {
-                best = m;
+                m = StraightContact(world, slot, other, &m, lo, hi);
+                best = DeepestOf(&m) < DeepestOf(&best) ? m : best;
             }
         }
     }
@@ -276,11 +387,6 @@ M3_NODISCARD static bool CellOfCenter(const m3World* world, int32_t slot, m3Vec3
     return false;
 }
 
-M3_NODISCARD static bool InOwnGrid(const int32_t cell[3])
-{
-    return ((cell[0] | cell[1] | cell[2]) & ~(M3_VOXEL_DIM - 1)) == 0;
-}
-
 // A point moved into a cell it is on the border of.
 static m3Vec3 IntoCell(m3Vec3 p, const int32_t at[3], float cell)
 {
@@ -288,16 +394,6 @@ static m3Vec3 IntoCell(m3Vec3 p, const int32_t at[3], float cell)
     return (m3Vec3){m3ClampF(p.x, (float)at[0] * cell, (float)(at[0] + 1) * cell - in),
                     m3ClampF(p.y, (float)at[1] * cell, (float)(at[1] + 1) * cell - in),
                     m3ClampF(p.z, (float)at[2] * cell, (float)(at[2] + 1) * cell - in)};
-}
-
-// Whether the chunk with a cell outside a slot's own grid collides with a
-// shape. If so it pushes the body out whose center is there. The slot's own
-// chunk sees only a side of its cells, and would push against that.
-M3_NODISCARD static bool HolderPushes(const m3World* world, int32_t slot, const int32_t cell[3],
-                                      int32_t otherShape)
-{
-    int32_t holder = m3VoxelChunkAround(world, slot, cell);
-    return holder >= 0 && m3PairAllowed(world, world->voxels.voxelShape[holder], otherShape);
 }
 
 // How far a shape reaches from its center against a direction: what has to
@@ -393,7 +489,10 @@ void m3CollideVoxelConvex(m3World* world, m3Manifold* fresh, int32_t voxelShape,
         otherHull != NULL
             ? m3Add3(m3RotateVec3(qRel, otherHull->center), pRel)
             : m3MulSV3(0.5f, m3Add3(s1, otherType == (uint8_t)m3_sphereShape ? s1 : s2));
-    VoxelOther other = {otherType, radius, s1, s2, otherHull, qRel, pRel, middle};
+    m3Vec3 qlo = {boundLo.x - reach, boundLo.y - reach, boundLo.z - reach};
+    m3Vec3 qhi = {boundHi.x + reach, boundHi.y + reach, boundHi.z + reach};
+    VoxelOther other = {otherType, radius, s1,  s2,  otherHull, qRel,
+                        pRel,      middle, qlo, qhi, otherShape};
 
     // A sensor overlaps what it overlaps: nothing pushes it.
     bool sensor = world->shapes.shapeSensor[otherShape] != 0;
@@ -462,8 +561,6 @@ void m3CollideVoxelConvex(m3World* world, m3Manifold* fresh, int32_t voxelShape,
     }
 
     m3MeshBvhHits gather;
-    m3Vec3 qlo = {boundLo.x - reach, boundLo.y - reach, boundLo.z - reach};
-    m3Vec3 qhi = {boundHi.x + reach, boundHi.y + reach, boundHi.z + reach};
     m3MeshBvhGather(&surface->bvh, qlo, qhi, &gather);
 
     m3Manifold best;
