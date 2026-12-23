@@ -7,6 +7,14 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.8.8](https://github.com/Rawframe-Project/maul3d/compare/v1.8.7...v1.8.8) (2026-12-23)
+
+
+### Fixed
+
+* **voxel:** the ground ends where a chunk lets a body through ([#580](https://github.com/Rawframe-Project/maul3d/issues/580)) ([6921456](https://github.com/Rawframe-Project/maul3d/commit/69214567d1a02f73365e8774e2e656c7f84e0cfa))
+* **voxel:** two chunks in one place are a door for each team ([#582](https://github.com/Rawframe-Project/maul3d/issues/582)) ([47c10fe](https://github.com/Rawframe-Project/maul3d/commit/47c10fea534bc785f72618b7cf9446178862c453))
+
 ## [1.8.7](https://github.com/Rawframe-Project/maul3d/compare/v1.8.6...v1.8.7) (2026-12-23)
 
 In this release a fast ball stays down where voxel chunks meet, and a box
