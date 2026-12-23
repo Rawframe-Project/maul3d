@@ -943,6 +943,40 @@ static double RollHop(FineGround kind, bool capsule)
     return hop;
 }
 
+// The part of its way a ball of 20 cm radius covers that rolls at 10 m/s
+// over cells 25 cm wide: how far it got against the sum of its velocities.
+static double RollWay(FineGround kind)
+{
+    m3World* world = NewFineWorld(kind, 0.25f);
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.type = m3_dynamicBody;
+    bd.position = (m3Pos3){-6.0, 0.2, 0.003};
+    bd.linearVelocity = (m3Vec3){10.0f, 0.0f, 0.0f};
+    bd.angularVelocity = (m3Vec3){0.0f, 0.0f, -50.0f};
+    m3BodyId body = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3Sphere ball = {{0.0f, 0.0f, 0.0f}, 0.2f};
+    NewSphereShape(world, body, &sd, &ball);
+    double wanted = 0.0;
+    for (int32_t i = 0; i < 60; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        wanted += (double)m3Body_GetLinearVelocity(world, body).x / 60.0;
+    }
+    double way = (m3Body_GetPosition(world, body).x + 6.0) / wanted;
+    m3DestroyWorld(world);
+    return way;
+}
+
+static void TestFastBallCoversItsWay(void)
+{
+    for (int32_t kind = FINE_FIELD; kind <= FINE_MESH_STIRRED; ++kind)
+    {
+        CHECK(fabs(RollWay((FineGround)kind) - 1.0) < 0.01,
+              "a fast ball gets as far as its velocity says");
+    }
+}
+
 static void TestFineGroundHolds(void)
 {
     for (int32_t kind = FINE_FIELD; kind <= FINE_MESH_STIRRED; ++kind)
@@ -965,6 +999,7 @@ int main(void)
     TestRaysAtAHolesEdge();
     TestSmallFastThingsStayUp();
     TestFineGroundHolds();
+    TestFastBallCoversItsWay();
     TestCastsMeetTheGrid();
     TestFastBodiesAndCharactersStayOnTheGrid();
     TestMovedAndTurnedFields();

@@ -7,7 +7,8 @@
 // bullet, with both sweeps in the time of impact. The earliest impact
 // pulls the body back to that pose; its velocity stays, and the next
 // step's speculative contact turns it into an impulse. An impact at the
-// very start is no stop, or a touching body could not slide. A body that
+// very start is no stop, or a touching body could not slide, and neither is
+// one with a face the shape goes along (LowestIn). A body that
 // is past a static face all the same is put back in front of it
 // (HoldInFront). Bullets never sweep against bullets. Bodies go in
 // ascending index order, so later bodies see earlier pull-backs.
@@ -86,6 +87,92 @@ static void TakeImpact(Sweeper* sw, const m3TOIInput* input)
     }
 }
 
+// A fast shape's way over the step: its turn about one axis while its
+// body's center of mass goes along a line.
+typedef struct ShapeWay
+{
+    m3DistanceProxy proxy;
+    m3Vec3 scratch[2];
+    m3Sweep sweep;
+    m3Vec3 axis;   // in the shape's frame, unit, or zero without a turn
+    float cosTurn; // of the whole turn, at most half a circle
+    float sinTurn;
+    float faceSlack;  // how far behind a triangle's plane it goes along it
+    float solidSlack; // and behind a face of a hull or a box
+    m3Vec3 normal;    // the direction asked for last, and its answer
+    float lowest;
+} ShapeWay;
+
+static void ShapeWayBegin(const Sweeper* sw, ShapeWay* way)
+{
+    const float linearSlop = 0.005f;
+    way->proxy = m3MakeShapeProxy(sw->world, sw->shape, way->scratch);
+    way->sweep = sw->shapeSweep;
+    m3Quat a = way->sweep.q1;
+    m3Quat turn = m3MulQuat((m3Quat){-a.x, -a.y, -a.z, a.w}, way->sweep.q2);
+    float sign = turn.w < 0.0f ? -1.0f : 1.0f;
+    m3Vec3 axis = m3MulSV3(sign, (m3Vec3){turn.x, turn.y, turn.z});
+    float sine = m3Length3(axis);
+    way->axis = sine > 0.0f ? m3MulSV3(1.0f / sine, axis) : axis;
+    way->cosTurn = 1.0f - 2.0f * sine * sine;
+    way->sinTurn = 2.0f * sine * sign * turn.w;
+    float half = 0.5f * m3ShapeThickness(sw->world, sw->shape);
+    way->faceSlack = half;
+    way->solidSlack = m3MinF(m3MaxF(0.5f * half, 2.0f * linearSlop), half);
+    way->normal = (m3Vec3){0.0f, 0.0f, 0.0f};
+    way->lowest = -FLT_MAX;
+}
+
+// The least a shape's points reach along the unit direction n during the
+// step, in the sweep's frame. Each point runs an arc about the center of
+// mass, whose lowest place counts when the turn gets there.
+static float LowestAlong(ShapeWay* way, m3Vec3 n)
+{
+    if (n.x == way->normal.x && n.y == way->normal.y && n.z == way->normal.z)
+    {
+        return way->lowest;
+    }
+    m3Vec3 down = m3InvRotateVec3(way->sweep.q1, n);
+    float lean = m3Dot3(down, way->axis);
+    m3Vec3 across = m3Cross3(down, way->axis);
+    float lowest = FLT_MAX;
+    for (int32_t i = 0; i < way->proxy.count; ++i)
+    {
+        m3Vec3 r = m3Sub3(way->proxy.points[i], way->sweep.localCenter);
+        float start = m3Dot3(down, r);
+        float still = lean * m3Dot3(way->axis, r);
+        float c = start - still;
+        float s = m3Dot3(across, r);
+        float reach = sqrtf(c * c + s * s);
+        float least = m3MinF(start, still + c * way->cosTurn + s * way->sinTurn);
+        if (s <= 0.0f && -c >= way->cosTurn * reach)
+        {
+            least = still - reach;
+        }
+        lowest = m3MinF(lowest, least);
+    }
+    lowest += m3MinF(m3Dot3(n, way->sweep.c1), m3Dot3(n, way->sweep.c2)) - way->proxy.radius;
+    way->normal = n;
+    way->lowest = lowest;
+    return lowest;
+}
+
+// LowestAlong for a direction in the frame of a target at xf.
+static float LowestIn(ShapeWay* way, const m3Transform* xf, m3Pos3 base, m3Vec3 n)
+{
+    m3Vec3 at = {(float)(xf->p.x - base.x), (float)(xf->p.y - base.y), (float)(xf->p.z - base.z)};
+    m3Vec3 out = m3RotateVec3(xf->q, n);
+    return LowestAlong(way, out) - m3Dot3(out, at);
+}
+
+// A shape goes along a face of static ground rather than into it when during
+// the whole step no point of it is further behind the face's plane than a
+// slack, which is the contacts' to push out. So a ball that rolls or a crate
+// that slides goes on over any number of pieces, where each one ahead would
+// stop it at its near edge. A triangle answers for itself alone, and the
+// side of a post is another one. A face of a hull or a box answers for the
+// whole solid, so its slack is the smaller.
+
 // The fast body's path in the frame of a target shape (static meshes,
 // grids and voxel chunks keep their pieces in their own frame): its
 // center of mass moves on a line through the step, carrying the body
@@ -126,6 +213,8 @@ typedef struct SurfaceSweep
 {
     Sweeper* sw;
     m3SurfacePath path;
+    m3Transform xf; // the target's
+    ShapeWay way;
     m3Vec3 scratch[2];
     m3TOIInput input;
 } SurfaceSweep;
@@ -134,6 +223,8 @@ static void SurfaceSweepBegin(Sweeper* sw, int32_t shape, int32_t body, SurfaceS
 {
     ss->sw = sw;
     ss->path = SweptPathIn(sw, shape);
+    ss->xf = m3ShapeWorldTransform(sw->world, shape);
+    ShapeWayBegin(sw, &ss->way);
     ss->input.proxyB = m3MakeShapeProxy(sw->world, sw->shape, ss->scratch);
     ss->input.sweepA =
         ShapeSweep(sw->world, shape, RelativeSweep(sw->world, body, sw->com0, sw->rot0, sw->base));
@@ -165,7 +256,15 @@ M3_NODISCARD static bool SweepTriangle(const m3Vec3 tri[3], void* context)
     m3Vec3 hi = {m3MaxF(tv[0].x, m3MaxF(tv[1].x, tv[2].x)),
                  m3MaxF(tv[0].y, m3MaxF(tv[1].y, tv[2].y)),
                  m3MaxF(tv[0].z, m3MaxF(tv[1].z, tv[2].z))};
-    SweepPiece((SurfaceSweep*)context, tv, 3, lo, hi);
+    SurfaceSweep* ss = (SurfaceSweep*)context;
+    m3Vec3 n = m3Cross3(m3Sub3(tv[1], tv[0]), m3Sub3(tv[2], tv[0]));
+    float length = m3Length3(n);
+    n = length > 0.0f ? m3MulSV3(1.0f / length, n) : n;
+    if (!(length > 0.0f) ||
+        LowestIn(&ss->way, &ss->xf, ss->sw->base, n) < m3Dot3(n, tv[0]) - ss->way.faceSlack)
+    {
+        SweepPiece(ss, tv, 3, lo, hi);
+    }
     return true;
 }
 
@@ -181,6 +280,13 @@ static void SweepVoxels(Sweeper* sw, int32_t shape, int32_t body)
     float cell = world->voxels.voxelData[slot].cellSize;
     SurfaceSweep ss;
     SurfaceSweepBegin(sw, shape, body, &ss);
+    float lowest[6]; // along +x, -x, +y, -y, +z and -z
+    for (int32_t f = 0; f < 6; ++f)
+    {
+        float sign = f % 2 == 0 ? 1.0f : -1.0f;
+        m3Vec3 n = {f / 2 == 0 ? sign : 0.0f, f / 2 == 1 ? sign : 0.0f, f / 2 == 2 ? sign : 0.0f};
+        lowest[f] = LowestIn(&ss.way, &ss.xf, sw->base, n);
+    }
     m3MeshBvhHits gather;
     m3MeshBvhGatherPath(&surface->bvh, &ss.path, &gather);
     for (int32_t g = m3MeshBvhFirstHit(&gather); g >= 0; g = m3MeshBvhNextHit(&gather, g))
@@ -188,6 +294,16 @@ static void SweepVoxels(Sweeper* sw, int32_t shape, int32_t body)
         m3Vec3 blo;
         m3Vec3 bhi;
         m3VoxelBoxBounds(surface, cell, g, &blo, &bhi);
+        const float faces[6] = {bhi.x, -blo.x, bhi.y, -blo.y, bhi.z, -blo.z};
+        bool along = false;
+        for (int32_t f = 0; f < 6; ++f)
+        {
+            along = along || lowest[f] >= faces[f] - ss.way.solidSlack;
+        }
+        if (along)
+        {
+            continue;
+        }
         m3Vec3 corners[8];
         for (int32_t k = 0; k < 8; ++k)
         {
@@ -251,6 +367,30 @@ M3_NODISCARD static bool SweepsAgainst(const Sweeper* sw, int32_t shape)
            world->bodies.bulletFlags[sw->body] != 0;
 }
 
+// Whether the shape goes along a face of a static hull.
+M3_NODISCARD static bool GoesAlongHull(const Sweeper* sw, int32_t shape)
+{
+    const m3World* world = sw->world;
+    if (world->shapes.shapeType[shape] != (uint8_t)m3_hullShape ||
+        world->bodies.types[world->shapes.shapeBody[shape]] != (uint8_t)m3_staticBody)
+    {
+        return false;
+    }
+    const m3HullData* hull = &world->hulls.hullData[world->shapes.shapeHullIndex[shape]];
+    m3Transform xf = m3ShapeWorldTransform(world, shape);
+    ShapeWay way;
+    ShapeWayBegin(sw, &way);
+    for (int32_t f = 0; f < hull->faceCount; ++f)
+    {
+        if (LowestIn(&way, &xf, sw->base, hull->faceNormals[f]) >=
+            hull->faceOffsets[f] - way.solidSlack)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 M3_NODISCARD static bool SweepCallback(int32_t shape, void* context)
 {
     Sweeper* sw = (Sweeper*)context;
@@ -274,6 +414,10 @@ M3_NODISCARD static bool SweepCallback(int32_t shape, void* context)
     if (type == (uint8_t)m3_heightFieldShape)
     {
         SweepHeightField(sw, shape, body);
+        return true;
+    }
+    if (GoesAlongHull(sw, shape))
+    {
         return true;
     }
     m3Vec3 scratchA[2];

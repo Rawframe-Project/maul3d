@@ -781,6 +781,117 @@ static void TestBulletStopsAtWall(void)
     }
 }
 
+// Ground a fast body meets off center.
+typedef enum SideGround
+{
+    SIDE_BOX,
+    SIDE_VOXELS,
+    SIDE_MESH,
+    SIDE_GROUNDS,
+} SideGround;
+
+// A solid that spans lo to hi, in whole cells of 25 cm when it is voxels.
+static void AddSolid(m3World* world, SideGround ground, m3Vec3 lo, m3Vec3 hi)
+{
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    if (ground == SIDE_VOXELS)
+    {
+        static uint8_t cells[4096];
+        for (int32_t i = 0; i < 4096; ++i)
+        {
+            m3Vec3 at = {0.25f * (float)(i % 16), 0.25f * (float)(i / 16 % 16),
+                         0.25f * (float)(i / 256)};
+            cells[i] = at.x < hi.x - lo.x && at.y < hi.y - lo.y && at.z < hi.z - lo.z ? 1 : 0;
+        }
+        bd.position = (m3Pos3){(double)lo.x, (double)lo.y, (double)lo.z};
+        NewVoxelChunkShape(world, NewBody(world, &bd), &sd, cells, NULL, 0.25f);
+        return;
+    }
+    m3BodyId body = NewBody(world, &bd);
+    if (ground == SIDE_BOX)
+    {
+        sd.localPosition = m3MulSV3(0.5f, m3Add3(lo, hi));
+        NewBoxShape(world, body, &sd, m3MulSV3(0.5f, m3Sub3(hi, lo)));
+        return;
+    }
+    m3Vec3 corners[8];
+    for (int32_t i = 0; i < 8; ++i)
+    {
+        corners[i] = (m3Vec3){(i & 1) != 0 ? hi.x : lo.x, (i & 2) != 0 ? hi.y : lo.y,
+                              (i & 4) != 0 ? hi.z : lo.z};
+    }
+    static const uint16_t faces[36] = {0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5, 0, 1, 5, 0, 5, 4,
+                                       2, 6, 7, 2, 7, 3, 0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6};
+    NewMeshShape(world, body, &sd, corners, 8, faces, 12);
+}
+
+// A ball of 50 cm at 100 m/s that meets a post, a rail or a kerb 30 cm off
+// its middle bounces off it: its middle passes in front of one of the
+// solid's faces, and it still hits the solid.
+static void TestFastBallMeetsAPost(void)
+{
+    static const m3Vec3 solids[3][2] = {
+        {{5.0f, -2.0f, 0.3f}, {5.25f, 2.0f, 0.55f}},   // a post beside it
+        {{5.0f, 0.3f, -2.0f}, {5.25f, 0.55f, 2.0f}},   // a rail above it
+        {{5.0f, -0.55f, -2.0f}, {5.25f, -0.3f, 2.0f}}, // a kerb below it
+    };
+    for (int32_t i = 0; i < 3 * SIDE_GROUNDS; ++i)
+    {
+        m3WorldDef def = m3DefaultWorldDef();
+        def.gravity = (m3Vec3){0.0f, 0.0f, 0.0f};
+        m3World* world = NewWorld(&def);
+        AddSolid(world, (SideGround)(i % SIDE_GROUNDS), solids[i / SIDE_GROUNDS][0],
+                 solids[i / SIDE_GROUNDS][1]);
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = m3_dynamicBody;
+        bd.position = (m3Pos3){0.8, 0.0, 0.0};
+        bd.linearVelocity = (m3Vec3){100.0f, 0.0f, 0.0f};
+        m3BodyId ball = NewBody(world, &bd);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        m3Sphere sphere = {{0.0f, 0.0f, 0.0f}, 0.5f};
+        NewSphereShape(world, ball, &sd, &sphere);
+        for (int32_t k = 0; k < 10; ++k)
+        {
+            (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        }
+        CHECK(m3Body_GetLinearVelocity(world, ball).x < 90.0f, "the ball hits what is in its way");
+        m3DestroyWorld(world);
+    }
+}
+
+// A rod of 2 m that turns at 30 rad/s half a meter from a wall: its middle
+// stays where it is and its end does not swing through the wall.
+static void TestTurningRodStopsAtAWall(void)
+{
+    for (int32_t ground = 0; ground < SIDE_GROUNDS; ++ground)
+    {
+        m3WorldDef def = m3DefaultWorldDef();
+        def.gravity = (m3Vec3){0.0f, 0.0f, 0.0f};
+        m3World* world = NewWorld(&def);
+        AddSolid(world, (SideGround)ground, (m3Vec3){-2.0f, -2.0f, 0.5f},
+                 (m3Vec3){2.0f, 2.0f, 0.75f});
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = m3_dynamicBody;
+        bd.rotation = (m3Quat){0.0f, -sinf(0.2f), 0.0f, cosf(0.2f)};
+        bd.angularVelocity = (m3Vec3){0.0f, -30.0f, 0.0f};
+        m3BodyId rod = NewBody(world, &bd);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        m3Capsule capsule = {{-1.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, 0.05f};
+        NewCapsuleShape(world, rod, &sd, &capsule);
+        double deepest = 0.0;
+        for (int32_t k = 0; k < 30; ++k)
+        {
+            (void)m3World_Step(world, 1.0f / 60.0f, 4);
+            m3Vec3 end = m3RotateVec3(m3Body_GetRotation(world, rod), (m3Vec3){1.0f, 0.0f, 0.0f});
+            double z = m3Body_GetPosition(world, rod).z;
+            deepest = fmax(deepest, z + fabs((double)end.z) + 0.05 - 0.5);
+        }
+        CHECK(deepest < 0.05, "the rod's end stays out of the wall");
+        m3DestroyWorld(world);
+    }
+}
+
 static void TestBulletVsDynamicTarget(void)
 {
     // The flag semantics: dynamic targets are swept ONLY for bullets.
@@ -1428,6 +1539,8 @@ int main(void)
     TestCrossedCapsulesSeparate();
     TestQuickHullRockRests();
     TestBulletStopsAtWall();
+    TestFastBallMeetsAPost();
+    TestTurningRodStopsAtAWall();
     TestBulletVsDynamicTarget();
     TestSphereSlidesAcrossMeshFloor();
     TestMeshContractsAndGaps();
