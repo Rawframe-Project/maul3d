@@ -26,8 +26,10 @@ formats stay as they were.
   bit. Another one comes out where two long edges are nearly parallel,
   which also happens between equal boxes: a pyramid of 55 settled 8.4 mm
   deep and not 9.5, one of 210 and towers of 5 and 10 went on as before.
-- **A body touches a voxel chunk** near the border to another, over ground
-  that is hollow below or of another depth there.
+- **A body touches a voxel chunk.** A box or hull does so anywhere on it,
+  for the same reason as above. Any other body does where the ground is
+  hollow below or of another depth in places, mostly near the border to
+  another chunk, or where the body is longer than a chunk.
 
 A world with neither goes on as in 1.8.6.
 
@@ -73,7 +75,8 @@ A world with neither goes on as in 1.8.6.
   step.** One end touches, and the other comes around before the next
   contacts are found. Of 6,244 bodies that flew at posts, rails, wall ends
   and plates at up to 200 m/s, 76 went on into the solid, this way or for
-  want of a contact: capsules, crates and planks, no ball.
+  want of a contact: capsules, crates and planks, no ball. In 1.8.6 it is
+  the same 76; its notes say 74, from an earlier run.
   ([#558](https://github.com/Rawframe-Project/maul3d/issues/558))
 - **A thin plate can fall through a sharp pit** of a height field or a
   mesh. In random pits up to 1 m deep in cells of 50 cm about 1 in 100 thin
@@ -136,15 +139,15 @@ A step with 2,000 bodies on voxels costs 1 % more on whole ground and 2 %
 more over caves. Stacks of boxes cost the same. More goes to wide boxes on
 small cells: a contact over an edge that is none is looked for once more.
 Fifty boxes on cells of 10 cm, a little tilted and held so, in million
-instructions a step:
+instructions a step, the mean and the worst step:
 
 | | 1.8.6 | 1.8.7 |
 |---|---|---|
-| Crates of 2 m on the floor, tilt 0.01 | 18 | 19 |
-| Crates of 10 m on the floor, tilt 0.002 | 150 | 166 |
-| The same, tilt 0.01 | 87 | 111 |
-| The same, tilt 0.01, a corner past the floor's end | 49 | 86 |
-| The same, held 1 mm above the floor, tilt 0.002 | 142 | 185 |
+| Crates of 2 m on the floor, tilt 0.01 | 18, 21 | 19, 23 |
+| Crates of 10 m on the floor, tilt 0.002 | 150, 152 | 166, 187 |
+| The same, tilt 0.01 | 87, 89 | 111, 113 |
+| The same, tilt 0.01, a corner past the floor's end | 49, 58 | 86, 99 |
+| The same, held 1 mm above the floor, tilt 0.002 | 142, 145 | 185, 189 |
 
 ## [1.8.6](https://github.com/Rawframe-Project/maul3d/compare/v1.8.5...v1.8.6) (2026-12-23)
 
