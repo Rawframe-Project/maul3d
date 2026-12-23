@@ -19,11 +19,7 @@
 
 #include "contact_surface.h"
 #include "manifold.h"
-#include "raycast.h"
 #include "shape_state.h"
-
-// Two unit normals at least this alike are one.
-#define SAME_NORMAL (1.0f - 1.0e-6f)
 
 // The face a shape stands on is looked for among this many of its contacts,
 // the deepest, which bounds the search on one that touches thousands of
@@ -37,7 +33,7 @@ typedef struct SeamContacts
 {
     int32_t* first; // per shape, or -1
     int32_t* next;  // per listed contact, or -1
-    int32_t* pairs; // per listed contact, or ~pair of shapes that pass each other
+    int32_t* pairs; // per listed contact
 } SeamContacts;
 
 // A contact seen from its ground.
@@ -142,18 +138,10 @@ static Core CoreNear(const m3World* world, const GroundContact* g)
     return core;
 }
 
-// Whether the ground of a contact has a flat face within a centimeter of a
-// place, facing along up. A ray across the surface there tells, whatever the
-// ground is.
+// Whether the ground of a contact has a face at a place, facing along up.
 M3_NODISCARD static bool HasFace(const m3World* world, const GroundContact* g, m3Vec3 at, m3Vec3 up)
 {
-    const float reach = 0.01f;
-    m3Vec3 from = m3Add3(at, m3MulSV3(reach, up));
-    m3Pos3 body = world->bodies.transforms[g->body].p;
-    m3Pos3 origin = {body.x + (double)from.x, body.y + (double)from.y, body.z + (double)from.z};
-    m3CastResult hit =
-        m3PathMeetsShape(world, g->ground, origin, m3MulSV3(-2.0f * reach, up), 0.0f);
-    return hit.hit && m3Dot3(hit.normal, up) >= SAME_NORMAL;
+    return m3HasFaceAt(world, g->ground, world->bodies.transforms[g->body].p, at, up);
 }
 
 // Whether every point of a contact is level with the plane of another. An
@@ -215,19 +203,6 @@ M3_NODISCARD static bool PassesOver(const m3World* world, const GroundContact* e
     float beside = holds ? -hold * m3Length3(way) : 0.0f;
     return m3Dot3(way, m3Sub3(core->low, at)) >= beside ||
            m3Dot3(way, m3Sub3(core->high, at)) >= beside;
-}
-
-// A contact left out pushed nothing, and must not start as if it had when it
-// comes back.
-static void ForgetImpulses(m3Manifold* manifold)
-{
-    for (int32_t k = 0; k < manifold->pointCount; ++k)
-    {
-        manifold->points[k].normalImpulse = 0.0f;
-    }
-    manifold->frictionImpulse = (m3Vec3){0.0f, 0.0f, 0.0f};
-    manifold->twistImpulse = 0.0f;
-    manifold->rollingImpulse = (m3Vec3){0.0f, 0.0f, 0.0f};
 }
 
 static float DeepestSeparation(const m3Manifold* manifold)
@@ -297,7 +272,7 @@ M3_NODISCARD static bool Gather(m3World* world, const m3ContactConstraint* const
         GroundContact g;
         out->next[i] = -1;
         out->pairs[i] = constraints[i].manifoldIndex;
-        if (out->pairs[i] >= 0 && ReadGroundContact(world, out->pairs[i], &g))
+        if (ReadGroundContact(world, out->pairs[i], &g))
         {
             KeepContact(world, out, g.shape, i);
         }
@@ -326,7 +301,7 @@ M3_NODISCARD static bool Carried(const m3World* world, const SeamContacts* seams
 // Whether a pair's contact is with an edge beside a shape, level with a face
 // the shape touches, while the ground carries the shape's middle. A contact
 // with a face of its own ground never is, so of two grounds at least one
-// stays.
+// stays, and it holds: only an edge is looked for ahead (contact_ahead.c).
 M3_NODISCARD static bool IsLevelEdge(const m3World* world, const SeamContacts* seams, int32_t pair)
 {
     GroundContact edge;
@@ -353,34 +328,19 @@ M3_NODISCARD static bool IsLevelEdge(const m3World* world, const SeamContacts* s
     return false;
 }
 
-int32_t m3SetLevelSeamsAside(m3World* world, m3ContactConstraint* constraints, int32_t count)
+bool m3MarkLevelSeams(m3World* world, m3ContactConstraint* constraints, int32_t count)
 {
     SeamContacts seams;
     if (!Gather(world, constraints, count, &seams))
     {
-        return -1;
+        return false;
     }
-    int32_t kept = 0;
-    int32_t aside = count; // filled from the end
     for (int32_t i = 0; i < count; ++i)
     {
-        bool passes = seams.pairs[i] < 0;
-        int32_t pair = passes ? ~seams.pairs[i] : seams.pairs[i];
-        if (passes || IsLevelEdge(world, &seams, pair))
+        if (IsLevelEdge(world, &seams, seams.pairs[i]))
         {
-            ForgetImpulses(&world->contacts.manifolds[pair]);
-            constraints[--aside].manifoldIndex = pair;
-        }
-        else
-        {
-            constraints[kept++].manifoldIndex = pair;
+            constraints[i].aside = true;
         }
     }
-    for (int32_t end = count - 1; aside < end; ++aside, --end)
-    {
-        int32_t pair = constraints[aside].manifoldIndex;
-        constraints[aside].manifoldIndex = constraints[end].manifoldIndex;
-        constraints[end].manifoldIndex = pair;
-    }
-    return kept;
+    return true;
 }

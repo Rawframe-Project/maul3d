@@ -145,7 +145,7 @@ change; nothing runs it there.
 
 ## The ground search
 
-`tools/ground_search` puts some 66,000 random bodies on ground of many
+`tools/ground_search` puts some 72,000 random bodies on ground of many
 makes and asks of each whether it lies where it has to and goes as it
 should: over the seams of tiles, beside belts, and on voxel floors, in
 pits and in whole ground. A test of one scene does not see a rule that is
@@ -153,7 +153,7 @@ wrong for one pose in a thousand. The head of `tools/ground_search.c` says
 what each group varies, and what none asks yet.
 
 What is right has to be known without the library: a level floor, a pit's
-bottom. Where it is not, as for a ball that runs against a true step, the
+bottom. Where it is not, as for a ball that runs against a true step or lands, the
 group builds the same ground once more without what it asks about, there the
 seam, and holds the body against its twin.
 

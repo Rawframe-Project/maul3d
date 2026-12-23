@@ -8,12 +8,12 @@ body_sleep: body body_state fpenv journal misuse world_internal
 body_state: broad_phase misuse world_internal
 broad_phase: key_sort shape_bounds shape_state tree_rebuild world_internal
 character: body broad_phase fpenv journal misuse mover query raycast shape solver_math world_internal
-contact_ahead: contact_constraint manifold narrowphase world_internal
+contact_ahead: contact_constraint contact_surface manifold narrowphase world_internal
 contact_constraint: solver_math world_internal
 contact_kernel: contact_constraint simd world_internal
 contact_prepare: contact_ahead contact_seams contact_solver contact_surface manifold solver_math world_internal
-contact_seams: contact_constraint contact_surface manifold raycast shape_state world_internal
-contact_surface: world_internal
+contact_seams: contact_constraint contact_surface manifold shape_state world_internal
+contact_surface: raycast world_internal
 contact_solver: contact_constraint contact_kernel parallel solver_math world_internal
 continuous: broad_phase contact_constraint distance manifold query raycast shape_state world_internal
 core:
