@@ -723,15 +723,15 @@ static void TestSeamWeldingCoverage(void)
 
     const m3VoxelSurface* surfA = SurfaceOf(world, chunkA);
     CHECK(surfA->boxCount == 1, "the slab is one box");
-    CHECK((surfA->boxCovered[0] & 2u) != 0, "the welded +x border reads covered");
-    CHECK((surfA->boxCovered[0] & 1u) == 0, "the open -x border reads exposed");
-    CHECK((surfA->boxCovered[0] & 8u) == 0, "the top face reads exposed");
-    CHECK((surfA->boxCovered[0] & 4u) == 0, "the world-facing bottom reads exposed");
+    CHECK(surfA->boxCover[0][1] == M3_VOXEL_DIM, "the welded +x border goes on a chunk far");
+    CHECK(surfA->boxCover[0][0] == 0, "the open -x border reads exposed");
+    CHECK(surfA->boxCover[0][3] == 0, "the top face reads exposed");
+    CHECK(surfA->boxCover[0][2] == 0, "the world-facing bottom reads exposed");
 
     // Destroying the neighbor un-welds the border.
     DestroyBody(world, groundB);
     CHECK(!m3Shape_IsValid(world, chunkB), "the neighbor chunk went with its body");
-    CHECK((SurfaceOf(world, chunkA)->boxCovered[0] & 2u) == 0,
+    CHECK(SurfaceOf(world, chunkA)->boxCover[0][1] == 0,
           "the border is exposed again after the neighbor vanishes");
     m3DestroyWorld(world);
 }
@@ -790,7 +790,7 @@ static void TestOffsetChunkWakesAndFragments(void)
 
 static bool WeldedTowardX(m3World* world, m3ShapeId chunk)
 {
-    return (SurfaceOf(world, chunk)->boxCovered[0] & 2u) != 0;
+    return SurfaceOf(world, chunk)->boxCover[0][1] != 0;
 }
 
 static void TestWeldsFollowTheChunks(void)
@@ -891,7 +891,7 @@ static void TestRelinkGivesAFullRebuild(void)
         chunks[2 * i + 1] = m3_nullShapeId;
     }
     static int32_t links[2 * CHUNKS * 6];
-    static uint8_t covered[2 * CHUNKS][M3_MAX_VOXEL_SURFACE_BOXES];
+    static uint8_t covered[2 * CHUNKS][M3_MAX_VOXEL_SURFACE_BOXES][6];
     uint32_t state = 7;
     int32_t welds = 0;
     int32_t wrong = 0;
@@ -931,7 +931,7 @@ static void TestRelinkGivesAFullRebuild(void)
         memcpy(links, world->voxels.voxelNeighbors, sizeof(links));
         for (int32_t v = 0; v < 2 * CHUNKS; ++v)
         {
-            memcpy(covered[v], world->voxels.voxelSurface[v].boxCovered, sizeof(covered[v]));
+            memcpy(covered[v], world->voxels.voxelSurface[v].boxCover, sizeof(covered[v]));
         }
         m3VoxelCoverageRefreshAll(world);
         bool same = memcmp(links, world->voxels.voxelNeighbors, sizeof(links)) == 0;
@@ -939,7 +939,7 @@ static void TestRelinkGivesAFullRebuild(void)
         {
             const m3VoxelSurface* s = &world->voxels.voxelSurface[v];
             same = same && (world->voxels.voxelPool.alive[v] == 0 ||
-                            memcmp(covered[v], s->boxCovered, (size_t)s->boxCount) == 0);
+                            memcmp(covered[v], s->boxCover, (size_t)s->boxCount * 6) == 0);
             welds += links[6 * v + 1] >= 0 ? 1 : 0;
         }
         wrong += same ? 0 : 1;
@@ -974,6 +974,131 @@ static void TestEscapeStopsAtWeldedBorder(void)
     CHECK(normal.x == 0.0f && normal.y == -1.0f && normal.z == 0.0f,
           "through the open bottom, not across the welded border");
     m3DestroyWorld(world);
+}
+
+// A static chunk with cells of 25 cm whose corner is at the origin.
+static void AddFineChunk(m3World* world, const uint8_t* voxels)
+{
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    NewVoxelChunkShape(world, NewBody(world, &bd), &sd, voxels, NULL, 0.25f);
+}
+
+// A ball, a crate or a lying capsule (kind 0 to 2) of a radius.
+static m3BodyId AddSmall(m3World* world, int32_t kind, float radius, m3Pos3 at, float friction)
+{
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.type = m3_dynamicBody;
+    bd.position = at;
+    m3BodyId body = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    sd.friction = friction;
+    m3Sphere ball = {{0.0f, 0.0f, 0.0f}, radius};
+    m3Capsule capsule = {{0.0f, 0.0f, -radius}, {0.0f, 0.0f, radius}, radius};
+    if (kind == 0)
+    {
+        NewSphereShape(world, body, &sd, &ball);
+    }
+    else if (kind == 1)
+    {
+        NewBoxShape(world, body, &sd, (m3Vec3){radius, radius, radius});
+    }
+    else
+    {
+        NewCapsuleShape(world, body, &sd, &capsule);
+    }
+    return body;
+}
+
+// A floor over cavities is as good as a whole one: what is put on it lies
+// where it is, and what slides goes on. The boxes below its top layer reach
+// no further up than the solid above them.
+static void TestFloorOverCavities(void)
+{
+    static uint8_t voxels[M3_VOXEL_COUNT];
+    for (int32_t i = 0; i < 12; ++i)
+    {
+        bool slides = i >= 6;
+        FillSlab(voxels, 4);
+        for (int32_t v = 0; v < M3_VOXEL_COUNT; ++v)
+        {
+            int32_t x = v % M3_VOXEL_DIM;
+            int32_t y = v / M3_VOXEL_DIM % M3_VOXEL_DIM;
+            int32_t z = v / (M3_VOXEL_DIM * M3_VOXEL_DIM);
+            bool column = i / 3 % 2 == 0 ? (x + z) % 2 == 0 : (x + 2 * z) % 5 == 0;
+            voxels[v] = y < 3 && column ? 0 : voxels[v];
+        }
+        m3World* world = SmallWorld();
+        AddFineChunk(world, voxels);
+        m3Pos3 at = {slides ? 0.6 : 2.03, 1.3, 1.96};
+        m3BodyId body = AddSmall(world, i % 3, 0.3f, at, slides ? 0.0f : 0.6f);
+        if (slides)
+        {
+            m3Body_SetLinearVelocity(world, body, (m3Vec3){2.0f, 0.0f, 0.0f});
+        }
+        for (int32_t k = 0; k < (slides ? 75 : 180); ++k)
+        {
+            (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        }
+        m3Pos3 p = m3Body_GetPosition(world, body);
+        CHECK(fabs(p.y - at.y) < 0.005, "a floor over cavities holds at its top");
+        CHECK(fabs(p.x - at.x - (slides ? 2.5 : 0.0)) < 0.02 && fabs(p.z - at.z) < 0.01,
+              "and pushes nothing aside or back");
+        m3DestroyWorld(world);
+    }
+}
+
+// Past a floor's end there is nothing to stand on, also where a wall goes
+// down there: a floor of two layers ends at one that goes a layer deeper.
+static void TestFloorEndsAtADeeperWall(void)
+{
+    static uint8_t voxels[M3_VOXEL_COUNT];
+    memset(voxels, 0, sizeof(voxels));
+    for (int32_t v = 0; v < M3_VOXEL_COUNT; ++v)
+    {
+        int32_t x = v % M3_VOXEL_DIM;
+        int32_t y = v / M3_VOXEL_DIM % M3_VOXEL_DIM;
+        voxels[v] = (y >= 6 && y < 8 && x < 7) || (y >= 2 && y < 8 && x == 7) ? 1 : 0;
+    }
+    for (int32_t i = 0; i < 4; ++i)
+    {
+        m3World* world = SmallWorld();
+        AddFineChunk(world, voxels);
+        m3Pos3 at = {i < 2 ? 1.9 : 2.2, 2.3, 2.0}; // the wall ends at 2
+        m3BodyId body = AddSmall(world, i % 2, 0.3f, at, 0.6f);
+        for (int32_t k = 0; k < 120; ++k)
+        {
+            (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        }
+        double y = m3Body_GetPosition(world, body).y;
+        CHECK(i < 2 ? fabs(y - at.y) < 0.005 : y < 1.0, "a body stands on the wall, not beside it");
+        m3DestroyWorld(world);
+    }
+}
+
+// A pit in the corner of two floors: both cover the box between them on a
+// side each, and neither says anything of the corner.
+static void TestPitInACorner(void)
+{
+    static uint8_t voxels[M3_VOXEL_COUNT];
+    FillSlab(voxels, 4);
+    for (int32_t v = 0; v < M3_VOXEL_COUNT; ++v)
+    {
+        bool pit = v % M3_VOXEL_DIM >= 8 && v / (M3_VOXEL_DIM * M3_VOXEL_DIM) >= 8;
+        voxels[v] = pit ? 0 : voxels[v];
+    }
+    for (int32_t i = 0; i < 3; ++i)
+    {
+        m3World* world = SmallWorld();
+        AddFineChunk(world, voxels);
+        m3BodyId body = AddSmall(world, i, 0.06f, (m3Pos3){2.12, 1.061, 2.14}, 0.6f);
+        for (int32_t k = 0; k < 60; ++k)
+        {
+            (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        }
+        CHECK(m3Body_GetPosition(world, body).y < 0.0, "a body falls into the pit");
+        m3DestroyWorld(world);
+    }
 }
 
 static void TestRollingAcrossSeams(void)
@@ -1450,8 +1575,7 @@ static void TestNegativeAndEdgeCoordinates(void)
     m3ShapeId chunkB = NewVoxelChunkShape(world, groundB, &sd, voxels, NULL, 1.0f);
     CHECK(m3Shape_IsValid(world, chunkA) && m3Shape_IsValid(world, chunkB),
           "negative chunks create");
-    CHECK((SurfaceOf(world, chunkA)->boxCovered[0] & 2u) != 0,
-          "the weld holds at negative coordinates");
+    CHECK(SurfaceOf(world, chunkA)->boxCover[0][1] != 0, "the weld holds at negative coordinates");
 
     // Edits on the extreme voxels of a negative-position chunk.
     CHECK_ACCEPTS(world,
@@ -1979,6 +2103,9 @@ int main(void)
     TestOffsetChunkWakesAndFragments();
     TestWeldsFollowTheChunks();
     TestRelinkGivesAFullRebuild();
+    TestFloorOverCavities();
+    TestFloorEndsAtADeeperWall();
+    TestPitInACorner();
     TestRollingAcrossSeams();
     TestVoxelMeetsHeightfield();
     TestBulletVsVoxelWall();

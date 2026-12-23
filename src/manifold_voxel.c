@@ -1,0 +1,383 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sirac Ozmen
+//
+// A voxel chunk against a ball, a capsule or a hull: the boxes its cells
+// are merged into, each seen as far as the solid behind its covered faces
+// goes, and the deepest of them wins.
+
+#include "manifold.h"
+#include "shape_state.h"
+#include "voxel.h"
+#include "voxel_coverage.h"
+#include "world_internal.h"
+
+#include <math.h>
+#include <string.h>
+
+// The shape that meets a voxel chunk, in the chunk's frame.
+typedef struct VoxelOther
+{
+    uint8_t type;
+    float radius;
+    m3Vec3 s1; // a ball's center, or a capsule's ends
+    m3Vec3 s2;
+    const m3HullData* hull;
+    m3Quat q;
+    m3Vec3 p;
+} VoxelOther;
+
+// A ball against a box, exactly.
+static m3Manifold CollideBallBounds(m3Vec3 c, float radius, m3Vec3 lo, m3Vec3 hi)
+{
+    m3Manifold m;
+    memset(&m, 0, sizeof(m));
+    m3Vec3 closest = {m3ClampF(c.x, lo.x, hi.x), m3ClampF(c.y, lo.y, hi.y),
+                      m3ClampF(c.z, lo.z, hi.z)};
+    m3Vec3 d = m3Sub3(c, closest);
+    float d2 = m3Dot3(d, d);
+    if (d2 > 0.0f)
+    {
+        float dist = sqrtf(d2);
+        float sep = dist - radius;
+        if (sep <= M3_SPECULATIVE_DISTANCE)
+        {
+            m.normal = m3MulSV3(1.0f / dist, d);
+            m.pointCount = 1;
+            m.points[0].anchorA = closest;
+            m.points[0].anchorB = m3Sub3(c, m3MulSV3(radius, m.normal));
+            m.points[0].separation = sep;
+        }
+        return m;
+    }
+    // Center inside the box: the least-deep face is the exact minimum
+    // translation (axis-aligned, so it is a six-way comparison, not an
+    // iteration).
+    float depth[6] = {c.x - lo.x, hi.x - c.x, c.y - lo.y, hi.y - c.y, c.z - lo.z, hi.z - c.z};
+    int32_t face = 0;
+    for (int32_t k = 1; k < 6; ++k)
+    {
+        if (depth[k] < depth[face])
+        {
+            face = k;
+        }
+    }
+    static const m3Vec3 outward[6] = {{-1.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f},  {0.0f, -1.0f, 0.0f},
+                                      {0.0f, 1.0f, 0.0f},  {0.0f, 0.0f, -1.0f}, {0.0f, 0.0f, 1.0f}};
+    m.normal = outward[face];
+    m.pointCount = 1;
+    m.points[0].anchorA = m3Add3(c, m3MulSV3(depth[face], m.normal));
+    m.points[0].anchorB = m3Sub3(c, m3MulSV3(radius, m.normal));
+    m.points[0].separation = -depth[face] - radius;
+    return m;
+}
+
+static m3Manifold CollideBounds(const VoxelOther* other, m3Vec3 lo, m3Vec3 hi)
+{
+    if (other->type == (uint8_t)m3_sphereShape)
+    {
+        return CollideBallBounds(other->s1, other->radius, lo, hi);
+    }
+    m3HullData hull;
+    m3VoxelBoundsHull(lo, hi, &hull);
+    if (other->type == (uint8_t)m3_capsuleShape)
+    {
+        return m3CollideSegmentHull(&hull, other->s1, other->s2, other->radius);
+    }
+    return m3CollideHulls(&hull, other->hull, other->q, other->p);
+}
+
+// A box of the surface with its covered faces moved out, along the axes in
+// the mask, as far as the solid behind them is whole.
+static void StretchBox(const m3VoxelSurface* surface, float cell, int32_t box, int32_t axes,
+                       m3Vec3* lo, m3Vec3* hi)
+{
+    m3VoxelBoxBounds(surface, cell, box, lo, hi);
+    const uint8_t* cover = surface->boxCover[box];
+    if ((axes & 1) != 0)
+    {
+        lo->x -= (float)cover[0] * cell;
+        hi->x += (float)cover[1] * cell;
+    }
+    if ((axes & 2) != 0)
+    {
+        lo->y -= (float)cover[2] * cell;
+        hi->y += (float)cover[3] * cell;
+    }
+    if ((axes & 4) != 0)
+    {
+        lo->z -= (float)cover[4] * cell;
+        hi->z += (float)cover[5] * cell;
+    }
+}
+
+M3_NODISCARD static bool FilledAt(const m3World* world, int32_t slot, m3Vec3 p)
+{
+    float cell = world->voxels.voxelData[slot].cellSize;
+    int32_t c[3] = {(int32_t)floorf(p.x / cell), (int32_t)floorf(p.y / cell),
+                    (int32_t)floorf(p.z / cell)};
+    return m3VoxelFilledAround(world, slot, c);
+}
+
+// Whether a contact lies on the grid's surface: every point has a filled
+// cell behind it, and at least one an empty cell in front. Two faces moved
+// out claim the corner between them, which neither has looked at, and of a
+// face that is covered in part the covered part is inside the solid.
+M3_NODISCARD static bool OnSurface(const m3World* world, int32_t slot, const m3Manifold* m,
+                                   m3Vec3 lo, m3Vec3 hi)
+{
+    float margin = 0.01f * world->voxels.voxelData[slot].cellSize;
+    m3Vec3 in = {margin, margin, margin};
+    lo = m3Add3(lo, in);
+    hi = m3Sub3(hi, in);
+    bool open = false;
+    for (int32_t k = 0; k < m->pointCount; ++k)
+    {
+        m3Vec3 p = m->points[k].anchorA;
+        m3Vec3 behind = {m3ClampF(p.x, lo.x, hi.x), m3ClampF(p.y, lo.y, hi.y),
+                         m3ClampF(p.z, lo.z, hi.z)};
+        if (!FilledAt(world, slot, behind))
+        {
+            return false;
+        }
+        m3Vec3 before = m3Add3(behind, m3MulSV3(3.0f * margin, m->normal));
+        open = open || !FilledAt(world, slot, before);
+    }
+    return open;
+}
+
+static float DeepestOf(const m3Manifold* m)
+{
+    float deepest = 3.4e38f;
+    for (int32_t k = 0; k < m->pointCount; ++k)
+    {
+        deepest = m3MinF(deepest, m->points[k].separation);
+    }
+    return deepest;
+}
+
+// One box of the surface against the other shape. Seam welding: a covered
+// face is interior geometry. Moving it outward as far as the solid behind it
+// is whole lets the kernels answer with what lies beyond it. Where the
+// contact is not on the grid's surface then, the box is moved out along
+// fewer axes, and along one alone everything it claims is filled.
+static m3Manifold CollideVoxelBox(const m3World* world, int32_t slot, const VoxelOther* other,
+                                  int32_t box)
+{
+    static const uint8_t axes[3][3] = {{7, 7, 7}, {6, 5, 3}, {4, 2, 1}};
+    const m3VoxelSurface* surface = &world->voxels.voxelSurface[slot];
+    float cell = world->voxels.voxelData[slot].cellSize;
+    m3Manifold best;
+    memset(&best, 0, sizeof(best));
+    bool off = true;
+    for (int32_t fewer = 0; fewer < 3 && off && best.pointCount == 0; ++fewer)
+    {
+        off = false;
+        for (int32_t k = 0; k < (fewer == 0 ? 1 : 3); ++k)
+        {
+            m3Vec3 lo;
+            m3Vec3 hi;
+            StretchBox(surface, cell, box, axes[fewer][k], &lo, &hi);
+            m3Manifold m = CollideBounds(other, lo, hi);
+            if (m.pointCount == 0)
+            {
+                continue;
+            }
+            if (!OnSurface(world, slot, &m, lo, hi))
+            {
+                off = true;
+            }
+            else if (DeepestOf(&m) < DeepestOf(&best))
+            {
+                best = m;
+            }
+        }
+    }
+    return best;
+}
+
+// Voxel chunk versus convex: the surface BVH gathers merged boxes in
+// ascending order; each candidate runs the family's exact kernel in the
+// CHUNK frame (boxes are axis-aligned there by construction, so the sphere
+// case is an exact clamp); the deepest candidate wins the manifold (ties to
+// the lower box index via the ascending scan). Points of several boxes are
+// not merged; a flat floor is one box as its contacts see it, so resting
+// contacts get full manifolds. Feature ids mix the box index so warm starts
+// follow their box across rebuilds.
+void m3CollideVoxelConvex(m3World* world, m3Manifold* fresh, int32_t voxelShape, int32_t otherShape,
+                          int voxelIsA)
+{
+    int32_t slot = world->shapes.shapeVoxelIndex[voxelShape];
+    const m3VoxelChunkData* chunk = &world->voxels.voxelData[slot];
+    const m3VoxelSurface* surface = &world->voxels.voxelSurface[slot];
+    float cell = chunk->cellSize;
+    int32_t voxelBody = world->shapes.shapeBody[voxelShape];
+    int32_t otherBody = world->shapes.shapeBody[otherShape];
+    m3Transform xfVv = m3ShapeWorldTransform(world, voxelShape);
+    m3Transform xfOv = m3ShapeWorldTransform(world, otherShape);
+    const m3Transform* xfV = &xfVv;
+    const m3Transform* xfO = &xfOv;
+    uint8_t otherType = world->shapes.shapeType[otherShape];
+
+    m3Quat conjV = {-xfV->q.x, -xfV->q.y, -xfV->q.z, xfV->q.w};
+    m3Quat qRel = m3MulQuat(conjV, xfO->q);
+    m3Vec3 dp = {(float)(xfO->p.x - xfV->p.x), (float)(xfO->p.y - xfV->p.y),
+                 (float)(xfO->p.z - xfV->p.z)};
+    m3Vec3 pRel = m3InvRotateVec3(xfV->q, dp);
+
+    float radius = world->shapes.shapeGeom[otherShape].s;
+    m3Vec3 s1 = {0.0f, 0.0f, 0.0f};
+    m3Vec3 s2 = {0.0f, 0.0f, 0.0f};
+    m3Vec3 boundLo;
+    m3Vec3 boundHi;
+    const m3HullData* otherHull = NULL;
+    if (otherType == (uint8_t)m3_hullShape)
+    {
+        otherHull = &world->hulls.hullData[world->shapes.shapeHullIndex[otherShape]];
+        boundLo = (m3Vec3){3.4e38f, 3.4e38f, 3.4e38f};
+        boundHi = (m3Vec3){-3.4e38f, -3.4e38f, -3.4e38f};
+        for (int32_t v = 0; v < otherHull->vertexCount; ++v)
+        {
+            m3Vec3 p = m3Add3(m3RotateVec3(qRel, otherHull->vertices[v]), pRel);
+            boundLo.x = m3MinF(boundLo.x, p.x);
+            boundLo.y = m3MinF(boundLo.y, p.y);
+            boundLo.z = m3MinF(boundLo.z, p.z);
+            boundHi.x = m3MaxF(boundHi.x, p.x);
+            boundHi.y = m3MaxF(boundHi.y, p.y);
+            boundHi.z = m3MaxF(boundHi.z, p.z);
+        }
+        radius = 0.0f;
+    }
+    else if (otherType == (uint8_t)m3_sphereShape)
+    {
+        s1 = m3Add3(m3RotateVec3(qRel, world->shapes.shapeGeom[otherShape].v), pRel);
+        boundLo = s1;
+        boundHi = s1;
+    }
+    else
+    {
+        s1 = m3Add3(m3RotateVec3(qRel, world->shapes.shapeGeom[otherShape].v), pRel);
+        s2 = m3Add3(m3RotateVec3(qRel, world->shapes.shapeGeom[otherShape].v2), pRel);
+        boundLo.x = m3MinF(s1.x, s2.x);
+        boundLo.y = m3MinF(s1.y, s2.y);
+        boundLo.z = m3MinF(s1.z, s2.z);
+        boundHi.x = m3MaxF(s1.x, s2.x);
+        boundHi.y = m3MaxF(s1.y, s2.y);
+        boundHi.z = m3MaxF(s1.z, s2.z);
+    }
+    float reach = radius + M3_SPECULATIVE_DISTANCE;
+
+    // Interior depenetration: when the OTHER shape's center
+    // is inside the solid, the surface candidates are meaningless
+    // (every nearby face is interior). A grid BFS names the nearest
+    // exposed face; one synthetic contact walks the body out at a
+    // depth clamped to two cells per step, so the soft solver's
+    // pushout stays gentle by construction: recovery, never launch.
+    {
+        m3Vec3 center;
+        if (otherType == (uint8_t)m3_hullShape)
+        {
+            center = m3Add3(m3RotateVec3(qRel, otherHull->unitCom), pRel);
+        }
+        else if (otherType == (uint8_t)m3_sphereShape)
+        {
+            center = s1;
+        }
+        else
+        {
+            center = m3MulSV3(0.5f, m3Add3(s1, s2));
+        }
+        m3Vec3 escapeNormal;
+        float escapePlane;
+        if (m3VoxelEscape(world, slot, center, &escapeNormal, &escapePlane))
+        {
+            float along = m3Dot3(escapeNormal, center);
+            float plane = escapePlane *
+                          (escapeNormal.x + escapeNormal.y + escapeNormal.z > 0.0f ? 1.0f : -1.0f);
+            float depth = plane - along; // distance from center to the
+                                         // exit plane along the normal
+            float maxStep = 2.0f * cell;
+            depth = m3MinF(depth, maxStep);
+            m3Manifold escape;
+            memset(&escape, 0, sizeof(escape));
+            escape.normal = escapeNormal;
+            escape.pointCount = 1;
+            escape.points[0].anchorA = m3Add3(center, m3MulSV3(depth, escapeNormal));
+            escape.points[0].anchorB = center;
+            escape.points[0].separation = -(depth + radius);
+            escape.points[0].id = 0x7FFE; // the reserved escape feature
+            fresh->normal = m3RotateVec3(xfV->q, escape.normal);
+            fresh->pointCount = 1;
+            m3Vec3 rA = m3RotateVec3(xfV->q, escape.points[0].anchorA);
+            m3Vec3 rB = m3RotateVec3(xfV->q, escape.points[0].anchorB);
+            fresh->points[0] = escape.points[0];
+            fresh->points[0].anchorA =
+                m3AnchorFromCom(world, voxelBody, xfV->p.x + (double)rA.x, xfV->p.y + (double)rA.y,
+                                xfV->p.z + (double)rA.z);
+            fresh->points[0].anchorB =
+                m3AnchorFromCom(world, otherBody, xfV->p.x + (double)rB.x, xfV->p.y + (double)rB.y,
+                                xfV->p.z + (double)rB.z);
+            if (!voxelIsA)
+            {
+                fresh->normal = m3Neg3(fresh->normal);
+                m3Vec3 tmp = fresh->points[0].anchorA;
+                fresh->points[0].anchorA = fresh->points[0].anchorB;
+                fresh->points[0].anchorB = tmp;
+            }
+            return;
+        }
+    }
+
+    m3MeshBvhHits gather;
+    m3Vec3 qlo = {boundLo.x - reach, boundLo.y - reach, boundLo.z - reach};
+    m3Vec3 qhi = {boundHi.x + reach, boundHi.y + reach, boundHi.z + reach};
+    m3MeshBvhGather(&surface->bvh, qlo, qhi, &gather);
+
+    VoxelOther other = {otherType, radius, s1, s2, otherHull, qRel, pRel};
+    m3Manifold best;
+    memset(&best, 0, sizeof(best));
+    for (int32_t box = m3MeshBvhFirstHit(&gather); box >= 0; box = m3MeshBvhNextHit(&gather, box))
+    {
+        m3Manifold local = CollideVoxelBox(world, slot, &other, box);
+        if (local.pointCount == 0 || DeepestOf(&local) >= DeepestOf(&best))
+        {
+            continue;
+        }
+        // Mix the box index into the feature ids so a warm start follows
+        // its box, never a neighbor's.
+        for (int32_t k = 0; k < local.pointCount; ++k)
+        {
+            local.points[k].id = (uint16_t)(local.points[k].id ^ (uint16_t)(box * 0x9E3u));
+        }
+        best = local;
+    }
+    if (best.pointCount == 0)
+    {
+        return;
+    }
+    // Rebase from the chunk frame to world COM anchors (the hull-hull
+    // convention: anchors arrive as chunk-frame positions).
+    fresh->normal = m3RotateVec3(xfV->q, best.normal);
+    fresh->pointCount = best.pointCount;
+    for (int32_t k = 0; k < best.pointCount; ++k)
+    {
+        m3Vec3 rA = m3RotateVec3(xfV->q, best.points[k].anchorA);
+        m3Vec3 rB = m3RotateVec3(xfV->q, best.points[k].anchorB);
+        fresh->points[k] = best.points[k];
+        fresh->points[k].anchorA =
+            m3AnchorFromCom(world, voxelBody, xfV->p.x + (double)rA.x, xfV->p.y + (double)rA.y,
+                            xfV->p.z + (double)rA.z);
+        fresh->points[k].anchorB =
+            m3AnchorFromCom(world, otherBody, xfV->p.x + (double)rB.x, xfV->p.y + (double)rB.y,
+                            xfV->p.z + (double)rB.z);
+    }
+    if (!voxelIsA)
+    {
+        fresh->normal = m3Neg3(fresh->normal);
+        for (int32_t k = 0; k < fresh->pointCount; ++k)
+        {
+            m3Vec3 tmp = fresh->points[k].anchorA;
+            fresh->points[k].anchorA = fresh->points[k].anchorB;
+            fresh->points[k].anchorB = tmp;
+        }
+    }
+}

@@ -51,7 +51,7 @@ static inline int32_t m3CellFromF(float f, float nanPark)
 // integration order, constants). It is part of the snapshot config hash,
 // so a snapshot from another behavior revision is refused instead of
 // silently diverging.
-#define M3_SOLVER_REV 40
+#define M3_SOLVER_REV 41
 
 // Def cookies: a def that did not come from its m3Default*Def factory
 // is rejected loudly (the Maul2D pattern).
@@ -492,11 +492,12 @@ typedef struct m3VoxelSurface
     int32_t boxCount;
     uint8_t boxLo[M3_MAX_VOXEL_SURFACE_BOXES][3]; // inclusive voxel coords
     uint8_t boxHi[M3_MAX_VOXEL_SURFACE_BOXES][3];
-    // Seam welding: bit k of boxCovered[b] says face k of box
-    // b (-x,+x,-y,+y,-z,+z) is fully flush against filled voxels,
-    // in this chunk or a welded neighbor. A covered face is
-    // interior geometry and can never be a contact feature.
-    uint8_t boxCovered[M3_MAX_VOXEL_SURFACE_BOXES];
+    // Seam welding: how many layers of voxels behind face k of box b
+    // (-x,+x,-y,+y,-z,+z) are filled over the whole face, one after the
+    // other, in this chunk and on into a welded neighbor; at most a chunk's
+    // width. A face with any is interior geometry, and the box goes on that
+    // far as a contact sees it.
+    uint8_t boxCover[M3_MAX_VOXEL_SURFACE_BOXES][6];
     m3MeshBvh bvh;
 } m3VoxelSurface;
 

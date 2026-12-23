@@ -54,7 +54,8 @@ journal_replay_joints: body_state joint journal journal_replay world_internal
 journal_replay_shapes: body_state heightfield_paint journal journal_replay quickhull shape shape_state snapshot_walk voxel world_internal
 key_sort:
 manifold: distance shape_state world_internal
-manifold_mesh: heightfield_window manifold mesh_dense mesh_weld shape_state triangle_contact voxel world_internal
+manifold_mesh: heightfield_window manifold mesh_dense mesh_weld shape_state triangle_contact world_internal
+manifold_voxel: manifold shape_state voxel voxel_coverage world_internal
 math_functions: core fpenv
 mesh_bvh: world_internal
 mesh_dense: manifold mesh_weld
