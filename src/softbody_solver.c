@@ -337,7 +337,7 @@ static void SoftCollideParticle(m3World* world, int32_t k, int32_t shape, uint8_
             // Deep inside filled voxels: the escape kernel owns it.
             m3Vec3 ln;
             float way;
-            if (m3VoxelEscape(world, vslot, lp, &ln, &way))
+            if (m3VoxelEscape(world, vslot, -1, lp, &ln, &way))
             {
                 float depth = way + radius;
                 if (depth > 0.0f)

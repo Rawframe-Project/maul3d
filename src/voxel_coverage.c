@@ -5,6 +5,8 @@
 
 #include "voxel_coverage.h"
 
+#include "broad_phase.h"
+
 #include <string.h>
 
 // Where a slot's chunk stands: its body's place and its own turned offset
@@ -122,12 +124,24 @@ int32_t m3VoxelChunkAround(const m3World* world, int32_t slot, const int32_t cel
     return -1;
 }
 
-bool m3VoxelFilledAround(const m3World* world, int32_t slot, const int32_t cell[3])
+bool m3VoxelHoldsBack(const m3World* world, int32_t slot, int32_t otherShape)
+{
+    int32_t shape = world->voxels.voxelShape[slot];
+    return otherShape < 0 ? world->bodies.bodyEnabled[world->shapes.shapeBody[shape]] != 0
+                          : m3PairAllowed(world, shape, otherShape);
+}
+
+bool m3VoxelSolidAround(const m3World* world, int32_t slot, const int32_t cell[3],
+                        int32_t otherShape)
 {
     int32_t at = m3VoxelChunkAround(world, slot, cell);
+    if (at < 0 || (at != slot && !m3VoxelHoldsBack(world, at, otherShape)))
+    {
+        return false;
+    }
     // The low four bits count a cell in its own chunk, past a border too.
-    return at >= 0 && m3VoxelGet(&world->voxels.voxelData[at], cell[0] & (M3_VOXEL_DIM - 1),
-                                 cell[1] & (M3_VOXEL_DIM - 1), cell[2] & (M3_VOXEL_DIM - 1));
+    return m3VoxelGet(&world->voxels.voxelData[at], cell[0] & (M3_VOXEL_DIM - 1),
+                      cell[1] & (M3_VOXEL_DIM - 1), cell[2] & (M3_VOXEL_DIM - 1));
 }
 
 // The 16 cells of a grid along x at y and z, the first in the lowest bit.
