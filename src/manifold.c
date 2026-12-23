@@ -263,12 +263,13 @@ M3_NODISCARD static bool ArcsCross(m3Vec3 a1, m3Vec3 a2, m3Vec3 b1, m3Vec3 b2)
     return b1Side * b2Side < 0.0f && a1Side * a2Side < 0.0f && b1Side * a2Side > 0.0f;
 }
 
-// Whether the hulls are as far apart along an axis as the two edges it came
-// from. The cross product of long edges that are nearly parallel is mostly
-// rounding: over a wide floor its axis misses the edges' other ends by
-// centimeters, and would call two hulls apart that lie on each other.
-M3_NODISCARD static bool EdgesSupport(const PosedHull* a, const PosedHull* b, m3Vec3 axis,
-                                      float separation)
+// How far the hulls are apart along the axis of two edges: as far as the
+// edges, if all corners agree within the tolerance, else as far as the
+// corners are. The cross product of long edges that are nearly parallel is
+// mostly rounding: over a wide floor its axis misses the edges' other ends by
+// centimeters, and the edges would call two hulls apart that lie on each
+// other. What the corners say holds along any axis.
+static float EdgesApart(const PosedHull* a, const PosedHull* b, m3Vec3 axis, float separation)
 {
     const float tolerance = 0.1f * 0.005f;
     float mostA = -FLT_MAX;
@@ -281,7 +282,7 @@ M3_NODISCARD static bool EdgesSupport(const PosedHull* a, const PosedHull* b, m3
     {
         leastB = m3MinF(leastB, m3Dot3(axis, b->vertices[v]));
     }
-    return leastB - mostA >= separation - tolerance;
+    return leastB - mostA >= separation - tolerance ? separation : leastB - mostA;
 }
 
 // The deepest separation over the edge pairs that form faces of the
@@ -323,7 +324,11 @@ static EdgeAxis BestEdges(const PosedHull* a, const PosedHull* b, float least)
                 axis = m3Neg3(axis);
             }
             float separation = m3Dot3(axis, m3Sub3(pB, pA));
-            if (separation > best.separation && EdgesSupport(a, b, axis, separation))
+            if (separation > best.separation)
+            {
+                separation = EdgesApart(a, b, axis, separation);
+            }
+            if (separation > best.separation)
             {
                 best = (EdgeAxis){separation, ia, ib, axis};
                 if (separation > M3_SPECULATIVE_DISTANCE)

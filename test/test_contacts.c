@@ -11,6 +11,7 @@
 #include "helpers.h"
 #include "manifold.h"
 #include "narrowphase.h"
+#include "quickhull.h"
 #include "solver_math.h"
 #include "test_harness.h"
 #include "voxel.h"
@@ -460,8 +461,82 @@ static void TestBeamsCrossOnTheirEdges(void)
     }
 }
 
+// Long beams on their edges as above, made from corners that are turned in the
+// hulls' own frames. Rounding turns the axis of their edges a little, and it
+// counts still. Depths from a test in double.
+static void TestAskewBeamsCross(void)
+{
+    static const struct
+    {
+        BoxPose pose;
+        m3Quat turnA;
+        m3Quat turnB;
+        float depth;
+    } beams[4] = {
+        {{{18.9498029f, 0.0505988032f, 0.0505988032f},
+          {15.3599861f, 0.0505988032f, 0.0505988032f},
+          {-0.00542908907f, 0.000708698644f, -0.000587174785f, 0.99998486f},
+          {0.0260069463f, 0.10022559f, -0.0839612633f}},
+         {-0.863593221f, 0.298722774f, -0.31753695f, 0.253262162f},
+         {-0.735356629f, -0.379173249f, -0.167500287f, -0.536117494f},
+         0.011741f},
+        {{{14.5221826f, 0.199655372f, 0.199655372f},
+          {18.1172009f, 0.199655372f, 0.199655372f},
+          {0.120031834f, 0.000715471804f, -0.000694455812f, 0.992769599f},
+          {0.0699772388f, 0.435876936f, -0.331473559f}},
+         {0.477718711f, -0.382312298f, -0.786741078f, 0.0816124454f},
+         {0.418060869f, 0.739435136f, 0.0801663995f, 0.521568954f},
+         0.012968f},
+        {{{16.5242078f, 0.0727905512f, 0.0727905512f},
+          {18.8143471f, 0.0727905512f, 0.0727905512f},
+          {-0.0600887239f, 0.000708890846f, -0.000740162213f, 0.998192549f},
+          {-0.0108239111f, 0.125122994f, -0.147441849f}},
+         {0.351249963f, -0.512059569f, -0.281104654f, 0.73170948f},
+         {0.549660504f, 0.451346129f, 0.701675534f, -0.0425603501f},
+         0.012085f},
+        {{{15.3797039f, 0.06310426f, 0.06310426f},
+          {6.4099949f, 0.06310426f, 0.06310426f},
+          {-0.139412329f, 4.43287399e-06f, -3.61085222e-06f, 0.990234435f},
+          {-0.00300431112f, 0.101646923f, -0.109687291f}},
+         {-0.598123729f, 0.0903915465f, 0.512417197f, -0.609512866f},
+         {0.908363521f, 0.11689426f, -0.03859796f, 0.399652034f},
+         0.013236f},
+    };
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    for (int32_t i = 0; i < 4; ++i)
+    {
+        const BoxPose* pose = &beams[i].pose;
+        m3Quat turns[2] = {beams[i].turnA, beams[i].turnB};
+        m3HullData hulls[2];
+        for (int32_t k = 0; k < 2; ++k)
+        {
+            m3Vec3 half = k == 0 ? pose->halfA : pose->halfB;
+            m3HullData box;
+            m3VoxelBoundsHull(m3Neg3(half), half, &box);
+            m3Vec3 corners[8];
+            for (int32_t v = 0; v < 8; ++v)
+            {
+                corners[v] = m3RotateVec3(turns[k], box.vertices[v]);
+            }
+            CHECK(m3ComputeHull(&world->heap, corners, 8, &hulls[k]), "the beam is a hull");
+        }
+        m3Quat back = {-turns[1].x, -turns[1].y, -turns[1].z, turns[1].w};
+        m3Quat q = m3NormalizeQuat(m3MulQuat(m3MulQuat(turns[0], pose->q), back));
+        m3Manifold m = m3CollideHulls(&hulls[0], &hulls[1], q, m3RotateVec3(turns[0], pose->p));
+        float deepest = 0.0f;
+        for (int32_t k = 0; k < m.pointCount; ++k)
+        {
+            deepest = m3MinF(deepest, m.points[k].separation);
+        }
+        CHECK(fabsf(deepest + beams[i].depth) < 0.002f, "as deep as the beams cross");
+    }
+    m3DestroyWorld(world);
+}
+
 int main(void)
 {
+    TestAskewBeamsCross();
     TestFlatBoxesOnAWideFloor();
     TestBeamsCrossOnTheirEdges();
     TestSphereKernels();
