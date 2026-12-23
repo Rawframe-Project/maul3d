@@ -561,6 +561,15 @@ static const PairCollider s_colliders[M3_SHAPE_TYPE_COUNT][M3_SHAPE_TYPE_COUNT] 
                              {CollideHeightFieldPair}},
 };
 
+m3Manifold m3CollidePair(m3World* world, int32_t shapeA, int32_t shapeB)
+{
+    m3Manifold fresh;
+    uint8_t typeA = world->shapes.shapeType[shapeA];
+    uint8_t typeB = world->shapes.shapeType[shapeB];
+    s_colliders[typeA][typeB].collide(world, &fresh, shapeA, shapeB);
+    return fresh;
+}
+
 // The previous step's manifold for a key, or -1. The old keys are sorted
 // (canonical order), so the lookup is a binary search.
 static int32_t FindOld(const uint64_t* oldKeys, int32_t oldCount, uint64_t key)
@@ -591,10 +600,7 @@ static int32_t FindOld(const uint64_t* oldKeys, int32_t oldCount, uint64_t key)
 static m3Manifold Rebuild(m3World* world, int32_t shapeA, int32_t shapeB,
                           const m3Manifold* previous)
 {
-    m3Manifold fresh;
-    uint8_t typeA = world->shapes.shapeType[shapeA];
-    uint8_t typeB = world->shapes.shapeType[shapeB];
-    s_colliders[typeA][typeB].collide(world, &fresh, shapeA, shapeB);
+    m3Manifold fresh = m3CollidePair(world, shapeA, shapeB);
     if (fresh.pointCount > 0 && previous != NULL)
     {
         // The central friction payload carries with the PAIR, not with

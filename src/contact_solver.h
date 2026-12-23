@@ -16,9 +16,10 @@
 
 // The constraints of the pairs the step solves, in pair order; their number,
 // or -1 on a scratch stall. Behind them, up to listed, stand the pairs set
-// aside at level seams (contact_seams.h), of which only manifoldIndex is
+// aside, at level seams (contact_seams.h) or as their shapes pass each other
+// within the step dt (contact_ahead.h), of which only manifoldIndex is
 // written.
-int32_t m3PrepareContacts(m3World* world, m3ContactConstraint* constraints, float h,
+int32_t m3PrepareContacts(m3World* world, m3ContactConstraint* constraints, float h, float dt,
                           int32_t* listed);
 
 // Colors the prepared constraints. Returns false on a scratch stall.

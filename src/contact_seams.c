@@ -37,7 +37,7 @@ typedef struct SeamContacts
 {
     int32_t* first; // per shape, or -1
     int32_t* next;  // per listed contact, or -1
-    int32_t* pairs; // per listed contact
+    int32_t* pairs; // per listed contact, or ~pair of shapes that pass each other
 } SeamContacts;
 
 // A contact seen from its ground.
@@ -297,7 +297,7 @@ M3_NODISCARD static bool Gather(m3World* world, const m3ContactConstraint* const
         GroundContact g;
         out->next[i] = -1;
         out->pairs[i] = constraints[i].manifoldIndex;
-        if (ReadGroundContact(world, out->pairs[i], &g))
+        if (out->pairs[i] >= 0 && ReadGroundContact(world, out->pairs[i], &g))
         {
             KeepContact(world, out, g.shape, i);
         }
@@ -364,8 +364,9 @@ int32_t m3SetLevelSeamsAside(m3World* world, m3ContactConstraint* constraints, i
     int32_t aside = count; // filled from the end
     for (int32_t i = 0; i < count; ++i)
     {
-        int32_t pair = seams.pairs[i];
-        if (IsLevelEdge(world, &seams, pair))
+        bool passes = seams.pairs[i] < 0;
+        int32_t pair = passes ? ~seams.pairs[i] : seams.pairs[i];
+        if (passes || IsLevelEdge(world, &seams, pair))
         {
             ForgetImpulses(&world->contacts.manifolds[pair]);
             constraints[--aside].manifoldIndex = pair;

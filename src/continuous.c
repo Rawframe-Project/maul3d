@@ -544,8 +544,8 @@ M3_NODISCARD static bool Listed(const m3ContactConstraint* list, int32_t from, i
 }
 
 // Whether the step found two shapes touching and has them neither among the
-// contacts it solved nor among those a level seam set aside: the host's
-// pre-solve callback let them pass, as a one-way platform does.
+// contacts it solved nor among those it set aside: the host's pre-solve
+// callback let them pass, as a one-way platform does.
 M3_NODISCARD static bool Vetoed(const Sweeper* sw, int32_t shapeA, int32_t shapeB)
 {
     const m3Contacts* contacts = &sw->world->contacts;

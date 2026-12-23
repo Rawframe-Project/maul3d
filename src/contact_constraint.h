@@ -84,7 +84,7 @@ typedef struct m3ContactPlan
 {
     m3ContactConstraint* constraints;
     int32_t count;
-    int32_t listed; // behind count, up to here: pairs set aside at level seams
+    int32_t listed; // behind count, up to here: pairs set aside, at level seams or passing
     m3SolverColoring coloring;
     struct m3ContactBlock* blocks;            // NULL: scalar rows only
     int32_t blockStarts[M3_GRAPH_COLORS + 1]; // per color, then the end

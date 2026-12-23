@@ -158,7 +158,9 @@ A draw changes nothing in the world.
   The counters are deterministic; the times are not.
 - `m3Body_GetContactData` and `m3Shape_GetContactData` answer "what
   touches me": each touching contact in a fixed order, with its world
-  points, separations and the last step's normal impulses.
+  points, separations and the last step's normal impulses. Shapes up to
+  2 cm apart have one too, with a separation above zero. If they were
+  about to meet in the last step, its normal is the one they meet with.
 - `m3World_GetBodies` and `m3World_GetJoints` list every live body and
   joint in slot order.
 
