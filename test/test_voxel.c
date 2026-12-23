@@ -1162,10 +1162,45 @@ static void TestSensorCrossesABorder(void)
     m3DestroyWorld(world);
 }
 
+// A floor of one layer goes on in the next chunk with four. The side of the
+// thick part is open below the thin one, but at the top there is no edge:
+// what comes over the border fast stays down, wherever its steps end.
+static void TestThinFloorMeetsAThickOne(void)
+{
+    static uint8_t thin[M3_VOXEL_COUNT];
+    static uint8_t thick[M3_VOXEL_COUNT];
+    FillSlab(thick, 4);
+    for (int32_t v = 0; v < M3_VOXEL_COUNT; ++v)
+    {
+        thin[v] = v / M3_VOXEL_DIM % M3_VOXEL_DIM == 3 ? 1 : 0;
+    }
+    for (int32_t i = 0; i < 48; ++i)
+    {
+        m3World* world = SmallWorld();
+        const int32_t low[3] = {0, 0, 0};
+        const int32_t high[3] = {1, 0, 0};
+        AddChunkAt(world, low, thin);
+        AddChunkAt(world, high, thick);
+        float radius = i / 3 % 2 == 0 ? 0.12f : 0.18f;
+        m3Pos3 at = {3.0 + 0.02 * (i / 6), 1.0 + (double)radius, 2.1};
+        m3BodyId body = AddSmall(world, i % 3, radius, at, 0.0f);
+        m3Body_SetLinearVelocity(world, body, (m3Vec3){10.0f, 0.0f, 0.0f});
+        double top = at.y;
+        for (int32_t k = 0; k < 20; ++k)
+        {
+            (void)m3World_Step(world, 1.0f / 60.0f, 4);
+            top = fmax(top, m3Body_GetPosition(world, body).y);
+        }
+        CHECK(top - at.y < 0.001, "nothing is thrown up where a floor gets thicker");
+        CHECK(m3Body_GetLinearVelocity(world, body).x > 9.99f, "and nothing is slowed down");
+        m3DestroyWorld(world);
+    }
+}
+
 // Bodies set into 5 x 3 x 5 whole chunks, up to a whole chunk below the
 // top, where the chunk that holds them has no open face: they come out on
-// top, a crate with all of itself. Where chunks meet, two or four hold a
-// body's middle or none, as each rounds it.
+// top, a crate with all of itself. Where chunks meet, one of them has a
+// body's middle, however each rounds it.
 static void TestBuriedBodiesComeOut(void)
 {
     static uint8_t voxels[M3_VOXEL_COUNT];
@@ -2299,6 +2334,7 @@ int main(void)
     TestFloorEndsAtADeeperWall();
     TestMiddleBetweenTwoChunks();
     TestSensorCrossesABorder();
+    TestThinFloorMeetsAThickOne();
     TestBuriedBodiesComeOut();
     TestPitWhereFourChunksMeet();
     TestPlankLeansOverTheEnd();

@@ -162,6 +162,52 @@ M3_NODISCARD static bool OnSurface(const m3World* world, int32_t slot, const m3M
     return open;
 }
 
+// Whether a place on a box is where the normal leans over solid: at a side of
+// the box that the normal leans to, with a filled cell on the other side of
+// it. behind is the place moved a margin into the box.
+M3_NODISCARD static bool SolidBeside(const m3World* world, int32_t slot, m3Vec3 place,
+                                     m3Vec3 behind, m3Vec3 n, float margin)
+{
+    const float lean = 0.001f;
+    float step = 2.0f * margin;
+    bool solid = false;
+    if (m3AbsF(n.x) > lean && (place.x - behind.x) * n.x > 0.0f)
+    {
+        m3Vec3 beside = {behind.x + (n.x > 0.0f ? step : -step), behind.y, behind.z};
+        solid = FilledAt(world, slot, beside);
+    }
+    if (m3AbsF(n.y) > lean && (place.y - behind.y) * n.y > 0.0f)
+    {
+        m3Vec3 beside = {behind.x, behind.y + (n.y > 0.0f ? step : -step), behind.z};
+        solid = solid || FilledAt(world, slot, beside);
+    }
+    if (m3AbsF(n.z) > lean && (place.z - behind.z) * n.z > 0.0f)
+    {
+        m3Vec3 beside = {behind.x, behind.y, behind.z + (n.z > 0.0f ? step : -step)};
+        solid = solid || FilledAt(world, slot, beside);
+    }
+    return solid;
+}
+
+// Whether a contact leans over an edge of a box where the solid goes on, at
+// every point. There is no edge then, and the box that goes on there meets
+// the body straight.
+M3_NODISCARD static bool LeansOverSolid(const m3World* world, int32_t slot, const m3Manifold* m,
+                                        m3Vec3 lo, m3Vec3 hi)
+{
+    float margin = 0.01f * world->voxels.voxelData[slot].cellSize;
+    bool solid = true;
+    for (int32_t k = 0; k < m->pointCount && solid; ++k)
+    {
+        m3Vec3 p = m->points[k].anchorA;
+        m3Vec3 behind = {m3ClampF(p.x, lo.x + margin, hi.x - margin),
+                         m3ClampF(p.y, lo.y + margin, hi.y - margin),
+                         m3ClampF(p.z, lo.z + margin, hi.z - margin)};
+        solid = SolidBeside(world, slot, p, behind, m->normal, margin);
+    }
+    return solid;
+}
+
 static float DeepestOf(const m3Manifold* m)
 {
     float deepest = 3.4e38f;
@@ -203,7 +249,7 @@ static m3Manifold CollideVoxelBox(const m3World* world, int32_t slot, const Voxe
             {
                 off = true;
             }
-            else if (DeepestOf(&m) < DeepestOf(&best))
+            else if (DeepestOf(&m) < DeepestOf(&best) && !LeansOverSolid(world, slot, &m, lo, hi))
             {
                 best = m;
             }
