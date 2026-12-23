@@ -20,7 +20,7 @@ Five scenes pin simulation results. `STACK`, `ROLLBACK` and `JOURNAL` do the sam
 |---|---|---|
 | `STACK` | A sphere pyramid with droppers, a column of every convex family, a compound with offset children, a triangle-mesh ramp, a height-field bowl, and every joint kind with its springs, motors and limits switched on. | A four-worker twin must match the serial run, and a warm world must step without allocating. |
 | `DESTRUCTION` | A voxel wall with crates on its rim, carved by a box edit and by an explosion; the islands it splits into fracture away. | |
-| `VEHICLES` | A car with a gearbox driving a circle, a character climbing voxel stairs, cloth and a jelly in gusting wind, and crates in moving water. | |
+| `VEHICLES` | A car with a gearbox driving a circle, a character climbing voxel stairs, cloth and a jelly in gusting wind, crates in moving water, and a boat, a barrel and a buoy on waves the scene makes itself. | |
 | `ROLLBACK` | The tour (below), snapshotted halfway. | After a restore the rerun must land on the same bits, a re-snapshot must be byte-equal, and a different continuation must diverge. |
 | `JOURNAL` | The tour, then a seeded random walk of creates, joints, impulses, destroys, voxel edits and explosions, all recorded from the world's birth. | The replay into a fresh world and the same session on four workers must both land on the recorded bits. |
 

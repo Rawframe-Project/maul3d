@@ -739,6 +739,65 @@ static void AddFieldCar(m3World* world)
     m3Vehicle_SetCommands(world, car, 0.2f, 0.0f, 0.0f);
 }
 
+// Bodies on waves the scene makes itself, pushed by what
+// m3Shape_GetSubmergedPart answers: a long hull in four slices, a barrel
+// that is a capsule, and a ball.
+typedef struct Fleet
+{
+    m3BodyId bodies[3];
+    m3ShapeId shapes[3];
+} Fleet;
+
+static Fleet AddFleet(m3World* world)
+{
+    m3ShapeDef sd = m3DefaultShapeDef();
+    sd.density = 450.0f;
+    m3Vec3 points[12];
+    for (int32_t i = 0; i < 12; ++i)
+    {
+        float along = (float)(i % 6);
+        float side = i < 6 ? -1.0f : 1.0f;
+        points[i] = (m3Vec3){-3.0f + 1.2f * along, i % 2 != 0 ? 0.5f : -0.5f,
+                             side * (i % 2 != 0 ? 1.0f : 0.6f)};
+    }
+    m3Capsule barrel = {{-0.6f, 0.0f, 0.0f}, {0.6f, 0.1f, 0.0f}, 0.35f};
+    m3Sphere ball = {{0.0f, 0.0f, 0.0f}, 0.4f};
+    Fleet f;
+    for (int32_t i = 0; i < 3; ++i)
+    {
+        f.bodies[i] = AddBody(world, m3_dynamicBody, 6.0 * (double)i, 3.0, -40.0);
+    }
+    f.shapes[0] = NewHullShape(world, f.bodies[0], &sd, points, 12);
+    f.shapes[1] = NewCapsuleShape(world, f.bodies[1], &sd, &barrel);
+    f.shapes[2] = NewSphereShape(world, f.bodies[2], &sd, &ball);
+    return f;
+}
+
+static void PushFleet(m3World* world, const Fleet* f, float time)
+{
+    for (int32_t i = 0; i < 6; ++i)
+    {
+        int32_t b = i < 4 ? 0 : i - 3; // four slices, then the other two
+        m3Slab slab = {m3Body_GetPosition(world, f->bodies[b]),
+                       m3Body_GetWorldVector(world, f->bodies[b], (m3Vec3){1.0f, 0.0f, 0.0f}),
+                       (float)i - 2.0f + (i == 0 ? -9.0f : 0.0f),
+                       (float)i - 1.0f + (i == 3 ? 9.0f : 0.0f)};
+        m3CosSin wave =
+            m3ComputeCosSin(0.5f * ((float)slab.origin.x + (float)(i < 4 ? i : 0)) - time);
+        m3Pos3 surface = {slab.origin.x, 3.0 + (double)(0.3f * wave.s), slab.origin.z};
+        m3SubmergedPart part;
+        CHECK(m3Shape_GetSubmergedPart(world, f->shapes[b], surface,
+                                       (m3Vec3){-0.15f * wave.c, 1.0f, 0.0f}, i < 4 ? &slab : NULL,
+                                       &part) == m3_success,
+              "the fleet asks for its part below");
+        m3Vec3 v = m3Body_GetWorldPointVelocity(world, f->bodies[b], part.center);
+        m3Vec3 push = {-300.0f * part.volume * v.x,
+                       10000.0f * part.volume - 200.0f * part.area * v.y,
+                       -300.0f * part.volume * v.z};
+        m3Body_ApplyForceAtPoint(world, f->bodies[b], push, part.center);
+    }
+}
+
 static uint64_t SceneVehicles(void)
 {
     m3World* world = MakeWorld(0);
@@ -747,10 +806,17 @@ static uint64_t SceneVehicles(void)
     AddFieldCar(world);
     StepN(world, 60);
     m3Vehicle_SetCommands(world, cast.car, 0.6f, 0.8f, 0.0f);
+    Fleet fleet = AddFleet(world);
     for (int32_t i = 0; i < 240; ++i)
     {
+        PushFleet(world, &fleet, DT * (float)i);
         m3Character_Move(world, cast.hero, (m3Vec3){0.03f, -0.03f, 0.0f});
         (void)m3World_Step(world, DT, 4);
+    }
+    for (int32_t i = 0; i < 3; ++i)
+    {
+        m3Pos3 p = m3Body_GetPosition(world, fleet.bodies[i]);
+        CHECK(p.y > 2.0 && p.y < 4.0, "the fleet floats");
     }
     uint64_t hash = m3World_Hash(world);
     m3DestroyWorld(world);

@@ -57,7 +57,7 @@ The world calls host code in four places: the task hooks during a step, the pre-
 `tools/modules.txt` declares which module may include which, and `tools/check_modules.py` keeps the graph one-way.
 
 - **World and state:** `world.c` (creation, settings), `world_state.c` (the pools and the state table, which also drives the hash), `world_hash.c`, `world_stats.c` (counters, memory, profile), `world_events.c`, `misuse.c` (refusals and host code), `allocator.c` (the one file that reaches `malloc`), `step_scratch.c`.
-- **Objects:** `body*.c`, `shape*.c`, `joint*.c` (one file per joint type, the creates in `joint_create.c` and the run-time parameters in `*_params.c`), `character.c`, `vehicle*.c`, `softbody*.c`, `water.c`, `voxel*.c` and `destruction.c` (edits, fracture and explosions).
+- **Objects:** `body*.c`, `shape*.c`, `joint*.c` (one file per joint type, the creates in `joint_create.c` and the run-time parameters in `*_params.c`), `character.c`, `vehicle*.c`, `softbody*.c`, `water.c`, `submerged.c` (the part of a shape below a plane), `voxel*.c` and `destruction.c` (edits, fracture and explosions).
 - **Collision:** `dynamic_tree.c` and `broad_phase.c`, `key_sort.c`, `narrowphase.c`, `manifold*.c`, `triangle_contact.c`, `distance.c`, `hull.c` and `quickhull.c`, `mesh_bvh.c`, `continuous.c`.
 - **Solver:** `solver.c` (the step's order), `contact_prepare.c`, `contact_ahead.c` (the direction two bodies will meet in), `contact_seams.c` (edges level with the floor), `contact_solver.c`, `contact_kernel.c` (the SIMD lanes), `joint_solver.c`, `joint_row.c`, `island.c`, `integrate.c`, `rigid_flow.c`, `parallel.c` (the task hooks).
 - **Queries:** `query*.c`, `raycast.c`, `shape_cast.c`, `mover.c`, `draw.c`.

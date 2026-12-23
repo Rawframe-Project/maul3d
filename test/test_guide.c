@@ -64,6 +64,122 @@ static void TestWaterPool(void)
     m3DestroyWorld(world);
 }
 
+// water.md: the sea a game makes itself.
+// The game's own sea: the height of a wave at a point, and the way its
+// surface faces there.
+static m3Pos3 WaveAt(m3Pos3 at, float time, m3Vec3* upOut)
+{
+    const float height = 0.25f; // meters, up and down from y = 0
+    const float turn = 0.4f;    // radians a meter: waves of 16 m
+    m3CosSin wave = m3ComputeCosSin(turn * (float)at.x - 1.5f * time);
+    *upOut = (m3Vec3){-height * turn * wave.c, 1.0f, 0.0f};
+    return (m3Pos3){at.x, (double)(height * wave.s), at.z};
+}
+
+// Pushes a body of one shape with that sea. Called before each step.
+static void FloatBody(m3World* world, m3BodyId body, m3ShapeId shape, float time, float dt)
+{
+    m3Vec3 up;
+    m3Pos3 surface = WaveAt(m3Body_GetPosition(world, body), time, &up);
+    m3SubmergedPart part;
+    if (m3Shape_GetSubmergedPart(world, shape, surface, up, NULL, &part) != m3_success)
+    {
+        return;
+    }
+    float wet = part.wholeVolume > 0.0f ? part.volume / part.wholeVolume : 0.0f;
+    m3Body_SetAngularDamping(world, body, 1.0f * wet); // slows the spin
+    if (part.volume > 0.0f)
+    {
+        // The lift: the weight of the water that would be there.
+        m3Vec3 lift = m3MulSV3(-1000.0f * part.volume, m3World_GetGravity(world));
+        m3Body_ApplyForceAtPoint(world, body, lift, part.center);
+        // The drag toward the current, against the velocity after the step.
+        m3Vec3 current = {0.5f, 0.0f, 0.0f};
+        m3Vec3 v = m3Body_GetLinearVelocity(world, body);
+        float rate = 2.0f * wet;
+        float k = m3Body_GetMass(world, body) * rate / (1.0f + rate * dt);
+        m3Vec3 drag = {k * (current.x - v.x), k * (current.y - v.y), k * (current.z - v.z)};
+        m3Body_ApplyForce(world, body, drag);
+    }
+}
+
+// The lift on a long hull in slices along its keel. Called before each step.
+static void FloatBoat(m3World* world, m3BodyId body, m3ShapeId hull, float length, float time)
+{
+    enum
+    {
+        SLICES = 4
+    };
+    m3Slab slab;
+    slab.origin = m3Body_GetPosition(world, body);
+    slab.axis = m3Body_GetWorldVector(world, body, (m3Vec3){1.0f, 0.0f, 0.0f});
+    for (int32_t i = 0; i < SLICES; ++i)
+    {
+        slab.low = length * ((float)i / (float)SLICES - 0.5f);
+        slab.high = length * ((float)(i + 1) / (float)SLICES - 0.5f);
+        float middle = 0.5f * (slab.low + slab.high);
+        m3Pos3 over = slab.origin;
+        over.x += (double)(middle * slab.axis.x);
+        over.y += (double)(middle * slab.axis.y);
+        over.z += (double)(middle * slab.axis.z);
+        m3Vec3 up;
+        m3Pos3 surface = WaveAt(over, time, &up);
+        m3SubmergedPart part;
+        if (m3Shape_GetSubmergedPart(world, hull, surface, up, &slab, &part) == m3_success &&
+            part.volume > 0.0f)
+        {
+            m3Vec3 lift = m3MulSV3(-1000.0f * part.volume, m3World_GetGravity(world));
+            m3Body_ApplyForceAtPoint(world, body, lift, part.center);
+        }
+    }
+}
+
+// water.md: the sea carries a crate, a barrel and a boat. Each rides the
+// waves at the depth its density gives, and the crate goes with the current.
+static void TestOwnSea(void)
+{
+    m3BodyId crate;
+    m3World* world = FloorWorld(&crate);
+    m3ShapeId crateShape;
+    CHECK(m3Body_GetShapes(world, crate, &crateShape, 1) == 1, "the crate has its box");
+    m3BodyDef def = m3DefaultBodyDef();
+    def.type = m3_dynamicBody;
+    def.position = (m3Pos3){0.0, 0.0, 20.0};
+    m3BodyId boat = NewBody(world, &def);
+    m3ShapeDef shapeDef = m3DefaultShapeDef();
+    shapeDef.density = 500.0f;
+    m3ShapeId hull = NewBoxShape(world, boat, &shapeDef, (m3Vec3){5.0f, 0.75f, 1.5f});
+    m3Body_SetLinearDamping(world, boat, 1.0f);
+    m3Body_SetAngularDamping(world, boat, 1.0f);
+
+    const float dt = 1.0f / 60.0f;
+    double crateOff = 0.0;
+    double boatOff = 0.0;
+    double tilt = 0.0;
+    for (int32_t i = 0; i < 1200; ++i)
+    {
+        float time = (float)i * dt;
+        FloatBody(world, crate, crateShape, time, dt);
+        FloatBoat(world, boat, hull, 10.0f, time);
+        (void)m3World_Step(world, dt, 4);
+        if (i >= 600)
+        {
+            m3Vec3 up;
+            m3Pos3 p = m3Body_GetPosition(world, crate);
+            // A crate of 400 kg/m3 has two fifths of its 60 cm below.
+            crateOff = fmax(crateOff, fabs(p.y - WaveAt(p, time + dt, &up).y - 0.06));
+            boatOff = fmax(boatOff, fabs(m3Body_GetPosition(world, boat).y));
+            m3Vec3 keel = m3Body_GetWorldVector(world, boat, (m3Vec3){1.0f, 0.0f, 0.0f});
+            tilt = fmax(tilt, fabs((double)keel.y));
+        }
+    }
+    double x = m3Body_GetPosition(world, crate).x;
+    CHECK(crateOff < 0.12, "the crate rides the waves at its depth");
+    CHECK(x > 7.0 && x < 12.0, "and goes with the current");
+    CHECK(boatOff < 0.3 && tilt > 0.02 && tilt < 0.2, "the boat pitches with the waves");
+    m3DestroyWorld(world);
+}
+
 // A world with a floor plane at y = 0.
 static m3World* FlatWorld(void)
 {
@@ -582,6 +698,7 @@ int main(void)
     TestDoorHinge();
     TestPairsDropped();
     TestWaterPool();
+    TestOwnSea();
     TestCharacterWalk();
     TestRope();
     TestCar();
