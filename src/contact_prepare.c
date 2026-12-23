@@ -5,7 +5,9 @@
 // the surface material the pair wears, and each constraint's rows at
 // the step's starting pose.
 
+#include "contact_seams.h"
 #include "contact_solver.h"
+#include "contact_surface.h"
 #include "manifold.h"
 #include "solver_math.h"
 #include "world_internal.h"
@@ -97,48 +99,6 @@ M3_NODISCARD static bool Vetoed(m3World* world, const m3Manifold* manifold, uint
     return true;
 }
 
-typedef struct Surface
-{
-    float friction;
-    float restitution;
-    float rolling;
-    m3Vec3 velocity;
-} Surface;
-
-// A shape's surface. A mesh with materials wears the entry of the
-// struck triangle's group, carried in the first point's flags (points
-// are in canonical order, and welded points share a face); a group out
-// of range, as a hostile restored manifold could hold, falls to group 0.
-static Surface ShapeSurface(const m3World* world, int32_t shape, const m3Manifold* manifold)
-{
-    Surface s = {world->shapes.shapeFriction[shape], world->shapes.shapeRestitution[shape],
-                 world->shapes.shapeRollingResistance[shape], world->shapes.shapeSurfaceVel[shape]};
-    if (world->shapes.shapeType[shape] == (uint8_t)m3_meshShape)
-    {
-        const m3MeshData* mesh = &world->meshes.meshData[world->shapes.shapeMeshIndex[shape]];
-        if (mesh->materialCount > 0)
-        {
-            int32_t group = manifold->points[0].flags >> 12;
-            const m3MeshSurfaceMaterial* m =
-                &mesh->materials[group < mesh->materialCount ? group : 0];
-            s = (Surface){m->friction, m->restitution, m->rollingResistance, m->surfaceVelocity};
-        }
-    }
-    else if (world->shapes.shapeType[shape] == (uint8_t)m3_heightFieldShape)
-    {
-        // A painted height field's cells, likewise.
-        const m3HeightFieldData* hf =
-            &world->heightFields.hfData[world->shapes.shapeHfIndex[shape]];
-        if (hf->materialCount > 0)
-        {
-            int32_t group = manifold->points[0].flags >> 12;
-            const m3MeshSurfaceMaterial* m = &hf->materials[group < hf->materialCount ? group : 0];
-            s = (Surface){m->friction, m->restitution, m->rollingResistance, m->surfaceVelocity};
-        }
-    }
-    return s;
-}
-
 // Friction mixes by geometric mean, restitution by maximum, rolling
 // resistance by maximum times the larger body extent (the lever that
 // turns the dimensionless knob into a torque). Friction drives B's
@@ -147,8 +107,8 @@ static Surface ShapeSurface(const m3World* world, int32_t shape, const m3Manifol
 static void PrepareMaterial(const m3World* world, m3ContactConstraint* c,
                             const m3Manifold* manifold, int32_t shapeA, int32_t shapeB)
 {
-    Surface a = ShapeSurface(world, shapeA, manifold);
-    Surface b = ShapeSurface(world, shapeB, manifold);
+    m3Surface a = m3ContactSurface(world, shapeA, manifold);
+    m3Surface b = m3ContactSurface(world, shapeB, manifold);
     c->friction = sqrtf(a.friction * b.friction);
     c->restitution = m3MaxF(a.restitution, b.restitution);
     c->rollingResistance =
@@ -345,12 +305,10 @@ static void PrepareConstraint(const m3World* world, m3ContactConstraint* c, int3
     HoldWarmStart(c);
 }
 
-int32_t m3PrepareContacts(m3World* world, m3ContactConstraint* constraints, float h)
+// Lists the pairs the step solves, in pair order. Of each constraint only
+// manifoldIndex is written.
+static int32_t ListContacts(m3World* world, m3ContactConstraint* constraints)
 {
-    m3Softness soft[2] = {
-        m3MakeSoft(world->contactHertz, world->contactDampingRatio, h),
-        m3MakeSoft(2.0f * world->contactHertz, world->contactDampingRatio, h),
-    };
     int32_t count = 0;
     for (int32_t i = 0; i < world->contacts.pairCount; ++i)
     {
@@ -371,10 +329,26 @@ int32_t m3PrepareContacts(m3World* world, m3ContactConstraint* constraints, floa
         {
             continue;
         }
-        PrepareConstraint(world, constraints + count, i, soft);
+        constraints[count].manifoldIndex = i;
         count += 1;
     }
     // Recorded vetoes cover exactly this step.
     world->contacts.replayVetoCount = 0;
+    return count;
+}
+
+int32_t m3PrepareContacts(m3World* world, m3ContactConstraint* constraints, float h,
+                          int32_t* listed)
+{
+    m3Softness soft[2] = {
+        m3MakeSoft(world->contactHertz, world->contactDampingRatio, h),
+        m3MakeSoft(2.0f * world->contactHertz, world->contactDampingRatio, h),
+    };
+    *listed = ListContacts(world, constraints);
+    int32_t count = m3SetLevelSeamsAside(world, constraints, *listed);
+    for (int32_t i = 0; i < count; ++i)
+    {
+        PrepareConstraint(world, constraints + i, constraints[i].manifoldIndex, soft);
+    }
     return count;
 }

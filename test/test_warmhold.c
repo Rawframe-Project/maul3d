@@ -171,7 +171,8 @@ static void TestHoldOnContacts(void)
         m3DestroyWorld(world);
         return;
     }
-    CHECK(m3PrepareContacts(world, prepared, s_dt / 4.0f) == 1, "the contact prepares");
+    int32_t listed = 0;
+    CHECK(m3PrepareContacts(world, prepared, s_dt / 4.0f, &listed) == 1, "the contact prepares");
     const m3ContactConstraint* c = &prepared[0];
     double scale = (double)c->points[0].normalImpulse / (double)manifold->points[0].normalImpulse;
     CHECK(scale > 0.0 && scale < 1.0e-6, "the hold scales the loaded impulses down");
@@ -189,6 +190,38 @@ static void TestHoldOnContacts(void)
     free(prepared);
 
     StepsOnFinite(&scene, "WARM_CONTACTS", M3_GOLDEN_WARM_CONTACTS);
+    m3DestroyWorld(world);
+}
+
+// A ball beside a seam touches two tiles. Prepare solves the one under it
+// and sets the other's edge aside behind it in the list, where the sweep
+// tells it from a pair the host has vetoed.
+static void TestLevelSeamSetAside(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3BodyId floor = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        sd.localPosition = (m3Vec3){i == 0 ? -1.0f : 1.0f, -0.5f, 0.0f};
+        NewBoxShape(world, floor, &sd, (m3Vec3){1.0f, 0.5f, 1.0f});
+    }
+    bd.type = m3_dynamicBody;
+    bd.position = (m3Pos3){0.05, 0.3, 0.0};
+    sd = m3DefaultShapeDef();
+    m3Sphere ball = {{0.0f, 0.0f, 0.0f}, 0.3f};
+    NewSphereShape(world, NewBody(world, &bd), &sd, &ball);
+    (void)m3World_Step(world, s_dt, 4);
+    CHECK(world->contacts.pairCount == 2, "the ball touches both tiles");
+    m3ContactConstraint prepared[2];
+    memset(prepared, 0, sizeof(prepared));
+    int32_t listed = 0;
+    CHECK(m3PrepareContacts(world, prepared, s_dt / 4.0f, &listed) == 1, "one is solved");
+    CHECK(listed == 2, "and both are listed");
+    CHECK(prepared[0].manifoldIndex == 1 && prepared[1].manifoldIndex == 0,
+          "the tile below first, the edge beside behind it");
     m3DestroyWorld(world);
 }
 
@@ -297,6 +330,7 @@ int main(void)
 {
     TestHoldAtItsEdges();
     TestHoldOnContacts();
+    TestLevelSeamSetAside();
     TestHoldOnJoints();
     TestHeaviestAgainstKinematicRoundTrip();
     if (s_failures == 0)

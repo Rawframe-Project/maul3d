@@ -609,16 +609,152 @@ void m3DeepPointInHull(const m3HullData* hull, m3Vec3 q, m3Vec3* normalOut, floa
     *onHullOut = m3Sub3(q, m3MulSV3(bestD, hull->faceNormals[best]));
 }
 
+// The contact of a segment clear of the hull along the line between the two
+// nearest points, for one that is nearest to an edge or a corner. A segment
+// that lies along an edge touches it at both ends of their overlap.
+static m3Manifold SegmentBesideHull(const m3HullData* hull, m3Vec3 p1, m3Vec3 p2, float radius,
+                                    const m3DistanceOutput* nearest)
+{
+    const float linearSlop = 0.005f;
+    m3Manifold manifold;
+    memset(&manifold, 0, sizeof(manifold));
+    if (nearest->distance - radius > M3_SPECULATIVE_DISTANCE)
+    {
+        return manifold;
+    }
+    m3Vec3 n = nearest->normal;
+    m3Vec3 d = m3Sub3(p2, p1);
+    float top = m3Dot3(n, nearest->pointA) - 0.1f * linearSlop;
+    manifold.normal = n;
+    for (int32_t e = 0; e < hull->edgeCount && manifold.pointCount < 2; e += 2)
+    {
+        m3Vec3 a = hull->vertices[hull->edges[e].origin];
+        m3Vec3 b = hull->vertices[hull->edges[e + 1].origin];
+        m3Vec3 along = m3Sub3(b, a);
+        float slope = m3Dot3(d, along);
+        if (m3Dot3(n, a) < top || m3Dot3(n, b) < top || slope == 0.0f)
+        {
+            continue;
+        }
+        // Where the segment passes the edge's two ends.
+        float atA = m3Dot3(m3Sub3(a, p1), along) / slope;
+        float atB = m3Dot3(m3Sub3(b, p1), along) / slope;
+        float ends[2] = {m3MaxF(m3MinF(atA, atB), 0.0f), m3MinF(m3MaxF(atA, atB), 1.0f)};
+        manifold.pointCount = 0;
+        for (int32_t k = 0; k < 2 && ends[0] < ends[1]; ++k)
+        {
+            m3Vec3 on = m3Add3(p1, m3MulSV3(ends[k], d));
+            float t = m3Dot3(m3Sub3(on, a), along) / m3Dot3(along, along);
+            m3Vec3 edge = m3Add3(a, m3MulSV3(t, along));
+            m3Vec3 gap = m3Sub3(on, edge);
+            float separation = m3Dot3(gap, n);
+            m3Vec3 off = m3Sub3(gap, m3MulSV3(separation, n));
+            if (separation - radius > M3_SPECULATIVE_DISTANCE ||
+                m3Dot3(off, off) > linearSlop * linearSlop)
+            {
+                continue;
+            }
+            m3ManifoldPoint* point = &manifold.points[manifold.pointCount];
+            point->anchorA = edge;
+            point->anchorB = m3Sub3(on, m3MulSV3(radius, n));
+            point->separation = separation - radius;
+            point->id = (uint16_t)(0x4000u | ((uint32_t)e << 1) | (uint32_t)k);
+            manifold.pointCount += 1;
+        }
+    }
+    if (manifold.pointCount < 2)
+    {
+        manifold.pointCount = 1;
+        manifold.points[0].anchorA = nearest->pointA;
+        manifold.points[0].anchorB = m3Sub3(nearest->pointB, m3MulSV3(radius, n));
+        manifold.points[0].separation = nearest->distance - radius;
+        manifold.points[0].id = 0x2000u;
+    }
+    return manifold;
+}
+
+// Whether a direction is within about a degree of an edge's.
+M3_NODISCARD static bool RunsAlong(const m3HullData* hull, int32_t edge, m3Vec3 d)
+{
+    m3Vec3 e = m3Sub3(hull->vertices[hull->edges[edge + 1].origin],
+                      hull->vertices[hull->edges[edge].origin]);
+    m3Vec3 across = m3Cross3(e, d);
+    return m3Dot3(across, across) < 4.0e-4f * m3Dot3(e, e) * m3Dot3(d, d);
+}
+
+// Checks the contact an axis gave a segment. The axes speak for the faces and
+// for edges the segment crosses. One clear of the hull can also be nearest
+// to an edge or a corner with an end, or reach past a face with the end that
+// touches: then no point of the contact lies where they touch, and the
+// nearest points give it. separation is that of the segment on the axis;
+// past says that the contact is one point that can lie off the place: past
+// a face's sides, or anywhere along an edge the segment runs along.
+static m3Manifold NearestOf(const m3HullData* hull, m3Vec3 p1, m3Vec3 p2, float radius,
+                            float separation, bool past, const m3Manifold* found)
+{
+    const float linearSlop = 0.005f;
+    float deepest = FLT_MAX;
+    for (int32_t k = 0; k < found->pointCount; ++k)
+    {
+        deepest = m3MinF(deepest, found->points[k].separation);
+    }
+    // At the axis' own separation the point is exact, and a segment in the
+    // hull has the axis for its way out.
+    bool exact = !past && deepest <= separation - radius + 0.1f * linearSlop;
+    if (exact || separation < 0.1f * linearSlop)
+    {
+        return *found;
+    }
+    m3Vec3 segment[2] = {p1, p2};
+    m3DistanceInput input;
+    input.proxyA = (m3DistanceProxy){hull->vertices, hull->vertexCount, 0.0f};
+    input.proxyB = (m3DistanceProxy){segment, 2, 0.0f};
+    input.q = (m3Quat){0.0f, 0.0f, 0.0f, 1.0f};
+    input.p = (m3Vec3){0.0f, 0.0f, 0.0f};
+    input.useRadii = false;
+    m3DistanceOutput nearest = m3ShapeDistance(&input);
+    // Up to 11 degrees off a face keeps its points, which hold a capsule that
+    // lies on it and hangs over its edge.
+    bool holds = !past && m3AbsF(deepest - (nearest.distance - radius)) <= 0.2f * linearSlop &&
+                 m3Dot3(nearest.normal, found->normal) >= 0.98f;
+    if (holds || !(nearest.distance > 0.0f))
+    {
+        return *found;
+    }
+    return SegmentBesideHull(hull, p1, p2, radius, &nearest);
+}
+
+// The contact of a segment from p1 along d that crosses an edge of the hull,
+// on the axis square to both. separation is the segment's on that axis.
+static m3Manifold SegmentAcrossEdge(const m3HullData* hull, m3Vec3 p1, m3Vec3 d, float radius,
+                                    int32_t edge, m3Vec3 axis, float separation)
+{
+    m3Vec3 a = hull->vertices[hull->edges[edge].origin];
+    m3Vec3 b = hull->vertices[hull->edges[edge + 1].origin];
+    m3Vec3 onSegment;
+    m3Vec3 onEdge;
+    ClosestOnSegments(p1, d, a, m3Sub3(b, a), &onSegment, &onEdge);
+    float apart = separation > 0.0f ? m3Length3(m3Sub3(onSegment, onEdge)) : separation;
+    m3Manifold manifold;
+    memset(&manifold, 0, sizeof(manifold));
+    manifold.normal = axis;
+    manifold.pointCount = 1;
+    manifold.points[0].anchorA = onEdge;
+    manifold.points[0].anchorB = m3Sub3(onSegment, m3MulSV3(radius, axis));
+    manifold.points[0].separation = apart - radius;
+    manifold.points[0].id = (uint16_t)(0x8000u | (uint32_t)edge);
+    return manifold;
+}
+
 // Capsule versus hull, one path for every depth: the segment SAT.
 // Axes are the hull faces plus every hull edge crossed with the
-// segment direction (the complete set for a convex against a
-// segment). A winning face clips the segment's parameter interval
+// segment direction (the complete set for a convex a segment is in).
+// A winning face clips the segment's parameter interval
 // against the face side planes and contacts BOTH clipped ends, which
 // is what lets a lying capsule rest instead of wobbling on GJK's one
-// witness; a winning edge takes the closest-point contact. In
-// vertex-region approaches these axes underestimate the true
-// distance, so a speculative point can appear a touch early; that
-// only pre-arms the solver's speculative band and cannot snag.
+// witness; a winning edge takes the closest-point contact. A segment
+// clear of the hull can be nearest to an edge or a corner that neither
+// speaks for, and then takes the contact between the nearest points.
 // Results in the hull frame: anchorA on the hull, anchorB on the
 // capsule skin, normal hull toward capsule.
 m3Manifold m3CollideSegmentHull(const m3HullData* hull, m3Vec3 p1, m3Vec3 p2, float radius)
@@ -687,18 +823,9 @@ m3Manifold m3CollideSegmentHull(const m3HullData* hull, m3Vec3 p1, m3Vec3 p2, fl
 
     if (edgeWins)
     {
-        m3Vec3 a = hull->vertices[hull->edges[bestEdge].origin];
-        m3Vec3 b = hull->vertices[hull->edges[bestEdge + 1].origin];
-        m3Vec3 cSeg;
-        m3Vec3 cEdge;
-        ClosestOnSegments(p1, segDir, a, m3Sub3(b, a), &cSeg, &cEdge);
-        manifold.normal = bestEdgeAxis;
-        manifold.pointCount = 1;
-        manifold.points[0].anchorA = cEdge;
-        manifold.points[0].anchorB = m3Sub3(cSeg, m3MulSV3(radius, bestEdgeAxis));
-        manifold.points[0].separation = bestEdgeSep - radius;
-        manifold.points[0].id = (uint16_t)(0x8000u | (uint32_t)bestEdge);
-        return manifold;
+        manifold = SegmentAcrossEdge(hull, p1, segDir, radius, bestEdge, bestEdgeAxis, bestEdgeSep);
+        return NearestOf(hull, p1, p2, radius, bestEdgeSep, RunsAlong(hull, bestEdge, segDir),
+                         &manifold);
     }
 
     m3Vec3 n = hull->faceNormals[bestFace];
@@ -745,7 +872,8 @@ m3Manifold m3CollideSegmentHull(const m3HullData* hull, m3Vec3 p1, m3Vec3 p2, fl
             t1 = m3MinF(t1, tc);
         }
     }
-    if (emptySlab || t0 > t1)
+    bool past = emptySlab || t0 > t1;
+    if (past)
     {
         // Grazing a corner outside the face slab: one clamped point,
         // the deterministic middle of the crossed-over interval.
@@ -778,7 +906,7 @@ m3Manifold m3CollideSegmentHull(const m3HullData* hull, m3Vec3 p1, m3Vec3 p2, fl
     }
     manifold.normal = n;
     manifold.pointCount = emitted;
-    return manifold;
+    return NearestOf(hull, p1, p2, radius, bestFaceSep, past, &manifold);
 }
 
 // ---------------------------------------------------------------

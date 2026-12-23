@@ -5,6 +5,7 @@
 
 #include "broad_phase.h"
 #include "contact_kernel.h"
+#include "contact_seams.h"
 #include "joint_solver.h"
 
 int64_t m3StepScratchBytes(const m3World* world)
@@ -22,11 +23,12 @@ int64_t m3StepScratchBytes(const m3World* world)
         m3StackBytes(bodies, (int64_t)sizeof(int32_t)) + // island parents
         2 * m3StackBytes(bodies, 1) +                    // wake and sleep flags
         m3StackBytes(pairs, (int64_t)sizeof(m3ContactConstraint)) +
-        m3StackBytes(bodies, (int64_t)sizeof(m3Vec3)) +   // position deltas
-        m3StackBytes(bodies, (int64_t)sizeof(m3Quat)) +   // rotation deltas
-        m3StackBytes(pairs, 1) +                          // contact colors
-        m3StackBytes(bodies, (int64_t)sizeof(uint32_t)) + // colors used per body
-        m3StackBytes(pairs, (int64_t)sizeof(int32_t)) +   // contacts by color
+        m3SeamScratchBytes(world->shapes.shapeCapacity, pairs) + // contacts by round shape
+        m3StackBytes(bodies, (int64_t)sizeof(m3Vec3)) +          // position deltas
+        m3StackBytes(bodies, (int64_t)sizeof(m3Quat)) +          // rotation deltas
+        m3StackBytes(pairs, 1) +                                 // contact colors
+        m3StackBytes(bodies, (int64_t)sizeof(uint32_t)) +        // colors used per body
+        m3StackBytes(pairs, (int64_t)sizeof(int32_t)) +          // contacts by color
         m3StackBytes(blocks, (int64_t)sizeof(m3ContactBlock)) +
         m3StackBytes(world->joints.jointCapacity, (int64_t)sizeof(m3JointConstraint)) +
         m3StackBytes(bodies, (int64_t)sizeof(int32_t)) +    // movers
