@@ -21,11 +21,12 @@ refused. A journal tape of 1.8.7 is read, but its steps are made again with
 the new rules, so it can end on another state, without an error. The
 formats stay as they were.
 
-**Results change in one kind of world:** a body touches a voxel chunk that
-has another welded beside it, and that other lets the body through by its
-mask or group, or its body is disabled. All other worlds go on as in 1.8.7.
-A game without such chunks gains nothing here and can stay on 1.8.7, whose
-snapshots it then keeps.
+**Results change in one kind of world:** a body touches voxels, and one of
+the chunks welded on there, beside or across a corner, does not collide
+with that body. That is so by its mask or group, when its body is disabled,
+or when a joint holds the two bodies and does not let them collide. All
+other worlds go on as in 1.8.7. A game without such chunks gains nothing
+here and can stay on 1.8.7, whose snapshots it then keeps.
 
 ### Known
 
