@@ -1197,6 +1197,78 @@ static void TestThinFloorMeetsAThickOne(void)
     }
 }
 
+// Two floors with a trench each meet at a border, and the box on either side
+// of it is covered only in part by the other floor. A crate that stands on
+// its edge there leans on both boxes. Neither lets go of it for the other.
+static void TestCrateStandsOnItsEdgeOverABorder(void)
+{
+    static uint8_t floors[2][M3_VOXEL_COUNT];
+    for (int32_t v = 0; v < M3_VOXEL_COUNT; ++v)
+    {
+        int32_t y = v / M3_VOXEL_DIM % M3_VOXEL_DIM;
+        int32_t z = v / (M3_VOXEL_DIM * M3_VOXEL_DIM);
+        floors[0][v] = y >= 2 && y < 4 && z != 8 ? 1 : 0;
+        floors[1][v] = y >= 1 && y < 4 && z != 3 ? 1 : 0;
+    }
+    for (int32_t i = 0; i < 6; ++i)
+    {
+        m3World* world = SmallWorld();
+        const int32_t low[3] = {0, 0, 0};
+        const int32_t high[3] = {1, 0, 0};
+        AddChunkAt(world, low, floors[0]);
+        AddChunkAt(world, high, floors[1]);
+        float lean = 0.25f * (float)(i + 1);
+        double height = 0.15 * (double)(sinf(lean) + cosf(lean));
+        double aside = 0.15 * (double)(cosf(lean) - sinf(lean));
+        m3Pos3 at = {4.0 + aside, 1.0 + height - 0.002, 1.5};
+        m3BodyId crate = AddSmall(world, 1, 0.15f, at, 0.6f);
+        m3Body_SetTransform(world, crate, at,
+                            (m3Quat){0.0f, 0.0f, sinf(0.5f * lean), cosf(0.5f * lean)});
+        m3MotionLocks locks = {.angularX = true, .angularY = true, .angularZ = true};
+        m3Body_SetMotionLocks(world, crate, locks);
+        for (int32_t k = 0; k < 120; ++k)
+        {
+            (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        }
+        m3Pos3 now = m3Body_GetPosition(world, crate);
+        CHECK(fabs(now.y - at.y) < 0.006, "a crate on its edge over a border stays up");
+        CHECK(fabs(now.x - at.x) < 0.02, "and in its place");
+        m3DestroyWorld(world);
+    }
+}
+
+// Where the floor goes on in a chunk that a body does not collide with, the
+// edge is one for that body: a ball that cannot move aside rests on it.
+static void TestEdgeBesideAChunkThatLetsThrough(void)
+{
+    static uint8_t thin[M3_VOXEL_COUNT];
+    static uint8_t thick[M3_VOXEL_COUNT];
+    FillSlab(thick, 4);
+    for (int32_t v = 0; v < M3_VOXEL_COUNT; ++v)
+    {
+        thin[v] = v / M3_VOXEL_DIM % M3_VOXEL_DIM == 3 ? 1 : 0;
+    }
+    m3World* world = SmallWorld();
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3BodyId ground = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    sd.localPosition = (m3Vec3){4.0f, 0.0f, 0.0f};
+    NewVoxelChunkShape(world, ground, &sd, thick, NULL, 0.25f);
+    sd.localPosition = (m3Vec3){0.0f, 0.0f, 0.0f};
+    sd.maskBits = 0;
+    NewVoxelChunkShape(world, ground, &sd, thin, NULL, 0.25f);
+    m3Pos3 at = {3.9, 1.0 + sqrt(0.2 * 0.2 - 0.1 * 0.1), 2.1};
+    m3BodyId ball = AddSmall(world, 0, 0.2f, at, 0.6f);
+    m3MotionLocks locks = {.linearX = true, .angularX = true, .angularY = true, .angularZ = true};
+    m3Body_SetMotionLocks(world, ball, locks);
+    for (int32_t k = 0; k < 120; ++k)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    }
+    CHECK(fabs(m3Body_GetPosition(world, ball).y - at.y) < 0.006, "a ball rests on a true edge");
+    m3DestroyWorld(world);
+}
+
 // Bodies set into 5 x 3 x 5 whole chunks, up to a whole chunk below the
 // top, where the chunk that holds them has no open face: they come out on
 // top, a crate with all of itself. Where chunks meet, one of them has a
@@ -2335,6 +2407,8 @@ int main(void)
     TestMiddleBetweenTwoChunks();
     TestSensorCrossesABorder();
     TestThinFloorMeetsAThickOne();
+    TestCrateStandsOnItsEdgeOverABorder();
+    TestEdgeBesideAChunkThatLetsThrough();
     TestBuriedBodiesComeOut();
     TestPitWhereFourChunksMeet();
     TestPlankLeansOverTheEnd();
