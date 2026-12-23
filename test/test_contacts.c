@@ -13,6 +13,7 @@
 #include "narrowphase.h"
 #include "solver_math.h"
 #include "test_harness.h"
+#include "voxel.h"
 #include "world.h"
 #include "world_internal.h"
 
@@ -385,8 +386,84 @@ static void TestReducePicksNotFinite(void)
     CheckPicks(points, separations, 8, up, out);
 }
 
+typedef struct BoxPose
+{
+    m3Vec3 halfA;
+    m3Vec3 halfB;
+    m3Quat q;
+    m3Vec3 p;
+} BoxPose;
+
+static m3Manifold CollideBoxes(const BoxPose* pose)
+{
+    m3HullData a;
+    m3HullData b;
+    m3VoxelBoundsHull(m3Neg3(pose->halfA), pose->halfA, &a);
+    m3VoxelBoundsHull(m3Neg3(pose->halfB), pose->halfB, &b);
+    return m3CollideHulls(&a, &b, pose->q, pose->p);
+}
+
+// Boxes that lie flat on a wide one, each turned so that two long edges are
+// nearly parallel. Their cross product is mostly rounding, and an axis from it
+// must not call the two apart.
+static void TestFlatBoxesOnAWideFloor(void)
+{
+    static const BoxPose poses[4] = {
+        {{32.0909244f, 0.5f, 11.3790925f},
+         {1.35082374f, 0.225137291f, 0.750457635f},
+         {-1.62854519e-06f, 0.640628397f, 2.01496391e-06f, 0.767851055f},
+         {24.6244545f, 0.718059957f, 8.78757477f}},
+        {{6.89734479f, 0.5f, 5.65338876f},
+         {5.31895812f, 0.88649302f, 2.95497673f},
+         {-2.30033919e-07f, 0.296026379f, -9.4591023e-08f, 0.95517987f},
+         {-4.50790262f, 1.38360715f, 1.95930314f}},
+        {{17.2539592f, 0.5f, 5.39256692f},
+         {5.01898563f, 0.836497604f, 2.78832535f},
+         {-1.44234562e-07f, 0.76707077f, 2.33091683e-07f, 0.641562521f},
+         {11.8819332f, 1.32345235f, 1.96158516f}},
+        {{10.1343096f, 0.5f, 9.13765304f},
+         {5.04662926f, 0.841104876f, 2.80368292f},
+         {-8.72526371e-08f, 0.564075947f, 9.22395387e-08f, 0.825722933f},
+         {-6.0220809f, 1.34046984f, -3.95610619f}},
+    };
+    for (int32_t i = 0; i < 4; ++i)
+    {
+        m3Manifold m = CollideBoxes(&poses[i]);
+        CHECK(m.pointCount >= 3, "a flat box has the points of a face");
+        CHECK(m.normal.y > 0.999999f, "and is pushed straight up");
+        float depth = poses[i].halfA.y + poses[i].halfB.y - poses[i].p.y;
+        CHECK(m.pointCount > 0 && fabsf(m.points[0].separation + depth) < 1.0e-4f,
+              "as deep as it lies");
+    }
+}
+
+// Two beams that stand on their edges, one on the other, and cross at angles
+// down to a thousandth: the edges do touch there, and give the contact.
+static void TestBeamsCrossOnTheirEdges(void)
+{
+    static const float angles[6] = {0.3f, 0.03f, 0.01f, 0.004f, 0.002f, 0.001f};
+    const float half = 0.1f;
+    const float diagonal = half * sqrtf(2.0f);
+    const m3Quat onEdge = {sinf(0.125f * M3_PI), 0.0f, 0.0f, cosf(0.125f * M3_PI)};
+    const m3Quat back = {-onEdge.x, 0.0f, 0.0f, onEdge.w};
+    for (int32_t i = 0; i < 6; ++i)
+    {
+        m3Quat turn = {0.0f, sinf(0.5f * angles[i]), 0.0f, cosf(0.5f * angles[i])};
+        m3Quat q = m3NormalizeQuat(m3MulQuat(m3MulQuat(back, turn), onEdge));
+        m3Vec3 up = m3RotateVec3(back, (m3Vec3){0.0f, 1.0f, 0.0f});
+        m3Vec3 p = m3MulSV3(2.0f * diagonal - 0.005f, up);
+        BoxPose pose = {{10.0f, half, half}, {10.0f, half, half}, q, p};
+        m3Manifold m = CollideBoxes(&pose);
+        CHECK(m.pointCount == 1, "beams that cross on their edges touch in a point");
+        CHECK(m3Dot3(m.normal, up) > 0.9999f, "square to both edges");
+        CHECK(fabsf(m.points[0].separation + 0.005f) < 2.0e-4f, "as deep as they cross");
+    }
+}
+
 int main(void)
 {
+    TestFlatBoxesOnAWideFloor();
+    TestBeamsCrossOnTheirEdges();
     TestSphereKernels();
     TestTangentBasis();
     TestWarmStartCarry();
