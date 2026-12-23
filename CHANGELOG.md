@@ -7,6 +7,13 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.8.5](https://github.com/Rawframe-Project/maul3d/compare/v1.8.4...v1.8.5) (2026-12-23)
+
+
+### Fixed
+
+* **solver:** a body on the ground covers the way of its velocity ([#553](https://github.com/Rawframe-Project/maul3d/issues/553)) ([1425fb4](https://github.com/Rawframe-Project/maul3d/commit/1425fb4745baf21070470dc0f25d09f653721302))
+
 ## [1.8.4](https://github.com/Rawframe-Project/maul3d/compare/v1.8.3...v1.8.4) (2026-12-22)
 
 In this release every query finds a body where it is. Until now a ray, a
