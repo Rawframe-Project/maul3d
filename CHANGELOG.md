@@ -7,6 +7,16 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.8.7](https://github.com/Rawframe-Project/maul3d/compare/v1.8.6...v1.8.7) (2026-12-23)
+
+
+### Fixed
+
+* **collision:** a box flat on a wide floor keeps its contact ([#573](https://github.com/Rawframe-Project/maul3d/issues/573)) ([9db96fe](https://github.com/Rawframe-Project/maul3d/commit/9db96fe8b55f281e35a9196b2623cc506048a2eb))
+* **collision:** askew edges keep their depth, and overhangs cost less ([#575](https://github.com/Rawframe-Project/maul3d/issues/575)) ([3bab807](https://github.com/Rawframe-Project/maul3d/commit/3bab807af2ffb73239dc7abfbfbc97c103a4b8e7))
+* **voxel:** a ball stays down where a thin floor meets a thick one ([#570](https://github.com/Rawframe-Project/maul3d/issues/570)) ([6a31c2c](https://github.com/Rawframe-Project/maul3d/commit/6a31c2c66e114d56dbf22c68eac4cbffbc87160e))
+* **voxel:** a wide body over borders asks once, not cell by cell ([#574](https://github.com/Rawframe-Project/maul3d/issues/574)) ([2f63293](https://github.com/Rawframe-Project/maul3d/commit/2f63293d4853a8a186aba31e3112bfbfc4dc67b5))
+
 ## [1.8.6](https://github.com/Rawframe-Project/maul3d/compare/v1.8.5...v1.8.6) (2026-12-23)
 
 In this release a voxel floor that is hollow below holds, carries and lets
