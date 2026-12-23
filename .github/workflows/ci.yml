@@ -222,6 +222,38 @@ jobs:
           cmake --preset linux-differential
           cmake --build --preset linux-differential -j 4 --target jolt_differential
 
+  # Random bodies on ground of many makes, each group against the faults
+  # tools/ground-search.txt allows it (docs/operations/development.md): with
+  # seed 1 on a change, and with a new seed every night. The groups run side
+  # by side, and the log holds the ten worst bodies of each.
+  ground-search:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container: ghcr.io/rawframe-project/ci-cpp:2026.11.29@sha256:bc912e6ce199afc5d12923497dbf6cd56150823713bd97658b5e340cf036f7d8
+    permissions:
+      contents: read
+    env:
+      SEED: ${{ github.event_name == 'schedule' && github.run_number || '1' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          cmake --preset linux-gcc-14
+          cmake --build --preset linux-gcc-14 -j 4 --target ground_search
+      - name: Search
+        run: |
+          search=out/linux-gcc-14/ground_search
+          mkdir -p out/search
+          "$search" list | xargs -P 4 -I{} sh -c \
+            '"$1" "$2" check tools/ground-search.txt "$3" > "out/search/$2" || echo "$2" >> out/worse' \
+            sh "$search" {} "$SEED"
+          cat out/search/*
+          [ ! -e out/worse ] || { echo "::error::worse than allowed: $(tr '\n' ' ' < out/worse)"; exit 1; }
+
   # The library and its tests under Emscripten with threads, run by Node: the
   # golden scenes hold there too. The CI image has no Emscripten, so this
   # job uses the runner and the emsdk action.
@@ -573,7 +605,7 @@ jobs:
   # renaming a job never touches the ruleset.
   required:
     if: always()
-    needs: [changes, docs, zizmor, checks, build, bench, msvc-headers, differential, web, fuzz, fuzz-targets, fuzz-nightly, testbed, prune-caches]
+    needs: [changes, docs, zizmor, checks, build, bench, msvc-headers, differential, ground-search, web, fuzz, fuzz-targets, fuzz-nightly, testbed, prune-caches]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions: {}

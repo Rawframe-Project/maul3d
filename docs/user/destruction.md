@@ -123,11 +123,14 @@ count as inside, so a ball rolls across the seam without a bump.
 Chunks that are rotated or off by any amount still collide, but do
 not weld.
 
-Filters count: for a body that the chunk beside lets through, by its mask
-or its group, the ground ends at the border, as it does where there is no
-chunk. So a chunk can be a door for one team in a wall that holds the
-other, and two chunks in one place a door for each team. The same goes for
-a chunk whose body is disabled.
+Filters count: for a body that the chunk beside lets through, by its
+mask or its group, the ground ends at the border, as it does where there
+is no chunk. So a chunk can be a door for one team in a wall that holds
+the other, and two chunks in one place a door for each team. The same
+goes for a chunk whose body is disabled, and for one whose body a joint
+holds to the body that touches the ground, unless the joint lets them
+collide. Where two in one place both hold a body, the ground beside sees
+the cells of one of them only.
 
 Every query sees chunks: contacts, rays, shape casts, overlaps and
 continuous collision. A ray that starts inside solid cells misses
@@ -137,7 +140,9 @@ nearest open face a little each step (in release 1.0.0, at most two
 cells' depth), rather than flung out at once. Where its chunk has none,
 the way leads straight on through the chunks welded to it. The nearest
 face can be the ground's underside: a body in the lower half of a solid
-floor leaves it downward.
+floor leaves it downward. To put a body on top instead, cast a ray down
+from above the ground with `m3World_CastRayClosest` and place the body at
+the point it hits, raised by the body's own reach.
 
 ## Explosions
 

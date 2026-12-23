@@ -43,6 +43,7 @@ skipped, and the title check.
 | `bench` | On `main` and every night, never on a pull request: the benchmark scenes in Release on the six native 64-bit cells, with their hashes pinned like the golden scenes. The release gate reads its last run on `main`. |
 | `msvc-headers` | The public headers alone under MSVC's `cl`, as C17 and C++17 with `/W4 /WX`. |
 | `differential` | The Jolt differential compiles with the `linux-differential` preset, fetching Jolt at its pinned release; nothing runs it ([development.md](development.md#the-jolt-differential)). |
+| `ground-search` | Random bodies on ground of many makes, each group against what `tools/ground-search.txt` allows it ([development.md](development.md#the-ground-search)): on a change of the code with seed 1, every night with a new seed. |
 | `web` | The library and its tests under Emscripten with threads, run by Node, the golden scenes included. |
 | `fuzz` | On a pull request and a push to `main`: each fuzz target, seeded from the shared scene and from the newest nightly corpus, restored read-only, for 20 seconds on a pull request and 90 on `main`. |
 | `fuzz-targets`, `fuzz-nightly` | Every night and on dispatch: each target for ten minutes from its corpus of the nights before, in a job of its own, saving the corpus for the next night. |

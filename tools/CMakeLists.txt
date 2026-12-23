@@ -10,6 +10,16 @@ foreach(tool m3replay m3lockstep)
         target_compile_definitions(${tool} PRIVATE _CRT_SECURE_NO_WARNINGS)
     endif()
 endforeach()
+
+# A search over random ground for the nightly run, and for a change to the
+# contacts or the sweep. It is no part of an install.
+add_executable(ground_search ground_search.c ground_search_voxels.c)
+target_link_libraries(ground_search PRIVATE maul3d)
+maul_apply_flags(ground_search)
+if(WIN32)
+    target_compile_definitions(ground_search PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+
 if(MAUL3D_INSTALL)
     install(TARGETS m3replay m3lockstep RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
