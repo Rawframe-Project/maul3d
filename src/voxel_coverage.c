@@ -94,7 +94,7 @@ M3_NODISCARD static bool LinksTo(const m3World* world, int32_t slot, int32_t to)
            links[5] == to;
 }
 
-bool m3VoxelFilledAround(const m3World* world, int32_t slot, const int32_t cell[3])
+int32_t m3VoxelChunkAround(const m3World* world, int32_t slot, const int32_t cell[3])
 {
     // Past a border along two axes the way leads over either neighbor, and
     // one of the two can be missing.
@@ -116,10 +116,18 @@ bool m3VoxelFilledAround(const m3World* world, int32_t slot, const int32_t cell[
         }
         if (at >= 0)
         {
-            return m3VoxelGet(&world->voxels.voxelData[at], c[0], c[1], c[2]);
+            return at;
         }
     }
-    return false;
+    return -1;
+}
+
+bool m3VoxelFilledAround(const m3World* world, int32_t slot, const int32_t cell[3])
+{
+    int32_t at = m3VoxelChunkAround(world, slot, cell);
+    // The low four bits count a cell in its own chunk, past a border too.
+    return at >= 0 && m3VoxelGet(&world->voxels.voxelData[at], cell[0] & (M3_VOXEL_DIM - 1),
+                                 cell[1] & (M3_VOXEL_DIM - 1), cell[2] & (M3_VOXEL_DIM - 1));
 }
 
 // The 16 cells of a grid along x at y and z, the first in the lowest bit.

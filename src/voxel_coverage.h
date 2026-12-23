@@ -21,9 +21,11 @@
 // lands.
 void m3VoxelCoverageBuild(m3World* world, int32_t slot);
 
-// Whether a cell counted from a slot's own grid is filled, up to one chunk's
-// width past its borders, where the chunks welded to it go on. Without a
-// weld that way it is empty.
+// The slot whose chunk holds a cell counted from another slot's own grid,
+// over as many welds as it takes, or -1 where none leads there.
+int32_t m3VoxelChunkAround(const m3World* world, int32_t slot, const int32_t cell[3]);
+
+// Whether such a cell is filled. Where no weld leads it is empty.
 M3_NODISCARD bool m3VoxelFilledAround(const m3World* world, int32_t slot, const int32_t cell[3]);
 
 // A chunk's cells changed: its coverage and that of the chunks welded to

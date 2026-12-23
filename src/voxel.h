@@ -42,6 +42,6 @@ M3_NODISCARD bool m3VoxelSetFillInternal(m3World* world, int32_t shape, int32_t 
                                          int32_t z, uint8_t fill);
 
 M3_NODISCARD bool m3VoxelEscape(const m3World* world, int32_t slot, m3Vec3 localPoint,
-                                m3Vec3* outNormal, float* outPlane);
+                                m3Vec3* outNormal, float* outWay);
 
 #endif // MAUL3D_SRC_VOXEL_H

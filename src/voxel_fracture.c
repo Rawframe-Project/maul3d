@@ -9,6 +9,7 @@
 #include "voxel_coverage.h"
 #include "world_internal.h"
 
+#include <float.h>
 #include <string.h>
 
 // Deterministic flood fill: seeds scan in canonical linear order,
@@ -162,14 +163,99 @@ void m3VoxelFractureSweep(m3World* world, int32_t shape)
     }
 }
 
+// The axis a face of a cell looks along: -x, +x, -y, +y, -z, +z.
+static m3Vec3 FaceNormal(int32_t face)
+{
+    float sign = (face & 1) != 0 ? 1.0f : -1.0f;
+    return (m3Vec3){face / 2 == 0 ? sign : 0.0f, face / 2 == 1 ? sign : 0.0f,
+                    face / 2 == 2 ? sign : 0.0f};
+}
+
+// How far a point is from a face of a cell, along the way it looks.
+static float WayToFace(m3Vec3 point, const int32_t at[3], int32_t face, float cell)
+{
+    const float p[3] = {point.x, point.y, point.z};
+    int32_t axis = face / 2;
+    return (face & 1) != 0 ? (float)(at[axis] + 1) * cell - p[axis]
+                           : p[axis] - (float)at[axis] * cell;
+}
+
+// The way out for a point whose chunk has none: straight on along each axis
+// through the chunks welded on, the shortest to an empty cell. A way ends
+// where it is no shorter than the best so far, or where the chunks do.
+static float WayThroughChunks(const m3World* world, int32_t slot, m3Vec3 point,
+                              const int32_t start[3], m3Vec3* outNormal)
+{
+    float cell = world->voxels.voxelData[slot].cellSize;
+    float shortest = FLT_MAX;
+    for (int32_t face = 0; face < 6; ++face)
+    {
+        int32_t axis = face / 2;
+        int32_t step = (face & 1) != 0 ? 1 : -1;
+        int32_t at[3] = {start[0], start[1], start[2]}; // counted from the slot's grid
+        int32_t chunk = slot;                           // the one with the next cell
+        bool filled = true;
+        while (filled && WayToFace(point, at, face, cell) < shortest)
+        {
+            int32_t next[3] = {at[0] & (M3_VOXEL_DIM - 1), at[1] & (M3_VOXEL_DIM - 1),
+                               at[2] & (M3_VOXEL_DIM - 1)};
+            next[axis] += step;
+            if (next[axis] < 0 || next[axis] >= M3_VOXEL_DIM)
+            {
+                chunk = world->voxels.voxelNeighbors[(size_t)chunk * 6 + (size_t)face];
+                next[axis] &= M3_VOXEL_DIM - 1;
+            }
+            filled = chunk >= 0 &&
+                     m3VoxelGet(&world->voxels.voxelData[chunk], next[0], next[1], next[2]);
+            at[axis] += filled ? step : 0;
+        }
+        float way = WayToFace(point, at, face, cell);
+        if (!filled && way < shortest)
+        {
+            shortest = way;
+            *outNormal = FaceNormal(face);
+        }
+    }
+    return shortest;
+}
+
+// Whether a chunk is whole and goes on whole on every side: then no cell of
+// it has an open face.
+M3_NODISCARD static bool WholeAllAround(const m3World* world, int32_t slot)
+{
+    if (world->voxels.voxelData[slot].filledCount != M3_VOXEL_COUNT)
+    {
+        return false;
+    }
+    // A whole chunk is one box.
+    const uint8_t* cover = world->voxels.voxelSurface[slot].boxCover[0];
+    bool all = true;
+    for (int32_t face = 0; face < 6; ++face)
+    {
+        all = all && cover[face] != 0;
+    }
+    return all;
+}
+
+// Whether the solid goes on past a chunk's border: the cell there is in a
+// welded neighbor, and filled.
+M3_NODISCARD static bool GoesOnPast(const m3World* world, int32_t slot, int32_t face, int32_t x,
+                                    int32_t y, int32_t z)
+{
+    int32_t next = world->voxels.voxelNeighbors[(size_t)slot * 6 + (size_t)face];
+    return next >= 0 && m3VoxelGet(&world->voxels.voxelData[next], x & (M3_VOXEL_DIM - 1),
+                                   y & (M3_VOXEL_DIM - 1), z & (M3_VOXEL_DIM - 1));
+}
+
 // Interior depenetration: a body center INSIDE the solid
 // (spawn mistakes, monster impulses) escapes through the nearest
-// exposed face found by a deterministic BFS over the grid (fixed
-// seed, fixed neighbor order). Returns false when the point is not
-// inside solid. The out parameters name the exit: a chunk-frame
-// axis normal and the exit plane coordinate along it.
+// exposed face of its chunk, found by a deterministic BFS over the grid
+// (fixed seed, fixed neighbor order), or past the chunks welded on when it
+// has none. Returns false when the point is not inside solid. The out
+// parameters name the exit: a chunk-frame axis normal and how far the point
+// is from it that way.
 bool m3VoxelEscape(const m3World* world, int32_t slot, m3Vec3 localPoint, m3Vec3* outNormal,
-                   float* outPlane)
+                   float* outWay)
 {
     const m3VoxelChunkData* chunk = &world->voxels.voxelData[slot];
     float cell = chunk->cellSize;
@@ -180,6 +266,12 @@ bool m3VoxelEscape(const m3World* world, int32_t slot, m3Vec3 localPoint, m3Vec3
         sy >= M3_VOXEL_DIM || sz >= M3_VOXEL_DIM || !m3VoxelGet(chunk, sx, sy, sz))
     {
         return false;
+    }
+    const int32_t from[3] = {sx, sy, sz};
+    if (WholeAllAround(world, slot))
+    {
+        *outWay = WayThroughChunks(world, slot, localPoint, from, outNormal);
+        return true;
     }
     static const int32_t offsets[6][3] = {{-1, 0, 0}, {1, 0, 0},  {0, -1, 0},
                                           {0, 1, 0},  {0, 0, -1}, {0, 0, 1}};
@@ -202,53 +294,18 @@ bool m3VoxelEscape(const m3World* world, int32_t slot, m3Vec3 localPoint, m3Vec3
             int32_t nx = x + offsets[n][0];
             int32_t ny = y + offsets[n][1];
             int32_t nz = z + offsets[n][2];
-            bool exit = false;
-            if (nx < 0 || nx >= M3_VOXEL_DIM || ny < 0 || ny >= M3_VOXEL_DIM || nz < 0 ||
-                nz >= M3_VOXEL_DIM)
-            {
-                // The chunk boundary: an exit unless a welded
-                // neighbor continues the solid there.
-                int32_t link = world->voxels.voxelNeighbors[slot * 6 + n];
-                if (link < 0)
-                {
-                    exit = true;
-                }
-                else
-                {
-                    int32_t mx = (nx + M3_VOXEL_DIM) % M3_VOXEL_DIM;
-                    int32_t my = (ny + M3_VOXEL_DIM) % M3_VOXEL_DIM;
-                    int32_t mz = (nz + M3_VOXEL_DIM) % M3_VOXEL_DIM;
-                    exit = !m3VoxelGet(&world->voxels.voxelData[link], mx, my, mz);
-                }
-            }
-            else if (!m3VoxelGet(chunk, nx, ny, nz))
-            {
-                exit = true;
-            }
+            bool past = nx < 0 || nx >= M3_VOXEL_DIM || ny < 0 || ny >= M3_VOXEL_DIM || nz < 0 ||
+                        nz >= M3_VOXEL_DIM;
+            bool exit =
+                past ? !GoesOnPast(world, slot, n, nx, ny, nz) : !m3VoxelGet(chunk, nx, ny, nz);
             if (exit)
             {
-                int32_t axis = n / 2;
-                float sign = (n & 1) != 0 ? 1.0f : -1.0f;
-                *outNormal = (m3Vec3){0.0f, 0.0f, 0.0f};
-                int32_t faceCell = (n & 1) != 0 ? (axis == 0 ? x + 1 : (axis == 1 ? y + 1 : z + 1))
-                                                : (axis == 0 ? x : (axis == 1 ? y : z));
-                if (axis == 0)
-                {
-                    outNormal->x = sign;
-                }
-                else if (axis == 1)
-                {
-                    outNormal->y = sign;
-                }
-                else
-                {
-                    outNormal->z = sign;
-                }
-                *outPlane = (float)faceCell * cell;
+                const int32_t at[3] = {x, y, z};
+                *outNormal = FaceNormal(n);
+                *outWay = WayToFace(localPoint, at, n, cell);
                 return true;
             }
-            if (nx < 0 || nx >= M3_VOXEL_DIM || ny < 0 || ny >= M3_VOXEL_DIM || nz < 0 ||
-                nz >= M3_VOXEL_DIM)
+            if (past)
             {
                 continue; // solid continues into a welded neighbor: no exit this way
             }
@@ -260,6 +317,6 @@ bool m3VoxelEscape(const m3World* world, int32_t slot, m3Vec3 localPoint, m3Vec3
             }
         }
     }
-    return false; // a chunk with no exposed face anywhere: welded
-                  // solid on all sides; the neighbor owns the escape
+    *outWay = WayThroughChunks(world, slot, localPoint, from, outNormal);
+    return true;
 }
