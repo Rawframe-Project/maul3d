@@ -267,6 +267,80 @@ static void TestPartsMakeTheWhole(void)
     }
 }
 
+// Slices of a shape from one of its ends to the other along the axis, with
+// the surface through it or along its side. Each holds the same share, and
+// they add up.
+static void SlicesFill(const Float* f, m3Vec3 axis, float half, m3Pos3 surface, m3Vec3 up,
+                       double below)
+{
+    enum
+    {
+        SLICES = 4
+    };
+    m3SubmergedPart whole = Ask(f, surface, up, NULL);
+    double size = (double)whole.wholeVolume;
+    CHECK(Near((double)whole.volume, below * size, 1e-5 * size), "the surface leaves its share");
+    double volume = 0.0;
+    double sum = 0.0;
+    for (int32_t i = 0; i < SLICES; ++i)
+    {
+        float step = 2.0f * half / (float)SLICES;
+        m3Slab slab = {{0.0, 0.0, 0.0}, axis, step * (float)i - half, step * (float)(i + 1) - half};
+        m3SubmergedPart s = Ask(f, surface, up, &slab);
+        CHECK(Near((double)s.wholeVolume, size / SLICES, 1e-5 * size), "each slice is a quarter");
+        volume += (double)s.volume;
+        sum += (double)s.wholeVolume;
+    }
+    CHECK(Near(sum, size, 1e-5 * size) && Near(volume, (double)whole.volume, 1e-5 * size),
+          "slices that end on the ends add up");
+}
+
+// Planes along faces whose corners are rounded to either side of them: the
+// corners of such a face are in and out in any order.
+static void TestCutsAlongFaces(void)
+{
+    const m3Pos3 zero = {0.0, 0.0, 0.0};
+    Float f = NewFloat(0, zero, s_level);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    float more = nextafterf(5.0f, 6.0f);
+    float less = nextafterf(5.0f, 4.0f);
+    m3Vec3 bent[8] = {{-5.0f, -1.0f, -1.0f}, {-5.0f, -1.0f, 1.0f}, {-5.0f, 1.0f, 1.0f},
+                      {-5.0f, 1.0f, -1.0f},  {more, -1.0f, -1.0f}, {less, -1.0f, 1.0f},
+                      {more, 1.0f, 1.0f},    {less, 1.0f, -1.0f}};
+    f.shape = NewHullShape(f.world, f.body, &sd, bent, 8);
+    SlicesFill(&f, (m3Vec3){1.0f, 0.0f, 0.0f}, 5.0f, zero, s_up, 0.5);
+    for (int32_t i = 0; i < 40; ++i)
+    {
+        m3Quat q = m3NormalizeQuat((m3Quat){0.3f + 0.05f * (float)i, 0.7f - 0.04f * (float)i, 0.4f,
+                                            1.0f - 0.03f * (float)i});
+        m3Vec3 axis = m3RotateVec3(q, (m3Vec3){1.0f, 0.0f, 0.0f});
+        m3Vec3 side = m3RotateVec3(q, (m3Vec3){0.0f, 1.0f, 0.0f});
+        float half = 1.0f + 0.13f * (float)i;
+        CHECK(m3DestroyShape(f.world, f.shape) == m3_success, "the last one goes");
+        if (i % 2 != 0)
+        {
+            m3Cylinder log = {m3MulSV3(-half, axis), m3MulSV3(half, axis), 0.6f};
+            CHECK(m3CreateCylinderShape(f.world, f.body, &sd, &log, 16, &f.shape) == m3_success,
+                  "a slanted cylinder");
+            SlicesFill(&f, axis, half, zero, side, 0.5);
+            continue;
+        }
+        m3Vec3 box[8];
+        for (int32_t k = 0; k < 8; ++k)
+        {
+            box[k] =
+                m3RotateVec3(q, (m3Vec3){(k & 1) != 0 ? half : -half, (k & 2) != 0 ? 0.6f : -0.6f,
+                                         (k & 4) != 0 ? 0.9f : -0.9f});
+        }
+        f.shape = NewHullShape(f.world, f.body, &sd, box, 8);
+        m3Vec3 deck = m3MulSV3(0.6f, side);
+        SlicesFill(&f, axis, half, zero, side, 0.5);
+        SlicesFill(&f, axis, half, (m3Pos3){(double)deck.x, (double)deck.y, (double)deck.z}, side,
+                   1.0);
+    }
+    m3DestroyWorld(f.world);
+}
+
 // Every answer has a center in the shape, a dry one too.
 static void TestDryAndDeep(void)
 {
@@ -402,6 +476,7 @@ int main(void)
     TestKnownParts();
     TestAgainstPoints();
     TestPartsMakeTheWhole();
+    TestCutsAlongFaces();
     TestDryAndDeep();
     TestRefusals();
     TestFloatsAtItsDensity();

@@ -912,8 +912,8 @@ extern "C"
     ///   middle of the whole.
     /// - Wholly above, or with less than a billionth of it below: volume and
     ///   area are 0, and center is the middle of the whole.
-    /// - A slab beside the shape: all three are 0, and center is the middle
-    ///   of the shape.
+    /// - A slab beside the shape, or with less than a billionth of it: all
+    ///   three are 0, and center is the middle of the shape.
     ///
     /// The whole is the shape's slice where a slab is given. Not journaled.
     ///

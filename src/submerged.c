@@ -15,9 +15,10 @@
 
 enum
 {
-    MAX_CUTS = 3,                        // a slab's two planes, then the surface
-    MAX_CORNERS = M3_HULL_MAX_VERTS + 3, // each cut adds one to a face at most
-    MAX_PENDING = 8,                     // pieces of cut faces one face leaves
+    MAX_CUTS = 3, // a slab's two planes, then the surface
+    // A cut leaves two triangles beside the one that goes on, and the last
+    // one left is taken up first, so no more than this wait at once.
+    MAX_PENDING = 2 * MAX_CUTS,
     GAUSS_NODES = 8
 };
 
@@ -106,15 +107,12 @@ static void AddPart(Moments* sum, double volume, m3Pos3 center)
     sum->first = MulAdd(sum->first, volume, center);
 }
 
-// What the pyramid from the origin to a face adds.
-static void AddFace(Moments* sum, const m3Pos3* p, int32_t count)
+// What the pyramid from the origin to a triangle adds.
+static void AddTriangle(Moments* sum, const m3Pos3 p[3])
 {
-    for (int32_t i = 1; i + 1 < count; ++i)
-    {
-        double volume = Dot(p[0], Cross(p[i], p[i + 1])) / 6.0;
-        m3Pos3 corners = MulAdd(MulAdd(p[0], 1.0, p[i]), 1.0, p[i + 1]);
-        AddPart(sum, volume, MulAdd((m3Pos3){0.0, 0.0, 0.0}, 0.25, corners));
-    }
+    double volume = Dot(p[0], Cross(p[1], p[2])) / 6.0;
+    AddPart(sum, volume,
+            MulAdd((m3Pos3){0.0, 0.0, 0.0}, 0.25, MulAdd(MulAdd(p[0], 1.0, p[1]), 1.0, p[2])));
 }
 
 typedef struct Cutter
@@ -130,88 +128,110 @@ typedef struct Cutter
     double area;     // that the surface cuts out
 } Cutter;
 
-// Clips a face to a cut, in place. Returns whether the cut crosses it,
-// with the ends of the new edge, from where the face comes back in to
-// where it leaves, as the lid over the cut runs along it. Both faces at an
-// edge cut it from its inner end, so they agree on the point to the bit.
-M3_NODISCARD static bool ClipFace(const Cut* cut, m3Pos3* face, int32_t* count, m3Pos3 edge[2])
-{
-    m3Pos3 out[MAX_CORNERS];
-    int32_t kept = 0;
-    bool crossed = false;
-    m3Pos3 a = face[*count - 1];
-    double da = Dot(cut->normal, a) - cut->offset;
-    for (int32_t i = 0; i < *count; ++i)
-    {
-        m3Pos3 b = face[i];
-        double db = Dot(cut->normal, b) - cut->offset;
-        if (da <= 0.0 && db > 0.0 && kept < MAX_CORNERS)
-        {
-            edge[1] = MulAdd(a, da / (da - db), Sub(b, a));
-            out[kept++] = edge[1];
-            crossed = true;
-        }
-        else if (da > 0.0 && db <= 0.0 && kept < MAX_CORNERS)
-        {
-            edge[0] = MulAdd(b, db / (db - da), Sub(a, b));
-            out[kept++] = edge[0];
-            crossed = true;
-        }
-        if (db <= 0.0 && kept < MAX_CORNERS)
-        {
-            out[kept++] = b;
-        }
-        a = b;
-        da = db;
-    }
-    memcpy(face, out, (size_t)kept * sizeof(m3Pos3));
-    *count = kept;
-    return crossed;
-}
-
 typedef struct Piece
 {
-    m3Pos3 corners[3];
+    m3Pos3 p[3];
     int32_t next; // the first cut it has not met
 } Piece;
 
-// Takes a face through the cuts from `next` on whose bits are set in
-// `meets`, and adds what is left. Each cut closes the solid with a lid,
-// which is the sum of the triangles from one point of the cut to every edge
-// it makes. A lid of the slab still meets the surface, so its triangles are
-// left in pending; the slab's other plane is parallel to it and does not.
-static void CutFace(Cutter* c, m3Pos3* face, int32_t count, int32_t next, uint32_t meets,
-                    Piece* pending, int32_t* pendingCount)
+typedef struct Pieces
 {
-    for (int32_t k = next; k < c->count; ++k)
+    Piece list[MAX_PENDING];
+    int32_t count;
+} Pieces;
+
+static void Leave(Pieces* pending, m3Pos3 a, m3Pos3 b, m3Pos3 c, int32_t next)
+{
+    M3_ASSERT(pending->count < MAX_PENDING);
+    pending->list[pending->count++] = (Piece){{a, b, c}, next};
+}
+
+// Where an edge meets a cut, from its end inside and its end beyond, with
+// their heights over the cut. All triangles at an edge ask this way round and
+// get the same point to the bit.
+static m3Pos3 Meet(m3Pos3 in, double height, m3Pos3 beyond, double heightBeyond)
+{
+    return MulAdd(in, height / (height - heightBeyond), Sub(beyond, in));
+}
+
+// Cuts a triangle by cut k, in place; false when nothing of it is left. A
+// plane crosses a triangle once or not at all, however the corners are
+// rounded, which it does not do for a face of more corners. So where two
+// corners are kept, the four left make two triangles again. The solid is
+// closed by a lid over the cut: the sum of the triangles from one point of
+// the cut to every edge that it makes. Triangles that meet have their edge in
+// common to the bit before and after every cut, so the lid closes too.
+M3_NODISCARD static bool CutTriangle(Cutter* c, int32_t k, m3Pos3 p[3], Pieces* pending)
+{
+    const Cut* cut = &c->cuts[k];
+    double h[3];
+    int32_t beyond = 0;
+    for (int32_t i = 0; i < 3; ++i)
     {
-        const Cut* cut = &c->cuts[k];
-        if (k == c->surface && k > 0)
+        h[i] = Dot(cut->normal, p[i]) - cut->offset;
+        beyond += h[i] > 0.0 ? 1 : 0;
+    }
+    if (beyond == 0 || beyond == 3)
+    {
+        return beyond == 0;
+    }
+    // The corner that is alone on its side, and the two after it.
+    int32_t a = 0;
+    while ((h[a] > 0.0) != (beyond == 1))
+    {
+        a += 1;
+    }
+    int32_t b = (a + 1) % 3;
+    int32_t d = (a + 2) % 3;
+    m3Pos3 back;  // where the triangle's rim comes back in
+    m3Pos3 leave; // and where it leaves
+    if (beyond == 1)
+    {
+        back = Meet(p[b], h[b], p[a], h[a]);
+        leave = Meet(p[d], h[d], p[a], h[a]);
+        Leave(pending, back, p[d], leave, k + 1);
+        p[a] = back;
+    }
+    else
+    {
+        leave = Meet(p[a], h[a], p[b], h[b]);
+        back = Meet(p[a], h[a], p[d], h[d]);
+        p[b] = leave;
+        p[d] = back;
+    }
+    m3Pos3 foot = MulAdd((m3Pos3){0.0, 0.0, 0.0}, cut->offset, cut->normal);
+    Leave(pending, foot, back, leave, k + 1);
+    if (k == c->surface)
+    {
+        c->area += 0.5 * Dot(cut->normal, Cross(Sub(back, foot), Sub(leave, foot)));
+    }
+    return true;
+}
+
+// Takes a triangle of the hull and all it leaves through the cuts, and adds
+// what is left.
+static void TakeThrough(Cutter* c, m3Pos3 a, m3Pos3 b, m3Pos3 d)
+{
+    Pieces pending;
+    pending.count = 0;
+    Leave(&pending, a, b, d, 0);
+    while (pending.count > 0)
+    {
+        Piece piece = pending.list[--pending.count];
+        bool left = true;
+        for (int32_t k = piece.next; left && k < c->count; ++k)
         {
-            AddFace(&c->whole, face, count); // without a slab it is known
-        }
-        if ((meets >> k & 1u) == 0)
-        {
-            continue;
-        }
-        m3Pos3 edge[2];
-        if (ClipFace(cut, face, &count, edge) && *pendingCount < MAX_PENDING)
-        {
-            m3Pos3 foot = MulAdd((m3Pos3){0.0, 0.0, 0.0}, cut->offset, cut->normal);
-            pending[*pendingCount] = (Piece){{foot, edge[0], edge[1]}, k + 1};
-            *pendingCount += 1;
-            if (k == c->surface)
+            if (k == c->surface && k > 0)
             {
-                m3Pos3 twice = Cross(Sub(edge[0], foot), Sub(edge[1], foot));
-                c->area += 0.5 * Dot(cut->normal, twice);
+                AddTriangle(&c->whole, piece.p); // without a slab it is known
             }
+            left = CutTriangle(c, k, piece.p, &pending);
         }
-        if (count < 3)
+        if (left)
         {
-            return;
+            AddTriangle(c->surface < c->count ? &c->below : &c->whole, piece.p);
         }
     }
-    AddFace(c->surface < c->count ? &c->below : &c->whole, face, count);
 }
 
 static void CutHull(Cutter* c, const m3HullData* hull)
@@ -219,29 +239,30 @@ static void CutHull(Cutter* c, const m3HullData* hull)
     uint32_t slabBits = (1u << c->surface) - 1u;
     for (int32_t f = 0; f < hull->faceCount; ++f)
     {
-        m3Pos3 face[MAX_CORNERS];
-        int32_t count = hull->faceVertCounts[f];
-        uint32_t any = 0;
-        uint32_t all = ~0u;
-        for (int32_t i = 0; i < count; ++i)
+        const uint8_t* corner = &hull->faceIndices[hull->faceVertStart[f]];
+        for (int32_t i = 1; i + 1 < hull->faceVertCounts[f]; ++i)
         {
-            int32_t v = hull->faceIndices[hull->faceVertStart[f] + i];
-            face[i] = c->points[v];
-            any |= c->beyond[v];
-            all &= c->beyond[v];
-        }
-        if ((all & slabBits) != 0)
-        {
-            continue; // wholly past a plane of the slab
-        }
-        Piece pending[MAX_PENDING];
-        int32_t pendingCount = 0;
-        CutFace(c, face, count, 0, any, pending, &pendingCount);
-        while (pendingCount > 0)
-        {
-            Piece piece = pending[--pendingCount];
-            memcpy(face, piece.corners, sizeof(piece.corners));
-            CutFace(c, face, 3, piece.next, 1u << c->surface, pending, &pendingCount);
+            const uint8_t beyond[3] = {c->beyond[corner[0]], c->beyond[corner[i]],
+                                       c->beyond[corner[i + 1]]};
+            const m3Pos3 p[3] = {c->points[corner[0]], c->points[corner[i]],
+                                 c->points[corner[i + 1]]};
+            if ((beyond[0] & beyond[1] & beyond[2] & slabBits) != 0)
+            {
+                continue; // past one of the slab's planes
+            }
+            if ((beyond[0] | beyond[1] | beyond[2]) != 0)
+            {
+                TakeThrough(c, p[0], p[1], p[2]);
+                continue;
+            }
+            if (c->surface > 0)
+            {
+                AddTriangle(&c->whole, p);
+            }
+            if (c->surface < c->count)
+            {
+                AddTriangle(&c->below, p);
+            }
         }
     }
 }

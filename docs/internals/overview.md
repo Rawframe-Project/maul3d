@@ -17,7 +17,7 @@ The API is the twelve headers in `include/maul3d/`: `base.h`, `core_math.h`, `bo
 
 The structs the library fills for the program to read follow one more rule:
 
-- **Which.** The diagnostics (`m3Profile`, `m3Counters`, `m3MemoryUsage`), the event streams (`m3ContactEvents`, `m3SensorEvents`, `m3FragmentEvents`, `m3BodyEvents`, `m3JointEvents`) and the events they hold, `m3ContactData`, `m3BodyDiff`, the replay codec's `m3JournalInfo` and `m3ReplayView`, and the query and mover results (`m3CastHit`, `m3MoverPlane`, `m3MoverMove`, `m3WorldAabb`).
+- **Which.** The diagnostics (`m3Profile`, `m3Counters`, `m3MemoryUsage`), the event streams (`m3ContactEvents`, `m3SensorEvents`, `m3FragmentEvents`, `m3BodyEvents`, `m3JointEvents`) and the events they hold, `m3ContactData`, `m3SubmergedPart`, `m3BodyDiff`, the replay codec's `m3JournalInfo` and `m3ReplayView`, and the query and mover results (`m3CastHit`, `m3MoverPlane`, `m3MoverMove`, `m3WorldAabb`).
 - **Layout.** Each keeps its layout within a minor version. A minor release may add a field at the end of one, and no 1.x release moves, removes or renames a field. A program reads them by field name, never by a size or an offset of its own. A program built against another minor version's headers is refused at `m3CreateWorld` by `M3_ABI_VERSION`.
 - **Values.** A field keeps its meaning across 1.x. The value it holds for a given world may change, as any result may (an event's approach speed, a counter, a hash): in a minor release as a `feat`, or in a patch release as a `fix` that corrects it to what the documentation already promised, and the changelog says what changes ([release.md](../operations/release.md)). `m3Profile`'s times are wall-clock and differ from run to run.
 
