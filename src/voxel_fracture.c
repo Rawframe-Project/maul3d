@@ -181,8 +181,8 @@ static float WayToFace(m3Vec3 point, const int32_t at[3], int32_t face, float ce
 }
 
 // The way out for a point whose chunk has none: straight on along each axis
-// through the chunks welded on, the shortest to an empty cell. Every way
-// ends, where the chunks do at the latest.
+// through the chunks welded on, the shortest to an empty cell. A way ends
+// where it is no shorter than the best so far, or where the chunks do.
 static float WayThroughChunks(const m3World* world, int32_t slot, m3Vec3 point,
                               const int32_t start[3], m3Vec3* outNormal)
 {
@@ -190,23 +190,51 @@ static float WayThroughChunks(const m3World* world, int32_t slot, m3Vec3 point,
     float shortest = FLT_MAX;
     for (int32_t face = 0; face < 6; ++face)
     {
-        int32_t at[3] = {start[0], start[1], start[2]};
-        int32_t next[3] = {start[0], start[1], start[2]};
+        int32_t axis = face / 2;
         int32_t step = (face & 1) != 0 ? 1 : -1;
-        next[face / 2] += step;
-        while (m3VoxelFilledAround(world, slot, next))
+        int32_t at[3] = {start[0], start[1], start[2]}; // counted from the slot's grid
+        int32_t chunk = slot;                           // the one with the next cell
+        bool filled = true;
+        while (filled && WayToFace(point, at, face, cell) < shortest)
         {
-            at[face / 2] += step;
-            next[face / 2] += step;
+            int32_t next[3] = {at[0] & (M3_VOXEL_DIM - 1), at[1] & (M3_VOXEL_DIM - 1),
+                               at[2] & (M3_VOXEL_DIM - 1)};
+            next[axis] += step;
+            if (next[axis] < 0 || next[axis] >= M3_VOXEL_DIM)
+            {
+                chunk = world->voxels.voxelNeighbors[(size_t)chunk * 6 + (size_t)face];
+                next[axis] &= M3_VOXEL_DIM - 1;
+            }
+            filled = chunk >= 0 &&
+                     m3VoxelGet(&world->voxels.voxelData[chunk], next[0], next[1], next[2]);
+            at[axis] += filled ? step : 0;
         }
         float way = WayToFace(point, at, face, cell);
-        if (way < shortest)
+        if (!filled && way < shortest)
         {
             shortest = way;
             *outNormal = FaceNormal(face);
         }
     }
     return shortest;
+}
+
+// Whether a chunk is whole and goes on whole on every side: then no cell of
+// it has an open face.
+M3_NODISCARD static bool WholeAllAround(const m3World* world, int32_t slot)
+{
+    if (world->voxels.voxelData[slot].filledCount != M3_VOXEL_COUNT)
+    {
+        return false;
+    }
+    // A whole chunk is one box.
+    const uint8_t* cover = world->voxels.voxelSurface[slot].boxCover[0];
+    bool all = true;
+    for (int32_t face = 0; face < 6; ++face)
+    {
+        all = all && cover[face] != 0;
+    }
+    return all;
 }
 
 // Interior depenetration: a body center INSIDE the solid
@@ -228,6 +256,12 @@ bool m3VoxelEscape(const m3World* world, int32_t slot, m3Vec3 localPoint, m3Vec3
         sy >= M3_VOXEL_DIM || sz >= M3_VOXEL_DIM || !m3VoxelGet(chunk, sx, sy, sz))
     {
         return false;
+    }
+    const int32_t from[3] = {sx, sy, sz};
+    if (WholeAllAround(world, slot))
+    {
+        *outWay = WayThroughChunks(world, slot, localPoint, from, outNormal);
+        return true;
     }
     static const int32_t offsets[6][3] = {{-1, 0, 0}, {1, 0, 0},  {0, -1, 0},
                                           {0, 1, 0},  {0, 0, -1}, {0, 0, 1}};
@@ -293,7 +327,6 @@ bool m3VoxelEscape(const m3World* world, int32_t slot, m3Vec3 localPoint, m3Vec3
             }
         }
     }
-    const int32_t from[3] = {sx, sy, sz};
     *outWay = WayThroughChunks(world, slot, localPoint, from, outNormal);
     return true;
 }
