@@ -1197,6 +1197,51 @@ static void TestThinFloorMeetsAThickOne(void)
     }
 }
 
+// The same with cells of 10 cm and balls of up to 10 cells: the lowest place
+// of such a ball is many cells before the border when it touches the edge.
+static void TestLargeBallsOverSmallCells(void)
+{
+    static uint8_t thin[M3_VOXEL_COUNT];
+    static uint8_t thick[M3_VOXEL_COUNT];
+    FillSlab(thick, 4);
+    for (int32_t v = 0; v < M3_VOXEL_COUNT; ++v)
+    {
+        thin[v] = v / M3_VOXEL_DIM % M3_VOXEL_DIM == 3 ? 1 : 0;
+    }
+    const float cell = 0.1f;
+    const double wide = (double)(16.0f * cell);
+    for (int32_t i = 0; i < 30; ++i)
+    {
+        m3WorldDef def = m3DefaultWorldDef();
+        def.voxelCapacity = 4;
+        m3World* world = NewWorld(&def);
+        for (int32_t k = 0; k < 4; ++k)
+        {
+            m3BodyDef bd = m3DefaultBodyDef();
+            bd.position = (m3Pos3){wide * k, 0.0, 0.0};
+            m3ShapeDef sd = m3DefaultShapeDef();
+            m3ShapeId chunk = NewVoxelChunkShape(world, NewBody(world, &bd), &sd,
+                                                 k < 2 ? thin : thick, NULL, cell);
+            CHECK(chunk.index1 != 0, "the floor has all its chunks");
+        }
+        static const float radii[3] = {0.25f, 0.5f, 1.0f};
+        float radius = radii[i % 3];
+        const int32_t place = i / 3;
+        m3Pos3 at = {1.5 + 0.017 * place, (double)(4.0f * cell) + (double)radius, 0.83};
+        m3BodyId ball = AddSmall(world, 0, radius, at, 0.0f);
+        m3Body_SetLinearVelocity(world, ball, (m3Vec3){10.0f, 0.0f, 0.0f});
+        double top = at.y;
+        for (int32_t k = 0; k < 18; ++k)
+        {
+            (void)m3World_Step(world, 1.0f / 60.0f, 4);
+            top = fmax(top, m3Body_GetPosition(world, ball).y);
+        }
+        CHECK(top - at.y < 0.001, "a ball of many cells stays down over a border");
+        CHECK(m3Body_GetLinearVelocity(world, ball).x > 9.99f, "and keeps its speed");
+        m3DestroyWorld(world);
+    }
+}
+
 // Two floors with a trench each meet at a border, and the box on either side
 // of it is covered only in part by the other floor. A crate that stands on
 // its edge there leans on both boxes. Neither lets go of it for the other.
@@ -2407,6 +2452,7 @@ int main(void)
     TestMiddleBetweenTwoChunks();
     TestSensorCrossesABorder();
     TestThinFloorMeetsAThickOne();
+    TestLargeBallsOverSmallCells();
     TestCrateStandsOnItsEdgeOverABorder();
     TestEdgeBesideAChunkThatLetsThrough();
     TestBuriedBodiesComeOut();

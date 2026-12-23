@@ -26,6 +26,8 @@ typedef struct VoxelOther
     m3Quat q;
     m3Vec3 p;
     m3Vec3 middle;
+    m3Vec3 lo; // its bounds
+    m3Vec3 hi;
     int32_t shape;
 } VoxelOther;
 
@@ -224,30 +226,50 @@ static uint32_t SolidSides(const m3World* world, int32_t slot, const m3Manifold*
     return sides;
 }
 
+// Moves sides of a box out by one cell. False when one of them is past the
+// body already.
+M3_NODISCARD static bool MoveOut(const VoxelOther* other, uint32_t sides, float cell, m3Vec3* lo,
+                                 m3Vec3* hi)
+{
+    bool past =
+        ((sides & 1u) != 0 && lo->x < other->lo.x) || ((sides & 2u) != 0 && hi->x > other->hi.x) ||
+        ((sides & 4u) != 0 && lo->y < other->lo.y) || ((sides & 8u) != 0 && hi->y > other->hi.y) ||
+        ((sides & 16u) != 0 && lo->z < other->lo.z) || ((sides & 32u) != 0 && hi->z > other->hi.z);
+    lo->x -= (sides & 1u) != 0 ? cell : 0.0f;
+    hi->x += (sides & 2u) != 0 ? cell : 0.0f;
+    lo->y -= (sides & 4u) != 0 ? cell : 0.0f;
+    hi->y += (sides & 8u) != 0 ? cell : 0.0f;
+    lo->z -= (sides & 16u) != 0 ? cell : 0.0f;
+    hi->z += (sides & 32u) != 0 ? cell : 0.0f;
+    return !past;
+}
+
 // What a contact that leans over an edge becomes where the solid goes on
-// beside the edge: that of the box moved out by one cell over there, if it
-// is on the grid's surface and leans over no such edge itself. Without one
-// the contact stays, as the body may have no other.
+// beside the edge: the box is moved out over there, a cell at a time, until
+// its contact leans over no such edge. That is where the body's lowest place
+// is over the box or the solid ends, so the way is no longer than the body
+// is wide. Where a contact on the way is not on the grid's surface the first
+// one stays, as the body may have no other.
 static m3Manifold StraightContact(const m3World* world, int32_t slot, const VoxelOther* other,
                                   const m3Manifold* m, m3Vec3 lo, m3Vec3 hi)
 {
-    uint32_t sides = SolidSides(world, slot, m, lo, hi, other->shape);
-    if (sides == 0)
-    {
-        return *m;
-    }
     float cell = world->voxels.voxelData[slot].cellSize;
-    lo.x -= (sides & 1u) != 0 ? cell : 0.0f;
-    hi.x += (sides & 2u) != 0 ? cell : 0.0f;
-    lo.y -= (sides & 4u) != 0 ? cell : 0.0f;
-    hi.y += (sides & 8u) != 0 ? cell : 0.0f;
-    lo.z -= (sides & 16u) != 0 ? cell : 0.0f;
-    hi.z += (sides & 32u) != 0 ? cell : 0.0f;
-    m3Manifold straight = CollideBounds(other, lo, hi);
-    bool better = straight.pointCount > 0 &&
-                  OnSurface(world, slot, &straight, other->middle, lo, hi) &&
-                  SolidSides(world, slot, &straight, lo, hi, other->shape) == 0;
-    return better ? straight : *m;
+    m3Manifold straight = *m;
+    uint32_t sides = SolidSides(world, slot, m, lo, hi, other->shape);
+    while (sides != 0)
+    {
+        if (!MoveOut(other, sides, cell, &lo, &hi))
+        {
+            return *m;
+        }
+        straight = CollideBounds(other, lo, hi);
+        if (straight.pointCount == 0 || !OnSurface(world, slot, &straight, other->middle, lo, hi))
+        {
+            return *m;
+        }
+        sides = SolidSides(world, slot, &straight, lo, hi, other->shape);
+    }
+    return straight;
 }
 
 static float DeepestOf(const m3Manifold* m)
@@ -467,7 +489,10 @@ void m3CollideVoxelConvex(m3World* world, m3Manifold* fresh, int32_t voxelShape,
         otherHull != NULL
             ? m3Add3(m3RotateVec3(qRel, otherHull->center), pRel)
             : m3MulSV3(0.5f, m3Add3(s1, otherType == (uint8_t)m3_sphereShape ? s1 : s2));
-    VoxelOther other = {otherType, radius, s1, s2, otherHull, qRel, pRel, middle, otherShape};
+    m3Vec3 qlo = {boundLo.x - reach, boundLo.y - reach, boundLo.z - reach};
+    m3Vec3 qhi = {boundHi.x + reach, boundHi.y + reach, boundHi.z + reach};
+    VoxelOther other = {otherType, radius, s1,  s2,  otherHull, qRel,
+                        pRel,      middle, qlo, qhi, otherShape};
 
     // A sensor overlaps what it overlaps: nothing pushes it.
     bool sensor = world->shapes.shapeSensor[otherShape] != 0;
@@ -536,8 +561,6 @@ void m3CollideVoxelConvex(m3World* world, m3Manifold* fresh, int32_t voxelShape,
     }
 
     m3MeshBvhHits gather;
-    m3Vec3 qlo = {boundLo.x - reach, boundLo.y - reach, boundLo.z - reach};
-    m3Vec3 qhi = {boundHi.x + reach, boundHi.y + reach, boundHi.z + reach};
     m3MeshBvhGather(&surface->bvh, qlo, qhi, &gather);
 
     m3Manifold best;
