@@ -94,62 +94,132 @@ M3_NODISCARD static bool LinksTo(const m3World* world, int32_t slot, int32_t to)
            links[5] == to;
 }
 
-// Is the axis-aligned layer just OUTSIDE face `face` of the box
-// fully filled? Looks into the slot's own grid, or across the weld
-// into the neighbor's border layer when the box touches the chunk
-// boundary.
-M3_NODISCARD static bool VoxelFaceCovered(const m3World* world, int32_t slot, const uint8_t lo[3],
-                                          const uint8_t hi[3], int32_t face)
+bool m3VoxelFilledAround(const m3World* world, int32_t slot, const int32_t cell[3])
 {
-    static const int32_t axisOf[6] = {0, 0, 1, 1, 2, 2};
-    static const int32_t signOf[6] = {-1, 1, -1, 1, -1, 1};
-    int32_t axis = axisOf[face];
-    int32_t sign = signOf[face];
-    int32_t layer = sign < 0 ? (int32_t)lo[axis] - 1 : (int32_t)hi[axis] + 1;
-    const m3VoxelChunkData* grid = &world->voxels.voxelData[slot];
-    if (layer < 0 || layer >= M3_VOXEL_DIM)
+    // Past a border along two axes the way leads over either neighbor, and
+    // one of the two can be missing.
+    static const uint8_t orders[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2},
+                                         {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
+    for (int32_t o = 0; o < 6; ++o)
     {
-        int32_t neighbor = world->voxels.voxelNeighbors[slot * 6 + face];
-        if (neighbor < 0)
+        int32_t at = slot;
+        int32_t c[3] = {cell[0], cell[1], cell[2]};
+        for (int32_t k = 0; k < 3 && at >= 0; ++k)
         {
-            return false; // no weld: the face is exposed to the world
-        }
-        grid = &world->voxels.voxelData[neighbor];
-        layer = sign < 0 ? M3_VOXEL_DIM - 1 : 0; // the mirrored border
-    }
-    int32_t u = (axis + 1) % 3;
-    int32_t v = (axis + 2) % 3;
-    for (int32_t i = lo[u]; i <= hi[u]; ++i)
-    {
-        for (int32_t j = lo[v]; j <= hi[v]; ++j)
-        {
-            int32_t c[3];
-            c[axis] = layer;
-            c[u] = i;
-            c[v] = j;
-            if (!m3VoxelGet(grid, c[0], c[1], c[2]))
+            int32_t axis = orders[o][k];
+            while (at >= 0 && (c[axis] < 0 || c[axis] >= M3_VOXEL_DIM))
             {
-                return false;
+                int32_t up = c[axis] < 0 ? 0 : 1;
+                at = world->voxels.voxelNeighbors[(size_t)at * 6 + (size_t)(2 * axis + up)];
+                c[axis] += up != 0 ? -M3_VOXEL_DIM : M3_VOXEL_DIM;
             }
+        }
+        if (at >= 0)
+        {
+            return m3VoxelGet(&world->voxels.voxelData[at], c[0], c[1], c[2]);
+        }
+    }
+    return false;
+}
+
+// The 16 cells of a grid along x at y and z, the first in the lowest bit.
+static uint32_t RowOf(const m3VoxelChunkData* grid, int32_t y, int32_t z)
+{
+    const uint8_t* bytes = &grid->occupancy[2 * (y + M3_VOXEL_DIM * z)];
+    return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8;
+}
+
+// Whether a layer of a grid is filled where a box from lo to hi projects
+// onto it along y or z.
+M3_NODISCARD static bool LayerWhole(const m3VoxelChunkData* grid, const uint8_t lo[3],
+                                    const uint8_t hi[3], int32_t axis, int32_t layer)
+{
+    uint32_t span = (0xFFFFu >> (M3_VOXEL_DIM - 1 - hi[0])) & (0xFFFFu << lo[0]);
+    int32_t across = 3 - axis;
+    for (int32_t k = lo[across]; k <= hi[across]; ++k)
+    {
+        uint32_t row = axis == 1 ? RowOf(grid, layer, k) : RowOf(grid, k, layer);
+        if ((row & span) != span)
+        {
+            return false;
         }
     }
     return true;
 }
 
-void m3VoxelCoverageBuild(m3World* world, int32_t slot)
+// The layers of a grid along x that are filled where a box projects onto
+// them, one bit each. It stops when the one asked for is not.
+static uint32_t WholeAlongX(const m3VoxelChunkData* grid, const uint8_t lo[3], const uint8_t hi[3],
+                            int32_t first)
 {
-    m3VoxelSurface* surface = &world->voxels.voxelSurface[slot];
-    for (int32_t b = 0; b < surface->boxCount; ++b)
+    uint32_t whole = 0xFFFFu;
+    for (int32_t z = lo[2]; z <= hi[2]; ++z)
     {
-        uint8_t covered = 0;
-        for (int32_t face = 0; face < 6; ++face)
+        for (int32_t y = lo[1]; y <= hi[1]; ++y)
         {
-            if (VoxelFaceCovered(world, slot, surface->boxLo[b], surface->boxHi[b], face))
+            whole &= RowOf(grid, y, z);
+            if ((whole >> first & 1u) == 0)
             {
-                covered |= (uint8_t)(1u << face);
+                return 0;
             }
         }
-        surface->boxCovered[b] = covered;
+    }
+    return whole;
+}
+
+// How many layers of a grid in a row are whole from one on, up or down, at
+// most to its border.
+static int32_t RunFrom(const m3VoxelChunkData* grid, const uint8_t lo[3], const uint8_t hi[3],
+                       int32_t face, int32_t first)
+{
+    int32_t axis = face / 2;
+    int32_t step = (face & 1) != 0 ? 1 : -1;
+    if (first < 0 || first >= M3_VOXEL_DIM)
+    {
+        return 0;
+    }
+    uint32_t whole = axis == 0 ? WholeAlongX(grid, lo, hi, first) : 0;
+    int32_t count = 0;
+    for (int32_t layer = first; layer >= 0 && layer < M3_VOXEL_DIM; layer += step)
+    {
+        if (axis == 0 ? (whole >> layer & 1u) == 0 : !LayerWhole(grid, lo, hi, axis, layer))
+        {
+            break;
+        }
+        count += 1;
+    }
+    return count;
+}
+
+// How far the solid behind one face goes, for every box of a slot.
+static void CoverFace(m3World* world, int32_t slot, int32_t face)
+{
+    m3VoxelSurface* surface = &world->voxels.voxelSurface[slot];
+    int32_t neighbor = world->voxels.voxelNeighbors[(size_t)slot * 6 + (size_t)face];
+    bool up = (face & 1) != 0;
+    for (int32_t b = 0; b < surface->boxCount; ++b)
+    {
+        const uint8_t* lo = surface->boxLo[b];
+        const uint8_t* hi = surface->boxHi[b];
+        int32_t first = up ? hi[face / 2] + 1 : lo[face / 2] - 1;
+        int32_t room = up ? M3_VOXEL_DIM - first : first + 1;
+        int32_t count = RunFrom(&world->voxels.voxelData[slot], lo, hi, face, first);
+        if (count == room && neighbor >= 0)
+        {
+            // Whole up to the border, and on into the chunk welded there.
+            // Without a weld the solid ends at the border.
+            count += RunFrom(&world->voxels.voxelData[neighbor], lo, hi, face,
+                             up ? 0 : M3_VOXEL_DIM - 1);
+        }
+        surface->boxCover[b][face] = (uint8_t)(count < M3_VOXEL_DIM ? count : M3_VOXEL_DIM);
+    }
+}
+
+void m3VoxelCoverageBuild(m3World* world, int32_t slot)
+{
+    for (int32_t face = 0; face < 6; ++face)
+    {
+        CoverFace(world, slot, face);
     }
 }
 
@@ -158,11 +228,15 @@ void m3VoxelCoverageRefreshAround(m3World* world, int32_t slot)
     m3VoxelCoverageBuild(world, slot);
     for (int32_t a = 0; a < world->voxels.voxelPool.maxIndex; ++a)
     {
-        // Its border coverage reads THIS grid. Asked from its side: where
-        // chunks stand in one place, the slot links back to one of them.
-        if (LinksTo(world, a, slot))
+        // Its faces toward this grid read it, and no other does. Asked from
+        // its side: where chunks stand in one place, the slot links back to
+        // one of them.
+        for (int32_t face = 0; world->voxels.voxelPool.alive[a] != 0 && face < 6; ++face)
         {
-            m3VoxelCoverageBuild(world, a);
+            if (world->voxels.voxelNeighbors[(size_t)a * 6 + (size_t)face] == slot)
+            {
+                CoverFace(world, a, face);
+            }
         }
     }
 }
