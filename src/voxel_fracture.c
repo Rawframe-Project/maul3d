@@ -237,6 +237,16 @@ M3_NODISCARD static bool WholeAllAround(const m3World* world, int32_t slot)
     return all;
 }
 
+// Whether the solid goes on past a chunk's border: the cell there is in a
+// welded neighbor, and filled.
+M3_NODISCARD static bool GoesOnPast(const m3World* world, int32_t slot, int32_t face, int32_t x,
+                                    int32_t y, int32_t z)
+{
+    int32_t next = world->voxels.voxelNeighbors[(size_t)slot * 6 + (size_t)face];
+    return next >= 0 && m3VoxelGet(&world->voxels.voxelData[next], x & (M3_VOXEL_DIM - 1),
+                                   y & (M3_VOXEL_DIM - 1), z & (M3_VOXEL_DIM - 1));
+}
+
 // Interior depenetration: a body center INSIDE the solid
 // (spawn mistakes, monster impulses) escapes through the nearest
 // exposed face of its chunk, found by a deterministic BFS over the grid
@@ -284,29 +294,10 @@ bool m3VoxelEscape(const m3World* world, int32_t slot, m3Vec3 localPoint, m3Vec3
             int32_t nx = x + offsets[n][0];
             int32_t ny = y + offsets[n][1];
             int32_t nz = z + offsets[n][2];
-            bool exit = false;
-            if (nx < 0 || nx >= M3_VOXEL_DIM || ny < 0 || ny >= M3_VOXEL_DIM || nz < 0 ||
-                nz >= M3_VOXEL_DIM)
-            {
-                // The chunk boundary: an exit unless a welded
-                // neighbor continues the solid there.
-                int32_t link = world->voxels.voxelNeighbors[slot * 6 + n];
-                if (link < 0)
-                {
-                    exit = true;
-                }
-                else
-                {
-                    int32_t mx = (nx + M3_VOXEL_DIM) % M3_VOXEL_DIM;
-                    int32_t my = (ny + M3_VOXEL_DIM) % M3_VOXEL_DIM;
-                    int32_t mz = (nz + M3_VOXEL_DIM) % M3_VOXEL_DIM;
-                    exit = !m3VoxelGet(&world->voxels.voxelData[link], mx, my, mz);
-                }
-            }
-            else if (!m3VoxelGet(chunk, nx, ny, nz))
-            {
-                exit = true;
-            }
+            bool past = nx < 0 || nx >= M3_VOXEL_DIM || ny < 0 || ny >= M3_VOXEL_DIM || nz < 0 ||
+                        nz >= M3_VOXEL_DIM;
+            bool exit =
+                past ? !GoesOnPast(world, slot, n, nx, ny, nz) : !m3VoxelGet(chunk, nx, ny, nz);
             if (exit)
             {
                 const int32_t at[3] = {x, y, z};
@@ -314,8 +305,7 @@ bool m3VoxelEscape(const m3World* world, int32_t slot, m3Vec3 localPoint, m3Vec3
                 *outWay = WayToFace(localPoint, at, n, cell);
                 return true;
             }
-            if (nx < 0 || nx >= M3_VOXEL_DIM || ny < 0 || ny >= M3_VOXEL_DIM || nz < 0 ||
-                nz >= M3_VOXEL_DIM)
+            if (past)
             {
                 continue; // solid continues into a welded neighbor: no exit this way
             }
