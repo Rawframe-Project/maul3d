@@ -295,61 +295,107 @@ M3_NODISCARD static bool MoveOut(const VoxelOther* other, uint32_t sides, m3Vec3
 
 // The way that takes a box to below the lowest place of a body whose contact
 // leans over solid at sides: such a place is beside the box as a rule, over
-// the same level, and up to a hundred cells away under a wide body. One cell
-// where the contact does not tell which way is up.
-static m3Vec3 WayBelow(const VoxelOther* other, uint32_t lean, uint32_t sides, float cell,
-                       m3Vec3 lo, m3Vec3 hi)
+// the same level, and up to a hundred cells away under a wide body. Up is
+// where the normal n points most.
+static m3Vec3 WayBelow(const VoxelOther* other, m3Vec3 n, uint32_t sides, float cell, m3Vec3 lo,
+                       m3Vec3 hi)
 {
-    uint32_t open = lean & ~sides;
-    if (open == 0 || (open & (open - 1u)) != 0)
-    {
-        return (m3Vec3){cell, cell, cell};
-    }
-    m3Vec3 at = LowestTo(other, open);
+    m3Vec3 size = {m3AbsF(n.x), m3AbsF(n.y), m3AbsF(n.z)};
+    uint32_t axis = size.y >= size.x && size.y >= size.z ? 12u : (size.x >= size.z ? 3u : 48u);
+    m3Vec3 at = LowestTo(other, LeanSides(n) & axis);
     return (m3Vec3){WholeCells((sides & 1u) != 0 ? lo.x - at.x : at.x - hi.x, cell),
                     WholeCells((sides & 4u) != 0 ? lo.y - at.y : at.y - hi.y, cell),
                     WholeCells((sides & 16u) != 0 ? lo.z - at.z : at.z - hi.z, cell)};
+}
+
+// How far the solid goes on from a place in a box, by a step of one cell, and
+// no farther than the body is wide.
+static float SolidRow(const m3World* world, int32_t slot, int32_t otherShape, m3Vec3 from,
+                      m3Vec3 step, float width)
+{
+    float cell = world->voxels.voxelData[slot].cellSize;
+    float way = 0.0f;
+    m3Vec3 at = m3Add3(from, step);
+    while (way <= width && SolidFor(world, slot, at, otherShape))
+    {
+        way += cell;
+        at = m3Add3(at, step);
+    }
+    return m3MaxF(way, cell);
+}
+
+// The way that takes a box to where the solid beside its contact ends: a true
+// edge is there, and a body whose lowest place is past it leans on that.
+static m3Vec3 WayToEdge(const m3World* world, int32_t slot, const VoxelOther* other,
+                        const m3Manifold* m, uint32_t sides, m3Vec3 lo, m3Vec3 hi)
+{
+    float cell = world->voxels.voxelData[slot].cellSize;
+    float margin = 0.01f * cell;
+    m3Vec3 p = m->points[0].anchorA;
+    m3Vec3 in = {m3ClampF(p.x, lo.x + margin, hi.x - margin),
+                 m3ClampF(p.y, lo.y + margin, hi.y - margin),
+                 m3ClampF(p.z, lo.z + margin, hi.z - margin)};
+    m3Vec3 wide = m3Sub3(other->hi, other->lo);
+    m3Vec3 x = {(sides & 1u) != 0 ? -cell : cell, 0.0f, 0.0f};
+    m3Vec3 y = {0.0f, (sides & 4u) != 0 ? -cell : cell, 0.0f};
+    m3Vec3 z = {0.0f, 0.0f, (sides & 16u) != 0 ? -cell : cell};
+    return (m3Vec3){(sides & 3u) != 0 ? SolidRow(world, slot, other->shape, in, x, wide.x) : cell,
+                    (sides & 12u) != 0 ? SolidRow(world, slot, other->shape, in, y, wide.y) : cell,
+                    (sides & 48u) != 0 ? SolidRow(world, slot, other->shape, in, z, wide.z) : cell};
 }
 
 // What a contact that leans over an edge becomes where the solid goes on
 // beside the edge: the box is moved out over there until its contact leans
 // over no such edge. That is where the body's lowest place is over the box or
 // the solid ends, so the way is no longer than the body is wide. The box is
-// moved to below that place at once, and by one cell where that gives no
-// contact on solid. Where one cell gives none on the grid's surface the first
-// contact stays, as the body may have no other.
+// moved to below that place at once, else to where the solid ends, and by one
+// cell where neither gives a contact on solid. Where one cell gives none on
+// the grid's surface the first contact stays, as the body may have no other.
 static m3Manifold StraightContact(const m3World* world, int32_t slot, const VoxelOther* other,
                                   const m3Manifold* m, m3Vec3 lo, m3Vec3 hi)
 {
     float cell = world->voxels.voxelData[slot].cellSize;
     m3Manifold straight = *m;
     uint32_t sides = SolidSides(world, slot, m, lo, hi, other->shape);
+    int32_t tries = 0; // below, to the edge, by one cell
     while (sides != 0)
     {
-        m3Vec3 way = WayBelow(other, LeanSides(straight.normal), sides, cell, lo, hi);
+        m3Vec3 way = {cell, cell, cell};
+        if (tries == 0)
+        {
+            way = WayBelow(other, straight.normal, sides, cell, lo, hi);
+        }
+        else if (tries == 1)
+        {
+            way = WayToEdge(world, slot, other, &straight, sides, lo, hi);
+        }
         m3Vec3 farLo = lo;
         m3Vec3 farHi = hi;
         if (!MoveOut(other, sides, way, &farLo, &farHi))
         {
             return *m;
         }
-        straight = CollideBounds(other, farLo, farHi);
-        if (!OnSolidFor(world, slot, &straight, other->shape) ||
-            !OnSurface(world, slot, &straight, other->middle, farLo, farHi))
+        m3Manifold moved = CollideBounds(other, farLo, farHi);
+        if (moved.pointCount > 0 && OnSurface(world, slot, &moved, other->middle, farLo, farHi) &&
+            (tries == 2 || OnSolidFor(world, slot, &moved, other->shape)))
         {
-            farLo = lo;
-            farHi = hi;
-            (void)MoveOut(other, sides, (m3Vec3){cell, cell, cell}, &farLo, &farHi);
-            straight = CollideBounds(other, farLo, farHi);
-            if (straight.pointCount == 0 ||
-                !OnSurface(world, slot, &straight, other->middle, farLo, farHi))
-            {
-                return *m;
-            }
+            straight = moved;
+            lo = farLo;
+            hi = farHi;
+            // The place below stays where it is while the body leans to the
+            // same sides, and what was refused is not asked again.
+            uint32_t next = SolidSides(world, slot, &straight, lo, hi, other->shape);
+            tries = next != sides ? 0 : (tries == 0 ? 1 : tries);
+            sides = next;
         }
-        lo = farLo;
-        hi = farHi;
-        sides = SolidSides(world, slot, &straight, lo, hi, other->shape);
+        else if (tries == 2)
+        {
+            return *m;
+        }
+        else
+        {
+            tries += 1;
+        }
     }
     return straight;
 }
