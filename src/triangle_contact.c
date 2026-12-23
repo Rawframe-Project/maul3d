@@ -451,9 +451,29 @@ M3_NODISCARD static bool TriEdgeArcCrossing(const TriFrame* t, int32_t i, m3Vec3
     return m3Dot3(*crossing, t->out[i]) > 0.0f;
 }
 
-static HullTriEdge BestHullTriEdge(const TriFrame* t, const m3HullData* hull)
+// How far the two are apart along the axis of two edges: as far as the edges,
+// if all corners agree within the tolerance, else as far as the corners are.
+// As for two hulls, the cross product of long edges that are nearly parallel
+// is mostly rounding, and what the corners say holds along any axis.
+static float HullTriEdgesApart(const TriFrame* t, const m3HullData* hull, m3Vec3 axis,
+                               float separation)
 {
-    HullTriEdge best = {-FLT_MAX, -1, -1, {0.0f, 0.0f, 0.0f}};
+    const float tolerance = 0.1f * 0.005f;
+    float most =
+        m3MaxF(m3Dot3(axis, t->v[0]), m3MaxF(m3Dot3(axis, t->v[1]), m3Dot3(axis, t->v[2])));
+    float least = FLT_MAX;
+    for (int32_t v = 0; v < hull->vertexCount; ++v)
+    {
+        least = m3MinF(least, m3Dot3(axis, hull->vertices[v]));
+    }
+    return least - most >= separation - tolerance ? separation : least - most;
+}
+
+// The deepest separation over the edge pairs that form Minkowski faces, among
+// those over the least one that counts.
+static HullTriEdge BestHullTriEdge(const TriFrame* t, const m3HullData* hull, float least)
+{
+    HullTriEdge best = {least, -1, -1, {0.0f, 0.0f, 0.0f}};
     for (int32_t e = 0; e < hull->edgeCount; e += 2)
     {
         m3Vec3 hp = hull->vertices[hull->edges[e].origin];
@@ -469,13 +489,17 @@ static HullTriEdge BestHullTriEdge(const TriFrame* t, const m3HullData* hull)
             }
             m3Vec3 axis = m3Cross3(t->edge[i], he);
             float length = m3Length3(axis);
-            if (length < 0.005f * m3Length3(t->edge[i]) * m3Length3(he))
+            if (length < 1.0e-6f)
             {
-                continue; // nearly parallel: a face axis covers it
+                continue; // parallel edges give no axis
             }
             axis = m3MulSV3(1.0f / length, axis);
             axis = m3Dot3(axis, crossing) < 0.0f ? m3Neg3(axis) : axis;
             float separation = m3Dot3(axis, m3Sub3(hp, t->v[i]));
+            if (separation > best.separation)
+            {
+                separation = HullTriEdgesApart(t, hull, axis, separation);
+            }
             if (separation > best.separation)
             {
                 best = (HullTriEdge){separation, i, e, axis};
@@ -669,7 +693,7 @@ void m3CollideHullTriangle(m3TriManifold* out, const m3HullData* hull, const m3V
     {
         return;
     }
-    HullTriEdge edge = BestHullTriEdge(&t, hull);
+    HullTriEdge edge = BestHullTriEdge(&t, hull, m3MaxF(triSep, hullSep));
     if (edge.separation > M3_SPECULATIVE_DISTANCE)
     {
         return;

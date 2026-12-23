@@ -14,6 +14,7 @@
 #include "quickhull.h"
 #include "solver_math.h"
 #include "test_harness.h"
+#include "triangle_contact.h"
 #include "voxel.h"
 #include "world.h"
 #include "world_internal.h"
@@ -534,8 +535,56 @@ static void TestAskewBeamsCross(void)
     m3DestroyWorld(world);
 }
 
+// Long beams on a long edge of a triangle, nearly parallel to it. Rounding
+// turns the axis of the two edges, and along the wrong one the beams seemed to
+// lie some centimeters deeper or higher. Depths from a test in double.
+static void TestBeamsLieOnATriangleEdge(void)
+{
+    static const struct
+    {
+        m3Vec3 half;
+        m3Vec3 tri[3];
+        float separation;
+    } beams[4] = {
+        {{15.6970892f, 0.11407955f, 0.11407955f},
+         {{-17.2125816f, -0.189905658f, 0.0615519546f},
+          {17.4567318f, -0.071209833f, 0.187061802f},
+          {12.004899f, -17.1161175f, 3.42416453f}},
+         0.0189996f},
+        {{16.662365f, 0.0501284041f, 0.0501284041f},
+         {{-19.7826557f, -0.120806962f, -0.0114218136f},
+          {19.5977535f, 0.00582356006f, 0.120556176f},
+          {13.3242044f, -19.7036972f, 0.314095736f}},
+         0.00838629f},
+        {{17.4243927f, 0.166183233f, 0.166183233f},
+         {{-19.4449368f, -0.230116248f, 0.104475677f},
+          {19.3757324f, -0.107849218f, 0.228436336f},
+          {-1.85126698f, -19.4714642f, 2.25985312f}},
+         0.00218465f},
+        {{19.9636612f, 0.099774152f, 0.099774152f},
+         {{-17.034502f, -0.161419928f, 0.0591049604f},
+          {16.8875179f, -0.0517081842f, 0.163635418f},
+          {16.1704235f, -17.0146847f, 0.0172767639f}},
+         0.0130792f},
+    };
+    for (int32_t i = 0; i < 4; ++i)
+    {
+        m3HullData box;
+        m3VoxelBoundsHull(m3Neg3(beams[i].half), beams[i].half, &box);
+        m3TriManifold m;
+        m3CollideHullTriangle(&m, &box, beams[i].tri, 7);
+        float least = 1.0f;
+        for (int32_t k = 0; k < m.pointCount; ++k)
+        {
+            least = m3MinF(least, m.separation[k]);
+        }
+        CHECK(fabsf(least - beams[i].separation) < 0.005f, "as deep as the beam lies");
+    }
+}
+
 int main(void)
 {
+    TestBeamsLieOnATriangleEdge();
     TestAskewBeamsCross();
     TestFlatBoxesOnAWideFloor();
     TestBeamsCrossOnTheirEdges();
