@@ -391,6 +391,24 @@ namespace Maul3D
     [StructLayout(LayoutKind.Sequential)]
     public struct Plane { public Vec3 Normal; public float Offset; }
 
+    /// The points p with Low <= dot(Axis, p - Origin) <= High.
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Slab
+    {
+        public Pos3 Origin;
+        public Vec3 Axis;
+        public float Low, High;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SubmergedPart
+    {
+        public Pos3 Center;
+        public float Volume;
+        public float WholeVolume;
+        public float Area;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     public struct CastHit
     {
@@ -570,6 +588,10 @@ namespace Maul3D
         [DllImport(Lib, EntryPoint = "m3World_CastRayClosest")]
         public static extern byte CastRayClosest(IntPtr world, Pos3 origin, Vec3 translation,
                                                  QueryFilter filter, out CastHit hit);
+        // slab is a pointer to a Slab, or IntPtr.Zero for the whole shape.
+        [DllImport(Lib, EntryPoint = "m3Shape_GetSubmergedPart")]
+        public static extern Result GetSubmergedPart(IntPtr world, ShapeId shape, Pos3 surface,
+                                                     Vec3 up, IntPtr slab, out SubmergedPart part);
 
         /// Sizes probed from the C compiler (x86-64 System V and
         /// Windows x64 agree on all of these). A mismatch here means
@@ -605,6 +627,8 @@ namespace Maul3D
             Check<Sphere>(16);
             Check<Capsule>(28);
             Check<Plane>(16);
+            Check<Slab>(48);
+            Check<SubmergedPart>(40);
         }
 
         static void Check<T>(int expected)

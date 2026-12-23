@@ -42,6 +42,25 @@ extern "C"
         float offset;
     } m3Plane;
 
+    /// A slice of space for m3Shape_GetSubmergedPart: the points p with
+    /// low <= dot(axis, p - origin) <= high.
+    typedef struct m3Slab
+    {
+        m3Pos3 origin; // world, within M3_POSITION_LIMIT
+        m3Vec3 axis;   // world, any length but zero; used at unit length
+        float low;     // meters along the axis, at most high
+        float high;
+    } m3Slab;
+
+    /// The part of a shape below a surface, from m3Shape_GetSubmergedPart.
+    typedef struct m3SubmergedPart
+    {
+        m3Pos3 center;     // world: of the part below, of the whole when dry
+        float volume;      // of the part below, cubic meters; 0 when dry
+        float wholeVolume; // of the shape, or of its slice in the slab
+        float area;        // the surface cuts out of it, square meters
+    } m3SubmergedPart;
+
     typedef struct m3ShapeDef
     {
         /// kg/m^3, positive and at most 1e6. On a dynamic body every
@@ -872,6 +891,52 @@ extern "C"
     /// Safe from any thread; a world is used by one thread at a time, or by
     /// several readers at once.
     M3_API m3WorldAabb m3Shape_GetAabb(const m3World* world, m3ShapeId shape);
+
+    /// How much of a sphere, a capsule, a box or another hull lies below a
+    /// plane: the question behind buoyancy for water a game makes itself,
+    /// with waves, currents and as many waters as it likes. It pushes
+    /// nothing and keeps nothing; the game applies the forces. See
+    /// docs/user/water.md.
+    ///
+    /// The part lies below the plane through `surface` that faces along
+    /// `up`. A slab narrows the question to a slice of a box or a hull, so a
+    /// long one can ask with a plane of its own for each stretch of a wave.
+    /// Slices whose planes meet share nothing and leave nothing out: their
+    /// volumes add up to the whole's.
+    ///
+    /// Boxes, hulls and spheres are exact to rounding, and a capsule to a
+    /// ten-thousandth of its volume. The center is a point of the shape in
+    /// every answer, so nothing has to be divided by a volume that may be 0:
+    ///
+    /// - Wholly below: volume is wholeVolume, area is 0, and center is the
+    ///   middle of the whole.
+    /// - Wholly above, or with less than a billionth of it below: volume and
+    ///   area are 0, and center is the middle of the whole.
+    /// - A slab beside the shape, or with less than a billionth of it: all
+    ///   three are 0, and center is the middle of the shape.
+    ///
+    /// The whole is the shape's slice where a slab is given. Not journaled.
+    ///
+    /// @param world    The world.
+    /// @param shape    A sphere, a capsule, a box or another hull.
+    /// @param surface  A point of the plane, in world space, within
+    ///                 M3_POSITION_LIMIT.
+    /// @param up       The direction the plane faces, of any length but zero.
+    /// @param slab     The slice asked for, or null for the whole shape.
+    /// @param partOut  Receives the answer; zero on any refusal.
+    /// @return m3_success; m3_errorInvalid for a null world or partOut, the
+    ///         null id, another kind of shape, a slab for a sphere or a
+    ///         capsule, a direction without a length, a slab whose low passes
+    ///         its high, or a NaN; m3_errorLimit for a point past
+    ///         M3_POSITION_LIMIT or an infinity; m3_errorStale for a stale
+    ///         shape. Every refusal but a null world's counts one misuse.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time, or by
+    /// several readers at once.
+    M3_NODISCARD M3_API m3Result m3Shape_GetSubmergedPart(const m3World* world, m3ShapeId shape,
+                                                          m3Pos3 surface, m3Vec3 up,
+                                                          const m3Slab* slab,
+                                                          m3SubmergedPart* partOut);
 
     /// Returns a sphere shape's geometry as it was created or last set, in
     /// the shape's frame.
