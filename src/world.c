@@ -247,6 +247,7 @@ static void ClearLinks(m3World* world)
     for (int32_t i = 0; i < world->voxels.voxelCapacity; ++i)
     {
         world->voxels.voxelShape[i] = -1;
+        world->voxels.voxelTwin[i] = -1;
     }
     for (int32_t i = 0; i < world->voxels.voxelCapacity * 6; ++i)
     {

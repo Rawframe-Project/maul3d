@@ -203,7 +203,7 @@ static float WayThroughChunks(const m3World* world, int32_t slot, int32_t otherS
             if (next[axis] < 0 || next[axis] >= M3_VOXEL_DIM)
             {
                 chunk = world->voxels.voxelNeighbors[(size_t)chunk * 6 + (size_t)face];
-                chunk = chunk >= 0 && m3VoxelHoldsBack(world, chunk, otherShape) ? chunk : -1;
+                chunk = m3VoxelHolder(world, chunk, otherShape);
                 next[axis] &= M3_VOXEL_DIM - 1;
             }
             filled = chunk >= 0 &&
@@ -234,7 +234,7 @@ M3_NODISCARD static bool WholeAllAround(const m3World* world, int32_t slot, int3
     bool all = true;
     for (int32_t face = 0; face < 6 && all; ++face)
     {
-        all = cover[face] != 0 && m3VoxelHoldsBack(world, next[face], otherShape);
+        all = cover[face] != 0 && m3VoxelHolder(world, next[face], otherShape) == next[face];
     }
     return all;
 }
@@ -245,9 +245,9 @@ M3_NODISCARD static bool GoesOnPast(const m3World* world, int32_t slot, int32_t 
                                     int32_t face, int32_t x, int32_t y, int32_t z)
 {
     int32_t next = world->voxels.voxelNeighbors[(size_t)slot * 6 + (size_t)face];
-    return next >= 0 && m3VoxelHoldsBack(world, next, otherShape) &&
-           m3VoxelGet(&world->voxels.voxelData[next], x & (M3_VOXEL_DIM - 1),
-                      y & (M3_VOXEL_DIM - 1), z & (M3_VOXEL_DIM - 1));
+    next = m3VoxelHolder(world, next, otherShape);
+    return next >= 0 && m3VoxelGet(&world->voxels.voxelData[next], x & (M3_VOXEL_DIM - 1),
+                                   y & (M3_VOXEL_DIM - 1), z & (M3_VOXEL_DIM - 1));
 }
 
 // Interior depenetration: a body center INSIDE the solid

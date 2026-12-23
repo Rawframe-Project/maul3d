@@ -891,6 +891,8 @@ static void TestRelinkGivesAFullRebuild(void)
         chunks[2 * i + 1] = m3_nullShapeId;
     }
     static int32_t links[2 * CHUNKS * 6];
+    static int32_t twins[2 * CHUNKS];
+    int32_t shared = 0;
     static uint8_t covered[2 * CHUNKS][M3_MAX_VOXEL_SURFACE_BOXES][6];
     uint32_t state = 7;
     int32_t welds = 0;
@@ -929,22 +931,26 @@ static void TestRelinkGivesAFullRebuild(void)
                   "an edit lands");
         }
         memcpy(links, world->voxels.voxelNeighbors, sizeof(links));
+        memcpy(twins, world->voxels.voxelTwin, sizeof(twins));
         for (int32_t v = 0; v < 2 * CHUNKS; ++v)
         {
             memcpy(covered[v], world->voxels.voxelSurface[v].boxCover, sizeof(covered[v]));
         }
         m3VoxelCoverageRefreshAll(world);
-        bool same = memcmp(links, world->voxels.voxelNeighbors, sizeof(links)) == 0;
+        bool same = memcmp(links, world->voxels.voxelNeighbors, sizeof(links)) == 0 &&
+                    memcmp(twins, world->voxels.voxelTwin, sizeof(twins)) == 0;
         for (int32_t v = 0; v < 2 * CHUNKS; ++v)
         {
             const m3VoxelSurface* s = &world->voxels.voxelSurface[v];
             same = same && (world->voxels.voxelPool.alive[v] == 0 ||
                             memcmp(covered[v], s->boxCover, (size_t)s->boxCount * 6) == 0);
             welds += links[6 * v + 1] >= 0 ? 1 : 0;
+            shared += twins[v] >= 0 ? 1 : 0;
         }
         wrong += same ? 0 : 1;
     }
     CHECK(welds > ROUNDS, "the chunks weld often");
+    CHECK(shared > ROUNDS, "and often share a place");
     CHECK(wrong == 0, "what changes around one chunk is what a full rebuild gives");
     m3DestroyWorld(world);
 }
@@ -1495,6 +1501,71 @@ static void TestOpenChunkIsAsNone(void)
             CHECK(end.x == none.x && end.y == none.y && end.z == none.z,
                   "an open chunk is as good as none");
         }
+    }
+}
+
+// Three chunks in a row. In the middle place stands a chunk for each team that
+// has a bit, the ones for team 2 first if turned round.
+static m3World* WallWithDoors(const uint8_t* voxels, uint32_t teams, bool turned)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    def.voxelCapacity = 4;
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3BodyId ground = NewBody(world, &bd);
+    for (uint32_t c = 0; c < 4; ++c)
+    {
+        uint32_t team = c < 2 ? 0 : (c == 2) != turned ? 1 : 2;
+        if (team != 0 && (teams & team) == 0)
+        {
+            continue;
+        }
+        m3ShapeDef sd = m3DefaultShapeDef();
+        sd.localPosition = (m3Vec3){team != 0 ? 4.0f : 8.0f * (float)c, 0.0f, 0.0f};
+        sd.categoryBits = 1u << team;
+        m3ShapeId chunk = NewVoxelChunkShape(world, ground, &sd, voxels, NULL, 0.25f);
+        CHECK(chunk.index1 != 0, "the wall has its chunks");
+    }
+    return world;
+}
+
+// A door for each team in one opening: a body goes as it does where only the
+// door that holds it stands there, to the bit, whichever was made first. It
+// slides over both borders or comes out of the solid beside them.
+static void TestDoorForEachTeam(void)
+{
+    static uint8_t voxels[2][M3_VOXEL_COUNT];
+    FillSlab(voxels[0], 4);
+    memset(voxels[1], 1, sizeof(voxels[1]));
+    for (uint32_t i = 0; i < 2 * 2 * 2 * 3 * 4; ++i)
+    {
+        uint32_t team = 1 + i % 2;
+        bool turned = i / 2 % 2 != 0;
+        bool buried = i / 4 % 2 != 0;
+        int32_t kind = (int32_t)(i / 8 % 3);
+        float speed = buried ? 0.0f : 1.0f + 3.0f * (float)(i / 24);
+        double x = buried ? 3.8 + 0.1 * (double)(i / 24) : 2.0;
+        m3Pos3 ends[2];
+        for (uint32_t both = 0; both < 2; ++both)
+        {
+            m3World* world = WallWithDoors(voxels[i / 4 % 2], both != 0 ? 3 : team, turned);
+            m3BodyId body = AddSmall(world, kind, 0.2f, (m3Pos3){x, buried ? 3.0 : 1.2, 2.1}, 0.0f);
+            m3ShapeId shape;
+            CHECK(m3Body_GetShapes(world, body, &shape, 1) == 1, "a body has one shape");
+            CHECK(m3Shape_SetFilter(world, shape, 1, 1u | 1u << team, 0) == m3_success, "a team");
+            m3Body_SetLinearVelocity(world, body, (m3Vec3){speed, 0.0f, 0.0f});
+            for (int32_t k = 0; k < 60; ++k)
+            {
+                (void)m3World_Step(world, 1.0f / 60.0f, 4);
+            }
+            ends[both] = m3Body_GetPosition(world, body);
+            m3DestroyWorld(world);
+        }
+        CHECK(ends[0].x == ends[1].x && ends[0].y == ends[1].y && ends[0].z == ends[1].z,
+              "the other team's door changes nothing");
+        CHECK(buried ||
+                  (fabs(ends[1].y - 1.2) < 0.001 && fabs(ends[1].x - x - (double)speed) < 0.01),
+              "a body slides over the borders of its door");
     }
 }
 
@@ -2641,6 +2712,7 @@ int main(void)
     TestEdgeBesideAChunkThatLetsThrough();
     TestGroundEndsAtAnOpenChunk();
     TestOpenChunkIsAsNone();
+    TestDoorForEachTeam();
     TestWideBallOverAChunkThatLetsThrough();
     TestBuriedBodiesComeOut();
     TestPitWhereFourChunksMeet();

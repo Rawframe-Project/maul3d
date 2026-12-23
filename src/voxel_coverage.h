@@ -25,10 +25,17 @@ void m3VoxelCoverageBuild(m3World* world, int32_t slot);
 // over as many welds as it takes, or -1 where none leads there.
 int32_t m3VoxelChunkAround(const m3World* world, int32_t slot, const int32_t cell[3]);
 
-// Whether a slot's chunk holds back what touches a chunk beside it: a shape,
-// or a soft body, which takes no filter, where the shape is -1. A chunk that
-// lets it through by its filter, or whose body is disabled, is as air to it.
-M3_NODISCARD bool m3VoxelHoldsBack(const m3World* world, int32_t slot, int32_t otherShape);
+// The chunk in a slot's place that holds back what touches a chunk beside it:
+// a shape, or a soft body, which takes no filter, where the shape is -1. The
+// slot's own if it does, else the next of those that stand in the same place,
+// as a door for each team in one opening, or -1. A chunk that lets the shape
+// through by its filter, or whose body is disabled, is as air to it.
+int32_t m3VoxelHolder(const m3World* world, int32_t slot, int32_t otherShape);
+
+// How far the solid behind a face of a box goes, with another slot's chunk
+// welded there, or none where that is -1.
+uint8_t m3VoxelCoverToward(const m3World* world, int32_t slot, int32_t box, int32_t face,
+                           int32_t neighbor);
 
 // Whether a cell counted from a slot's own grid is solid for a shape that
 // touches the slot's chunk. Where no weld leads it is not.
