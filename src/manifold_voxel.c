@@ -24,6 +24,7 @@ typedef struct VoxelOther
     const m3HullData* hull;
     m3Quat q;
     m3Vec3 p;
+    m3Vec3 middle;
 } VoxelOther;
 
 // A ball against a box, exactly.
@@ -118,24 +119,38 @@ M3_NODISCARD static bool FilledAt(const m3World* world, int32_t slot, m3Vec3 p)
     return m3VoxelFilledAround(world, slot, c);
 }
 
+// Whether a box from lo to hi claims a place that the grid leaves empty.
+M3_NODISCARD static bool ClaimsAir(const m3World* world, int32_t slot, m3Vec3 p, m3Vec3 lo,
+                                   m3Vec3 hi)
+{
+    bool within = p.x > lo.x && p.x < hi.x && p.y > lo.y && p.y < hi.y && p.z > lo.z && p.z < hi.z;
+    return within && !FilledAt(world, slot, p);
+}
+
 // Whether a contact lies on the grid's surface: every point has a filled
 // cell behind it, and at least one an empty cell in front. Two faces moved
 // out claim the corner between them, which neither has looked at, and of a
-// face that is covered in part the covered part is inside the solid.
+// face that is covered in part the covered part is inside the solid. A pit
+// in that corner shows by what of the body is in it: its middle, or the
+// place where it lies deepest in the box.
 M3_NODISCARD static bool OnSurface(const m3World* world, int32_t slot, const m3Manifold* m,
-                                   m3Vec3 lo, m3Vec3 hi)
+                                   m3Vec3 middle, m3Vec3 lo, m3Vec3 hi)
 {
     float margin = 0.01f * world->voxels.voxelData[slot].cellSize;
     m3Vec3 in = {margin, margin, margin};
     lo = m3Add3(lo, in);
     hi = m3Sub3(hi, in);
+    if (ClaimsAir(world, slot, middle, lo, hi))
+    {
+        return false;
+    }
     bool open = false;
     for (int32_t k = 0; k < m->pointCount; ++k)
     {
         m3Vec3 p = m->points[k].anchorA;
         m3Vec3 behind = {m3ClampF(p.x, lo.x, hi.x), m3ClampF(p.y, lo.y, hi.y),
                          m3ClampF(p.z, lo.z, hi.z)};
-        if (!FilledAt(world, slot, behind))
+        if (!FilledAt(world, slot, behind) || ClaimsAir(world, slot, m->points[k].anchorB, lo, hi))
         {
             return false;
         }
@@ -182,7 +197,7 @@ static m3Manifold CollideVoxelBox(const m3World* world, int32_t slot, const Voxe
             {
                 continue;
             }
-            if (!OnSurface(world, slot, &m, lo, hi))
+            if (!OnSurface(world, slot, &m, other->middle, lo, hi))
             {
                 off = true;
             }
@@ -332,7 +347,11 @@ void m3CollideVoxelConvex(m3World* world, m3Manifold* fresh, int32_t voxelShape,
     m3Vec3 qhi = {boundHi.x + reach, boundHi.y + reach, boundHi.z + reach};
     m3MeshBvhGather(&surface->bvh, qlo, qhi, &gather);
 
-    VoxelOther other = {otherType, radius, s1, s2, otherHull, qRel, pRel};
+    m3Vec3 middle =
+        otherHull != NULL
+            ? m3Add3(m3RotateVec3(qRel, otherHull->center), pRel)
+            : m3MulSV3(0.5f, m3Add3(s1, otherType == (uint8_t)m3_sphereShape ? s1 : s2));
+    VoxelOther other = {otherType, radius, s1, s2, otherHull, qRel, pRel, middle};
     m3Manifold best;
     memset(&best, 0, sizeof(best));
     for (int32_t box = m3MeshBvhFirstHit(&gather); box >= 0; box = m3MeshBvhNextHit(&gather, box))

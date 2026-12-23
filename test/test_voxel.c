@@ -1076,27 +1076,86 @@ static void TestFloorEndsAtADeeperWall(void)
     }
 }
 
-// A pit in the corner of two floors: both cover the box between them on a
-// side each, and neither says anything of the corner.
-static void TestPitInACorner(void)
+// Adds a chunk with cells of 25 cm, filled up to a height, whose corner
+// is a number of chunks from the origin. pit leaves the column in its
+// corner toward the origin empty down to its lowest cell.
+static void AddSlabAt(m3World* world, int32_t cx, int32_t cz, int32_t top, bool pit)
 {
     static uint8_t voxels[M3_VOXEL_COUNT];
-    FillSlab(voxels, 4);
-    for (int32_t v = 0; v < M3_VOXEL_COUNT; ++v)
+    FillSlab(voxels, top);
+    for (int32_t y = 1; pit && y < M3_VOXEL_DIM; ++y)
     {
-        bool pit = v % M3_VOXEL_DIM >= 8 && v / (M3_VOXEL_DIM * M3_VOXEL_DIM) >= 8;
-        voxels[v] = pit ? 0 : voxels[v];
+        voxels[M3_VOXEL_DIM * y] = 0;
     }
-    for (int32_t i = 0; i < 3; ++i)
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.position = (m3Pos3){4.0 * cx, 0.0, 4.0 * cz};
+    m3ShapeDef sd = m3DefaultShapeDef();
+    NewVoxelChunkShape(world, NewBody(world, &bd), &sd, voxels, NULL, 0.25f);
+}
+
+// Where four chunks meet, three of them whole and the fourth not there or
+// with a pit in its corner. A box of the first goes on through both its
+// neighbors, and what it claims beyond them is no ground: a body falls into
+// the gap, and lies on a bottom of one cell without being pushed through.
+static void TestPitWhereFourChunksMeet(void)
+{
+    for (int32_t i = 0; i < 8; ++i)
     {
-        m3World* world = SmallWorld();
-        AddFineChunk(world, voxels);
-        m3BodyId body = AddSmall(world, i, 0.06f, (m3Pos3){2.12, 1.061, 2.14}, 0.6f);
-        for (int32_t k = 0; k < 60; ++k)
+        bool pit = i % 4 >= 2;
+        int32_t top = i < 4 ? 4 : 8;
+        m3WorldDef def = m3DefaultWorldDef();
+        def.voxelCapacity = 4;
+        m3World* world = NewWorld(&def);
+        AddSlabAt(world, 0, 0, top, false);
+        AddSlabAt(world, 1, 0, top, false);
+        AddSlabAt(world, 0, 1, top, false);
+        if (pit)
+        {
+            AddSlabAt(world, 1, 1, top, true);
+        }
+        m3Pos3 at = {4.125, 0.25 * top + 0.03, 4.125};
+        m3BodyId body = AddSmall(world, i % 2, 0.12f, at, 0.0f); // reaches both walls
+        for (int32_t k = 0; k < 120; ++k)
         {
             (void)m3World_Step(world, 1.0f / 60.0f, 4);
         }
-        CHECK(m3Body_GetPosition(world, body).y < 0.0, "a body falls into the pit");
+        double y = m3Body_GetPosition(world, body).y;
+        CHECK(pit ? fabs(y - 0.37) < 0.01 : y < 0.0, "a body falls to the bottom, and no further");
+        m3DestroyWorld(world);
+    }
+}
+
+// A long plank that leans over the end of two welded chunks touches a box
+// of the far one, which goes on through the near one to its end. What is in
+// front of the contact lies two chunks away, in no chunk at all.
+static void TestPlankLeansOverTheEnd(void)
+{
+    static const float half[2][3] = {{5.0f, 0.05f, 0.3f}, {0.3f, 0.05f, 5.0f}};
+    for (int32_t i = 0; i < 4; ++i)
+    {
+        bool alongZ = i % 2 != 0;
+        float lean = i < 2 ? 0.5f : -0.5f; // down past the low end or the high one
+        double end = i < 2 ? 0.0 : 8.0;
+        m3World* world = SmallWorld();
+        AddSlabAt(world, 0, 0, 4, false);
+        AddSlabAt(world, alongZ ? 0 : 1, alongZ ? 1 : 0, 4, false);
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = m3_dynamicBody;
+        double out = -0.049 * sin((double)lean);
+        double up = 1.0 + 0.049 * cos((double)lean);
+        bd.position = alongZ ? (m3Pos3){2.0, up, end + out} : (m3Pos3){end + out, up, 2.0};
+        float s = sinf(0.5f * lean);
+        float c = cosf(0.5f * lean);
+        bd.rotation = alongZ ? (m3Quat){-s, 0.0f, 0.0f, c} : (m3Quat){0.0f, 0.0f, s, c};
+        m3BodyId plank = NewBody(world, &bd);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        const float* h = half[alongZ ? 1 : 0];
+        NewBoxShape(world, plank, &sd, (m3Vec3){h[0], h[1], h[2]});
+        (void)m3World_Step(world, 1.0f / 600.0f, 1);
+        m3ContactData contact[2];
+        CHECK(m3Body_GetContactData(world, plank, contact, 2) > 0, "the end carries the plank");
+        CHECK(contact[0].pointCount > 0 && fabs(contact[0].points[0].y - 1.0) < 0.05,
+              "at the edge of its top");
         m3DestroyWorld(world);
     }
 }
@@ -2105,7 +2164,8 @@ int main(void)
     TestRelinkGivesAFullRebuild();
     TestFloorOverCavities();
     TestFloorEndsAtADeeperWall();
-    TestPitInACorner();
+    TestPitWhereFourChunksMeet();
+    TestPlankLeansOverTheEnd();
     TestRollingAcrossSeams();
     TestVoxelMeetsHeightfield();
     TestBulletVsVoxelWall();

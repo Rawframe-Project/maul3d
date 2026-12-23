@@ -107,15 +107,11 @@ bool m3VoxelFilledAround(const m3World* world, int32_t slot, const int32_t cell[
         for (int32_t k = 0; k < 3 && at >= 0; ++k)
         {
             int32_t axis = orders[o][k];
-            if (c[axis] < 0)
+            while (at >= 0 && (c[axis] < 0 || c[axis] >= M3_VOXEL_DIM))
             {
-                at = world->voxels.voxelNeighbors[(size_t)at * 6 + (size_t)(2 * axis)];
-                c[axis] += M3_VOXEL_DIM;
-            }
-            else if (c[axis] >= M3_VOXEL_DIM)
-            {
-                at = world->voxels.voxelNeighbors[(size_t)at * 6 + (size_t)(2 * axis + 1)];
-                c[axis] -= M3_VOXEL_DIM;
+                int32_t up = c[axis] < 0 ? 0 : 1;
+                at = world->voxels.voxelNeighbors[(size_t)at * 6 + (size_t)(2 * axis + up)];
+                c[axis] += up != 0 ? -M3_VOXEL_DIM : M3_VOXEL_DIM;
             }
         }
         if (at >= 0)
