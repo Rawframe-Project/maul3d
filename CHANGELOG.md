@@ -7,6 +7,136 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.8.6](https://github.com/Rawframe-Project/maul3d/compare/v1.8.5...v1.8.6) (2026-12-23)
+
+In this release a voxel floor that is hollow below holds, carries and lets
+go like a whole one.
+
+**Snapshots of 1.8.5 are refused, as those of 1.8.4 were by 1.8.5.**
+`m3World_Restore` answers `m3_errorVersion`, since this release may
+continue one differently. That holds for the snapshot in a replay container
+too: `m3DecodeReplay` reads the container, and restoring its snapshot is
+refused. A journal tape of 1.8.5 is read, but its steps are made again with
+the new rules, so in a world with voxels it can end on another state,
+without an error. The formats stay as they were. A game without voxels
+gains nothing here and can stay on 1.8.5, whose snapshots it then keeps.
+
+Results change in worlds where a body touches a voxel chunk. All others go
+on as in 1.8.5.
+
+In every release up to 1.8.5 a floor over cavities had contacts in the open
+and inside the solid. Bodies on it sank, were thrown aside or stopped, and
+past the end of a floor, or over a pit, some stood in the air.
+
+### Known
+
+- **A body buried in voxels leaves by the nearest open face, which can be
+  the wrong one for a game.** In the lower half of a solid ground that is
+  the underside, and beside a small cavity it is the cavity, where the body
+  stays, as in 1.8.5. Look first whether a place is free before you put a
+  body there.
+- **A ball can be thrown up at the border of two chunks whose floor is
+  hollow below.** Of 1,440 balls that went over such floors at 4 to 16 m/s
+  22 hopped more than 3 cm, one of them 1.5 m. Of other bodies none did. In
+  1.8.5 bodies of every kind were stopped or thrown up there, 4 of 10.
+  ([#569](https://github.com/Rawframe-Project/maul3d/issues/569))
+- **Bodies in craters and among stumps of voxels often do not fall
+  asleep:** 540 of 1,920 were awake after 3 seconds, 834 in 1.8.5. A chunk
+  gives a body one contact, from the box of cells it touches deepest.
+  ([#531](https://github.com/Rawframe-Project/maul3d/issues/531))
+- **A body wedged in a shaft can be pushed out through a bottom one cell
+  thick,** as before: 3 of 7,680 bodies dropped on craters and stumps, 2 of
+  7,680 in 1.8.5.
+- **A capsule that touches an edge or a corner with its end gets a contact
+  that points the wrong way, or none,** as in every release so far: about 3
+  of 10 touches at a box or at voxels, and up to 1 of 10 at a mesh. At
+  voxels it is 31.8 % in this release and was 31.6 %. A player's upright
+  capsule can stop dead at the seam of two tiles at 0.5 to 1 m/s, a fast
+  one can fly through a thin plate near its edge, and one laid across a
+  beam can fall off.
+  ([#556](https://github.com/Rawframe-Project/maul3d/issues/556))
+- **Balls and capsules catch on the seams of a floor of tiles.** Over 20 m
+  of boxes 1 m wide, at 0.5 to 20 m/s, 192 of 540 capsules were stopped,
+  and balls kept 76 % of their speed. Of 400 small balls at 30 to 50 m/s 60
+  lost more than half their speed on boxes and 114 on meshes side by side.
+  One mesh, one height field or one large box in place of many tiles has no
+  such seams.
+  ([#562](https://github.com/Rawframe-Project/maul3d/issues/562))
+- **A body that turns as it hits a solid can swing deep into it within one
+  step.** One end touches, and the other comes around before the next
+  contacts are found. Of 6,243 bodies that flew at posts, rails, wall ends
+  and plates at up to 200 m/s, 74 went on into the solid, this way or for
+  want of a contact: capsules, crates and planks, no ball.
+  ([#558](https://github.com/Rawframe-Project/maul3d/issues/558))
+- **A thin plate can fall through a sharp pit** of a height field or a
+  mesh. In random pits up to 1 m deep in cells of 50 cm about 1 in 100 thin
+  coins, plates and casings does, seconds after it was thrown. Balls and
+  cubes do not.
+  ([#552](https://github.com/Rawframe-Project/maul3d/issues/552))
+- **A ball that rolls fast lies deep in the ground:** one of 10 cm radius
+  37 mm at 20 m/s and 75 at 30. More substeps help. Where it lies deeper
+  than half its radius it still loses way on a mesh or a height field: 10
+  cm at 30 m/s, 20 cm at 50.
+  ([#554](https://github.com/Rawframe-Project/maul3d/issues/554))
+- **A fast body that grazes a solid can go on over it,** since 1.8.5, when
+  it hits it by less than a quarter of its thickness, measured from its
+  middle to its nearest face, and no contact finds it: a ball of 50 cm
+  radius that would touch a post by less than 12 cm. At the edge of a
+  single mesh sheet it is half.
+- **A box cast can miss a wide floor.** Of casts of a box turned at random,
+  1 in 1,000 misses a box floor 40 m wide, and 1 in 60 one of 200 m. Sphere
+  and capsule casts did not in 300,000.
+  ([#546](https://github.com/Rawframe-Project/maul3d/issues/546))
+- **Small characters and thin skins can stop before a step they may take:**
+  in random scenes 11 % of those with a radius under 10 cm, and 1.4 % of
+  larger ones with a skin under 5 mm. On a plane shape a skin under 1 cm
+  keeps up to 5 mm more than the skin, since a cast stops at a plane's
+  surface and up to 5 mm inside any other.
+- **A character stays where it is while a crate lies more than about 4 mm
+  deep in it.** The crate is pushed out by itself where it has room;
+  between the character and a wall it stays. Move the crate away. A much
+  smaller stance, set with `m3Character_SetStance`, mostly helps too.
+- **A lift that rises faster than about 1.4 m/s leaves its rider behind.**
+- **A body in a groove of one mesh rocks and does not fall asleep.** It is
+  held by one side after the other. Make each side of a V groove a shape of
+  its own, two meshes or two boxes on one body, and it comes to rest.
+  ([#539](https://github.com/Rawframe-Project/maul3d/issues/539))
+
+### Fixed
+
+- **A floor over cavities holds and lets go like a whole one.** A covered
+  face of a box of cells reached a whole chunk far, however thin the solid
+  behind it was. Now it reaches as far as the solid does, and a contact
+  counts only on the surface of the cells.
+  - Bodies that slide or roll over 20 m of floor at 0.5 to 16 m/s: over
+    random cavities none of 360 is stopped, where 349 were, and over
+    tunnels none, where 119 were.
+  - Bodies set down at rest on such floors: none of 2,880 sinks or moves.
+    It was 172 that sank and 690 that moved.
+  - Pits 1 to 3 cells wide, also where chunks meet: 1 of 2,880 bodies that
+    fit in does not come to lie on the bottom. It was 1,432, and most of
+    them stayed above it.
+  - Past a floor that ends at a deeper wall a body falls.
+  - A step costs 3 % more over whole chunks and 5 % more over caves. An
+    edit of one voxel costs 16 to 25 % less, since of the chunks around it
+    only the faces toward it are made again. Creating a chunk costs 7 %
+    less when it is whole, 22 % more with caves and 19 % more with cells
+    empty at random. A chunk takes 10 KB more memory.
+
+  ([#564](https://github.com/Rawframe-Project/maul3d/pull/564),
+  [#560](https://github.com/Rawframe-Project/maul3d/issues/560),
+  [#536](https://github.com/Rawframe-Project/maul3d/issues/536))
+- **A body buried in voxels comes out whole.** Of 600 bodies set up to 5.6
+  m deep into 12 m of whole chunks all lie on top after 12 seconds. In
+  1.8.5 it was 387: 166 stayed inside, since the search for a way out ended
+  at the chunk around the body, and 47 crates and planks stopped with their
+  middle at the surface and fell asleep half in the ground.
+  ([#568](https://github.com/Rawframe-Project/maul3d/pull/568),
+  [#566](https://github.com/Rawframe-Project/maul3d/issues/566))
+- **A soft body buried in voxels is pushed no farther than it has to be**
+  where its way out leads toward -x, -y or -z.
+  ([#568](https://github.com/Rawframe-Project/maul3d/pull/568))
+
 ## [1.8.5](https://github.com/Rawframe-Project/maul3d/compare/v1.8.4...v1.8.5) (2026-12-23)
 
 In this release a fast body on a mesh or a height field gets as far as its
