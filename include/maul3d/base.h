@@ -68,10 +68,10 @@ extern "C"
 #define M3_VERSION_MAJOR 1
 // x-release-please-end
 // x-release-please-start-minor
-#define M3_VERSION_MINOR 8
+#define M3_VERSION_MINOR 9
 // x-release-please-end
 // x-release-please-start-patch
-#define M3_VERSION_PATCH 9
+#define M3_VERSION_PATCH 0
 // x-release-please-end
 
 // The binary interface a program is built for: the major and minor

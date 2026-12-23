@@ -7,6 +7,18 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.9.0](https://github.com/Rawframe-Project/maul3d/compare/v1.8.9...v1.9.0) (2026-12-23)
+
+
+### Added
+
+* **shape:** how much of a shape lies below a plane ([#591](https://github.com/Rawframe-Project/maul3d/issues/591)) ([886be24](https://github.com/Rawframe-Project/maul3d/commit/886be24b92ec42b01cc9c98bd5a75b364b5a1cfb))
+
+
+### Fixed
+
+* **collision:** nearly parallel edges of hulls and triangles count ([#588](https://github.com/Rawframe-Project/maul3d/issues/588)) ([30f325d](https://github.com/Rawframe-Project/maul3d/commit/30f325d75ad847eaac65cf21b8af6f9bb468b720))
+
 ## [1.8.9](https://github.com/Rawframe-Project/maul3d/compare/v1.8.8...v1.8.9) (2026-12-23)
 
 In this release balls and capsules go over a floor of many tiles as over one

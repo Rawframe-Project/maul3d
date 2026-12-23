@@ -432,10 +432,10 @@ namespace Maul3D
         public const uint VersionMajor = 1;
         // x-release-please-end
         // x-release-please-start-minor
-        public const uint VersionMinor = 8;
+        public const uint VersionMinor = 9;
         // x-release-please-end
         // x-release-please-start-patch
-        public const uint VersionPatch = 9;
+        public const uint VersionPatch = 0;
         // x-release-please-end
 
         /// M3_ABI_VERSION of the C headers this file mirrors, computed as
