@@ -187,6 +187,132 @@ static void TestBallGoesUpAStep(void)
     }
 }
 
+// Balls that run over the corner of four tiles whose tops differ by some
+// millimeters: 6 of 141 that hopped among 40,000. By the time such a ball meets
+// a tile's edge it has left the tile that carries it now, and that tile still
+// tells that the edge is level.
+static void TestFastBallsOverLevelTiles(void)
+{
+    static const struct
+    {
+        float tops[4];
+        float radius;
+        m3Vec3 velocity;
+        m3Vec3 from;
+    } balls[6] = {
+        {{0.00269493088f, 0.00071266439f, 0.00233350205f, 0.00190272217f},
+         0.0782069515f,
+         {-7.2209874f, 0.0f, -3.53723785f},
+         {0.747632374f, 0.0f, 0.31391511f}},
+        {{0.00151334063f, 0.000417046773f, 0.00124095136f, 0.00181420334f},
+         0.0812358204f,
+         {5.6547294f, 0.0f, 5.15721065f},
+         {-0.733436853f, 0.0f, -0.714995536f}},
+        {{0.00306480331f, 0.0010727942f, 0.00108225993f, 0.00311244256f},
+         0.149104572f,
+         {6.43207668f, 0.0f, 6.5267636f},
+         {-0.287316618f, 0.0f, -0.376916355f}},
+        {{0.001999486f, 0.000298453437f, 0.00136985071f, 0.00253712106f},
+         0.0997373366f,
+         {4.44584437f, 0.0f, 7.73252224f},
+         {-0.311187566f, 0.0f, -0.454764364f}},
+        {{0.00142133248f, 0.00185946818f, 0.00190612231f, 0.00106310041f},
+         0.0726600912f,
+         {-7.46513108f, 0.0f, 5.47943124f},
+         {0.713950112f, 0.0f, -0.558375451f}},
+        {{0.00199785805f, 0.00184174872f, 8.87220958e-05f, 0.00154214853f},
+         0.573323649f,
+         {-7.50655727f, 0.0f, -6.49015068f},
+         {0.542252682f, 0.0f, 0.587776744f}},
+    };
+    for (int32_t i = 0; i < 6; ++i)
+    {
+        m3World* world = SmallWorld(6);
+        m3BodyDef bd = m3DefaultBodyDef();
+        m3BodyId floor = NewBody(world, &bd);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        float highest = 0.0f;
+        for (int32_t k = 0; k < 4; ++k)
+        {
+            sd.localPosition = (m3Vec3){k % 2 == 0 ? -4.0f : 4.0f, balls[i].tops[k] - 0.5f,
+                                        k / 2 == 0 ? -4.0f : 4.0f};
+            NewBoxShape(world, floor, &sd, (m3Vec3){4.0f, 0.5f, 4.0f});
+            highest = m3MaxF(highest, balls[i].tops[k]);
+        }
+        m3Vec3 from = balls[i].from;
+        int32_t under = (from.x > 0.0f ? 1 : 0) + (from.z > 0.0f ? 2 : 0);
+        bd.type = m3_dynamicBody;
+        float up = balls[i].tops[under] + balls[i].radius;
+        bd.position = (m3Pos3){(double)from.x, (double)up, (double)from.z};
+        bd.linearVelocity = balls[i].velocity;
+        m3BodyId body = NewBody(world, &bd);
+        sd = m3DefaultShapeDef();
+        sd.friction = 0.0f;
+        m3Sphere ball = {{0.0f, 0.0f, 0.0f}, balls[i].radius};
+        NewSphereShape(world, body, &sd, &ball);
+        float hop = 0.0f;
+        for (int32_t k = 0; k < 30; ++k)
+        {
+            (void)m3World_Step(world, s_dt, 4);
+            float bottom = (float)m3Body_GetPosition(world, body).y - balls[i].radius;
+            hop = m3MaxF(hop, bottom - highest);
+        }
+        CHECK(hop < 0.003f, "a ball does not hop over level tiles");
+        m3DestroyWorld(world);
+    }
+}
+
+// How deep a ball of 20 cm gets that comes down on a floor of one box, or of two
+// that meet at x = 0.
+static float LandingDepth(int32_t boxes, float before, float height, float speed, float fall)
+{
+    m3World* world = SmallWorld(4);
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3BodyId floor = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    for (int32_t k = 0; k < boxes; ++k)
+    {
+        float half = boxes == 1 ? 10.0f : 5.0f;
+        sd.localPosition = (m3Vec3){boxes == 1 ? 0.0f : 10.0f * (float)k - 5.0f, -0.5f, 0.0f};
+        NewBoxShape(world, floor, &sd, (m3Vec3){half, 0.5f, 5.0f});
+    }
+    bd.type = m3_dynamicBody;
+    bd.position = (m3Pos3){-(double)before, 0.2 + (double)height, 0.0};
+    bd.linearVelocity = (m3Vec3){speed, -fall, 0.0f};
+    m3BodyId body = NewBody(world, &bd);
+    sd = m3DefaultShapeDef();
+    sd.friction = 0.0f; // a ball that spins lies deeper by itself
+    m3Sphere ball = {{0.0f, 0.0f, 0.0f}, 0.2f};
+    NewSphereShape(world, body, &sd, &ball);
+    float deepest = 0.0f;
+    for (int32_t k = 0; k < 10; ++k)
+    {
+        (void)m3World_Step(world, s_dt, 4);
+        deepest = m3MaxF(deepest, 0.2f - (float)m3Body_GetPosition(world, body).y);
+    }
+    m3DestroyWorld(world);
+    return deepest;
+}
+
+// Balls that come down just before the line of two level tiles and are past it
+// when they land. The next tile's edge is set aside for the tile under them now,
+// or is too far away to have a contact: the one under them holds them still.
+static void TestBallsLandAcrossALevelLine(void)
+{
+    CHECK(LandingDepth(2, 0.02f, 0.015f, 8.0f, 2.0f) < 0.002f, "a fast ball does not sink");
+    CHECK(LandingDepth(2, 0.0195f, 0.01f, 5.0f, 1.0f) < 0.002f, "nor does a slower one");
+    for (int32_t i = 0; i < 200; ++i)
+    {
+        float before = 0.0011f * (float)(i % 71);
+        float height = 0.001f * (float)(i % 29);
+        float speed = 3.0f + 0.5f * (float)(i % 17);
+        float fall = 0.25f * (float)(i % 11);
+        float over = LandingDepth(2, before, height, speed, fall) -
+                     LandingDepth(1, before, height, speed, fall);
+        CHECK(over < 0.002f, "a line in the floor lets no ball sink deeper");
+    }
+}
+
 // Small thin things that fly at the ground at 30 and 100 m/s. A contact left
 // out for shapes that pass each other is no pair the host has let through:
 // the sweep still holds the thing.
@@ -251,6 +377,8 @@ int main(void)
 {
     TestFallsPastAnEdge();
     TestBallGoesUpAStep();
+    TestFastBallsOverLevelTiles();
+    TestBallsLandAcrossALevelLine();
     TestFastCrumbsStayOnTheGround();
     if (s_failures == 0)
     {

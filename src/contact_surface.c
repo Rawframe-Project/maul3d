@@ -6,6 +6,8 @@
 
 #include "contact_surface.h"
 
+#include "raycast.h"
+
 // A shape's surface. A mesh with materials wears the entry of the
 // struck triangle's group, carried in the first point's flags (points
 // are in canonical order, and welded points share a face); a group out
@@ -39,4 +41,15 @@ m3Surface m3ContactSurface(const m3World* world, int32_t shape, const m3Manifold
         }
     }
     return s;
+}
+
+bool m3HasFaceAt(const m3World* world, int32_t shape, m3Pos3 origin, m3Vec3 at, m3Vec3 up)
+{
+    const float reach = 0.01f;
+    const float sameNormal = 1.0f - 1.0e-6f;
+    m3Vec3 from = m3Add3(at, m3MulSV3(reach, up));
+    m3Pos3 start = {origin.x + (double)from.x, origin.y + (double)from.y,
+                    origin.z + (double)from.z};
+    m3CastResult hit = m3PathMeetsShape(world, shape, start, m3MulSV3(-2.0f * reach, up), 0.0f);
+    return hit.hit && m3Dot3(hit.normal, up) >= sameNormal;
 }

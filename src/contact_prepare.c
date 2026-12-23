@@ -307,7 +307,7 @@ static void PrepareConstraint(const m3World* world, m3ContactConstraint* c, int3
 }
 
 // Lists the pairs the step solves, in pair order. Of each constraint only
-// manifoldIndex is written.
+// manifoldIndex and aside are written.
 static int32_t ListContacts(m3World* world, m3ContactConstraint* constraints)
 {
     int32_t count = 0;
@@ -331,11 +331,56 @@ static int32_t ListContacts(m3World* world, m3ContactConstraint* constraints)
             continue;
         }
         constraints[count].manifoldIndex = i;
+        constraints[count].aside = false;
         count += 1;
     }
     // Recorded vetoes cover exactly this step.
     world->contacts.replayVetoCount = 0;
     return count;
+}
+
+// A contact left out pushed nothing, and must not start as if it had when it
+// comes back.
+static void ForgetImpulses(m3Manifold* manifold)
+{
+    for (int32_t k = 0; k < manifold->pointCount; ++k)
+    {
+        manifold->points[k].normalImpulse = 0.0f;
+    }
+    manifold->frictionImpulse = (m3Vec3){0.0f, 0.0f, 0.0f};
+    manifold->twistImpulse = 0.0f;
+    manifold->rollingImpulse = (m3Vec3){0.0f, 0.0f, 0.0f};
+}
+
+// Splits the step's list into the contacts to solve and those set aside, behind
+// them; both parts keep their order. Returns how many are to be solved.
+static int32_t PutAsideLast(m3World* world, m3ContactConstraint* constraints, int32_t count)
+{
+    int32_t kept = 0;
+    for (int32_t i = 0; i < count; ++i)
+    {
+        kept += constraints[i].aside ? 0 : 1;
+    }
+    // The new order is written beside the old one, into a field that prepare
+    // fills later.
+    int32_t solved = 0;
+    int32_t aside = kept;
+    for (int32_t i = 0; i < count; ++i)
+    {
+        int32_t pair = constraints[i].manifoldIndex;
+        if (!constraints[i].aside)
+        {
+            constraints[solved++].bodyA = pair;
+            continue;
+        }
+        ForgetImpulses(&world->contacts.manifolds[pair]);
+        constraints[aside++].bodyA = pair;
+    }
+    for (int32_t i = 0; i < count; ++i)
+    {
+        constraints[i].manifoldIndex = constraints[i].bodyA;
+    }
+    return kept;
 }
 
 int32_t m3PrepareContacts(m3World* world, m3ContactConstraint* constraints, float h, float dt,
@@ -346,8 +391,14 @@ int32_t m3PrepareContacts(m3World* world, m3ContactConstraint* constraints, floa
         m3MakeSoft(2.0f * world->contactHertz, world->contactDampingRatio, h),
     };
     *listed = ListContacts(world, constraints);
+    // The seams first: they are told from what carries a body now, and the
+    // look ahead changes contacts.
+    if (!m3MarkLevelSeams(world, constraints, *listed))
+    {
+        return -1;
+    }
     m3LookAhead(world, constraints, *listed, dt, h);
-    int32_t count = m3SetLevelSeamsAside(world, constraints, *listed);
+    int32_t count = PutAsideLast(world, constraints, *listed);
     for (int32_t i = 0; i < count; ++i)
     {
         PrepareConstraint(world, constraints + i, constraints[i].manifoldIndex, soft);

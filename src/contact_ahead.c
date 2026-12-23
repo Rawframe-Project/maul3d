@@ -8,12 +8,19 @@
 // way, and one that runs against a low step gets a steeper slope than there
 // is.
 //
-// So a contact that is still apart, and would push within the step, is asked
-// for anew where the two will be when they meet. If they pass each other,
-// the solver leaves it out, and the sweep still holds the body.
+// So a contact with an edge or a corner that is still apart, and would push
+// within the step, is asked for anew where the two will be when they meet. If
+// they pass each other, the solver leaves it out, and the sweep still holds
+// the body.
+//
+// A contact with a face stays as it is, also where the body will have left the
+// face when it meets it: the ground that goes on there may be too far for a
+// contact yet, or its edge set aside for this very face (contact_seams.c), and
+// the body would have nothing under it for a step.
 
 #include "contact_ahead.h"
 
+#include "contact_surface.h"
 #include "manifold.h"
 #include "narrowphase.h"
 
@@ -110,7 +117,7 @@ static void TakeOver(m3Manifold* manifold, const m3Manifold* there, const Motion
             if (now.points[o].id == p->id)
             {
                 p->normalImpulse = now.points[o].normalImpulse;
-                p->flags = now.points[o].flags;
+                p->flags = (uint16_t)(p->flags | (now.points[o].flags & 1u)); // persisted
             }
         }
     }
@@ -169,6 +176,29 @@ static Ahead GoToTheTouch(m3World* world, const int32_t shapes[2], const Motion 
     return AHEAD_AS_IT_IS;
 }
 
+// Whether a contact is with a face of one of its shapes, given the side. The
+// middle of its points tells: a single one can lie on the face's border.
+M3_NODISCARD static bool OnFace(const m3World* world, const m3Manifold* manifold, int32_t shape,
+                                bool isA)
+{
+    uint8_t type = world->shapes.shapeType[shape];
+    if (type == (uint8_t)m3_sphereShape || type == (uint8_t)m3_capsuleShape)
+    {
+        return false;
+    }
+    m3Vec3 sum = {0.0f, 0.0f, 0.0f};
+    for (int32_t k = 0; k < manifold->pointCount; ++k)
+    {
+        const m3ManifoldPoint* p = &manifold->points[k];
+        sum = m3Add3(sum, isA ? p->anchorA : p->anchorB);
+    }
+    int32_t body = world->shapes.shapeBody[shape];
+    m3Transform xf = world->bodies.transforms[body];
+    m3Vec3 center = m3RotateVec3(xf.q, world->bodies.localCenters[body]);
+    m3Vec3 at = m3Add3(center, m3MulSV3(1.0f / (float)manifold->pointCount, sum));
+    return m3HasFaceAt(world, shape, xf.p, at, isA ? manifold->normal : m3Neg3(manifold->normal));
+}
+
 static Ahead Look(m3World* world, m3Manifold* manifold, const int32_t shapes[2], float dt, float h)
 {
     const float straight = 0.001f; // a way along the plane that turns nothing
@@ -177,7 +207,8 @@ static Ahead Look(m3World* world, m3Manifold* manifold, const int32_t shapes[2],
                          MotionOf(world, world->shapes.shapeBody[shapes[1]], dt, h)};
     float aside;
     float t = MeetsAt(manifold, &motions[0], &motions[1], &aside);
-    if (t == 0.0f || t >= dt || dt * aside < straight)
+    if (t == 0.0f || t >= dt || dt * aside < straight || OnFace(world, manifold, shapes[0], true) ||
+        OnFace(world, manifold, shapes[1], false))
     {
         return AHEAD_AS_IT_IS;
     }
@@ -205,11 +236,15 @@ void m3LookAhead(m3World* world, m3ContactConstraint* constraints, int32_t count
     for (int32_t i = 0; i < count; ++i)
     {
         int32_t pair = constraints[i].manifoldIndex;
+        if (constraints[i].aside)
+        {
+            continue;
+        }
         uint64_t key = world->contacts.pairKeys[pair];
         int32_t shapes[2] = {(int32_t)(key >> 32), (int32_t)(key & 0xFFFFFFFFu)};
         if (Look(world, &world->contacts.manifolds[pair], shapes, within, h) == AHEAD_PASSES)
         {
-            constraints[i].manifoldIndex = ~pair;
+            constraints[i].aside = true;
         }
     }
 }

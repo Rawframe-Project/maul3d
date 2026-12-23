@@ -10,13 +10,14 @@
 // What each group varies, on ground that stands still, does not slope and is
 // not turned:
 //
-//   crossing steps resting lines   four tiles of 8 m that meet in a point:
+//   crossing steps landing resting lines   four tiles of 8 m that meet in a point:
 //       boxes, meshes, height fields and mixtures. Balls and capsules of 5 to
 //       63 cm, lying, upright or leaning, 0.5 to 10 m/s. All level for
-//       crossing, up to 6 mm apart for steps, either for the other two. What
-//       a true step does to a body is right or wrong by itself: these three
-//       ask whether the body does the same on the same steps without a seam,
-//       where the lower tile goes on below the higher one.
+//       crossing, up to 6 mm apart for steps, either for the others. For
+//       landing they come down at up to 12 m/s from up to 3 cm. What a true
+//       step does to a body is right or wrong by itself: all but crossing ask
+//       whether the body does the same on the same steps without a seam, where
+//       the lower tile goes on below the higher one.
 //   belts     a still tile beside one that runs at 1 m/s, up to 4.5 mm higher,
 //             and bodies that reach over its edge and do not touch it.
 //   balls     60 m of tiles of 1 m; balls of 3 to 20 cm at 30 to 50 m/s,
@@ -257,6 +258,8 @@ typedef struct Patch
     double z;
     double speedX;
     double speedZ;
+    double fall;  // how fast it comes down
+    double above; // how high over the highest tile it begins
     m3BodyId body;
     m3Pos3 start;
 } Patch;
@@ -363,6 +366,7 @@ static void PickRound(SearchRandom* random, Patch* patch)
     patch->turn = SearchBetween(random, 0.0, 6.2832);
     int32_t pose = SearchPick(random, 4);
     patch->lean = pose < 2 ? 0.0 : pose == 2 ? 1.5708 : SearchBetween(random, 0.0, 1.5708);
+    patch->above = 0.001;
     double reach = patch->radius + patch->length;
     patch->x = SearchBetween(random, -1.0, 1.0) * reach;
     patch->z = SearchChance(random, 0.5) ? SearchBetween(random, -1.0, 1.0) * reach
@@ -387,7 +391,7 @@ static void OntoLine(SearchRandom* random, Patch* patch)
 static void SetOnPatch(m3World* world, Patch* patch, bool sliding)
 {
     double height = patch->radius + patch->length * sin(patch->lean);
-    patch->start = (m3Pos3){patch->middle.x + patch->x, patch->top + height + 0.001,
+    patch->start = (m3Pos3){patch->middle.x + patch->x, patch->top + height + patch->above,
                             patch->middle.z + patch->z};
     patch->body = SearchBody(world, m3_dynamicBody, patch->start, s_upright);
     if (patch->lean > 1.57)
@@ -534,6 +538,24 @@ static void Launch(SearchRandom* random, Patch* patch)
     patch->lean = patch->lean > 0.0 ? 1.5708 : 0.0;
 }
 
+// The same for a body that comes down beside the point: it can be over the
+// next tile when it lands.
+static void Throw(SearchRandom* random, Patch* patch)
+{
+    double way = SearchBetween(random, 0.0, 6.2832);
+    double speed = pow(10.0, SearchBetween(random, 0.0, 1.08));
+    double back = SearchBetween(random, 0.0, 0.25);
+    double whole = back + 2.0 + 2.0 * (patch->radius + patch->length);
+    speed = fmax(speed, 1.3 * 60.0 * whole / CROSSING_STEPS);
+    patch->speedX = speed * cos(way);
+    patch->speedZ = speed * sin(way);
+    patch->fall = speed * SearchBetween(random, 0.0, 0.6);
+    patch->above = SearchBetween(random, 0.0, 0.03);
+    patch->x -= cos(way) * back;
+    patch->z -= sin(way) * back;
+    patch->lean = patch->lean > 0.0 ? 1.5708 : 0.0;
+}
+
 typedef struct Crossed
 {
     bool over;
@@ -566,17 +588,20 @@ static void WatchCrossing(const m3World* world, const Patch* patch, bool last, C
 }
 
 // Sends bodies over the tiles and watches them.
-static void CrossTiles(m3World* world, Patch patches[PATCHES], Crossed crossed[PATCHES])
+// Sends the bodies over the tiles, after some steps in which they settle.
+static void CrossTiles(m3World* world, int32_t settle, Patch patches[PATCHES],
+                       Crossed crossed[PATCHES])
 {
     memset(crossed, 0, PATCHES * sizeof(crossed[0]));
     for (int32_t i = 0; i < PATCHES; ++i)
     {
         SetOnPatch(world, &patches[i], true);
     }
-    SearchSteps(world, 20);
+    SearchSteps(world, settle);
     for (int32_t i = 0; i < PATCHES; ++i)
     {
-        m3Vec3 v = {(float)patches[i].speedX, 0.0f, (float)patches[i].speedZ};
+        const Patch* p = &patches[i];
+        m3Vec3 v = {(float)p->speedX, (float)(0.0 - p->fall), (float)p->speedZ};
         m3Body_SetLinearVelocity(world, patches[i].body, v);
     }
     for (int32_t step = 0; step < CROSSING_STEPS; ++step)
@@ -614,7 +639,7 @@ static void Crossing(SearchTally* tally, uint64_t seed, int32_t scene)
         PickRound(&random, &patches[i]);
         Launch(&random, &patches[i]);
     }
-    CrossTiles(world, patches, crossed);
+    CrossTiles(world, 20, patches, crossed);
     m3DestroyWorld(world);
     for (int32_t i = 0; i < PATCHES; ++i)
     {
@@ -633,27 +658,33 @@ static void Crossing(SearchTally* tally, uint64_t seed, int32_t scene)
     }
 }
 
-// Where the tiles differ in height the steps take speed and throw bodies up.
-// How much is not asked here, but that it is no more than on the same steps
-// without a seam.
-static void Steps(SearchTally* tally, uint64_t seed, int32_t scene)
+// Where the tiles differ in height the steps take speed and throw bodies up,
+// and a body that lands gets into the ground a little. How much is not asked
+// here, but that it is no more than on the same steps without a seam.
+static void AgainstSeamless(SearchTally* tally, SearchRandom random, int32_t scene, bool landing)
 {
     static Patch patches[PATCHES];
     static TileKind kinds[PATCHES][4];
     static Crossed crossed[2][PATCHES];
-    SearchRandom random = SearchSeed(seed, (uint64_t)scene + 4500000u);
     m3World* worlds[2] = {PatchWorld(), PatchWorld()};
     for (int32_t i = 0; i < PATCHES; ++i)
     {
         memset(&patches[i], 0, sizeof(patches[i]));
-        AddPatchGround(worlds[0], &random, i, 0.0, &patches[i], kinds[i]);
+        AddPatchGround(worlds[0], &random, i, landing ? 0.5 : 0.0, &patches[i], kinds[i]);
         LayTiles(worlds[1], &patches[i], kinds[i], true);
         PickRound(&random, &patches[i]);
-        Launch(&random, &patches[i]);
+        if (landing)
+        {
+            Throw(&random, &patches[i]);
+        }
+        else
+        {
+            Launch(&random, &patches[i]);
+        }
     }
     for (int32_t k = 0; k < 2; ++k)
     {
-        CrossTiles(worlds[k], patches, crossed[k]);
+        CrossTiles(worlds[k], landing ? 0 : 20, patches, crossed[k]);
         m3DestroyWorld(worlds[k]);
     }
     for (int32_t i = 0; i < PATCHES; ++i)
@@ -674,6 +705,16 @@ static void Steps(SearchTally* tally, uint64_t seed, int32_t scene)
                     1e3 * c->hop, 1e3 * o->hop, p->radius, p->length, p->lean, p->turn,
                     hypot(p->speedX, p->speedZ), 1e3 * (p->top - p->low), TileNames(kinds[i]));
     }
+}
+
+static void Steps(SearchTally* tally, uint64_t seed, int32_t scene)
+{
+    AgainstSeamless(tally, SearchSeed(seed, (uint64_t)scene + 4500000u), scene, false);
+}
+
+static void Landing(SearchTally* tally, uint64_t seed, int32_t scene)
+{
+    AgainstSeamless(tally, SearchSeed(seed, (uint64_t)scene + 5400000u), scene, true);
 }
 
 // Beside a belt: a body whose middle is on a still tile and that reaches
@@ -871,12 +912,11 @@ typedef struct Group
 } Group;
 
 static const Group s_groups[] = {
-    {"crossing", Crossing, 100}, {"steps", Steps, 100},
-    {"resting", Resting, 100},   {"lines", OnLines, 100},
-    {"belts", Belts, 40},        {"balls", FastBalls, 60},
-    {"borders", Borders, 150},   {"cavities", SearchCavities, 90},
-    {"edges", SearchEdges, 180}, {"sliding", SearchSliding, 90},
-    {"pits", SearchPits, 90},    {"buried", SearchBuried, 5},
+    {"crossing", Crossing, 100}, {"steps", Steps, 100},          {"landing", Landing, 100},
+    {"resting", Resting, 100},   {"lines", OnLines, 100},        {"belts", Belts, 40},
+    {"balls", FastBalls, 60},    {"borders", Borders, 150},      {"cavities", SearchCavities, 90},
+    {"edges", SearchEdges, 180}, {"sliding", SearchSliding, 90}, {"pits", SearchPits, 90},
+    {"buried", SearchBuried, 5},
 };
 
 #define GROUPS ((int32_t)(sizeof(s_groups) / sizeof(s_groups[0])))
