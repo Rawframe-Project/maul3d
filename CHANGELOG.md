@@ -7,6 +7,128 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.8.5](https://github.com/Rawframe-Project/maul3d/compare/v1.8.4...v1.8.5) (2026-12-23)
+
+In this release a fast body on a mesh or a height field gets as far as its
+velocity says.
+
+In 1.8.4 a fast ball on a mesh or a height field lagged far behind its own
+velocity, since the edge of each next triangle stopped it for the rest of
+the step, and a thin box pushed along a wall stood still for a step now and
+then.
+
+**One use loses by it, new in this release: small fast balls over a floor
+of several meshes laid side by side.** Of 400 balls of 3 to 20 cm radius
+that rolled at 30 to 50 m/s over meshes of 2 m, 114 lost more than half
+their speed at the seams, where 1.8.4 has 68. On box tiles it is 60, and 75
+in 1.8.4. Balls thrown flat at either floor keep 85 % of their speed on
+average, 88 % in 1.8.4. On one mesh or one height field they get further
+than before. If your ground is made of many small meshes and carries such
+balls, join it into fewer meshes or stay on 1.8.4.
+([#562](https://github.com/Rawframe-Project/maul3d/issues/562))
+
+Also new is that a fast body which grazes a post or an edge by less than a
+quarter of its thickness can go on over it, see Known.
+
+Results change in worlds where a fast body rolls or slides on static
+ground. All others go on as in 1.8.4.
+
+The formats stay as they were, but 1.8.5 refuses to restore a snapshot
+that 1.8.4 wrote, with `m3_errorVersion`, since it may continue one
+differently. That holds for the snapshot in a replay container too:
+`m3DecodeReplay` reads the container, and restoring its snapshot is
+refused. A journal tape of 1.8.4 is read, but its steps are made again
+with the new rules, so in such a world it can end on another state,
+without an error.
+
+### Known
+
+- **Bodies sink into a voxel floor that is hollow below, or are pushed
+  aside on it,** as in every release since 0.1.0. On level floors with
+  random cavities or tunnels under them 43 % of the bodies put down at
+  rest were moved and 11 % sank; over one large room 5 % were moved and
+  none sank. Whole ground holds them all. A way around for floors: give the
+  top layer a chunk of its own, laid on the chunk with the cavities. Of
+  2,880 bodies on such floors none moved or sank. Bodies that slide or roll
+  over such a floor are stopped: 349 of 360 over random cavities.
+  ([#560](https://github.com/Rawframe-Project/maul3d/issues/560),
+  [#536](https://github.com/Rawframe-Project/maul3d/issues/536))
+- **A capsule that touches an edge or a corner with its end gets a contact
+  that points the wrong way, or none,** as in every release so far: about
+  3 of 10 touches at a box or at voxels, and up to 1 of 10 at a mesh. A
+  player's upright capsule can stop dead at the seam of two tiles at 0.5 to
+  1 m/s, a fast one can fly through a thin plate near its edge, and one
+  laid across a beam can fall off.
+  ([#556](https://github.com/Rawframe-Project/maul3d/issues/556))
+- **Balls and capsules catch on the seams of a floor of tiles.** Over 20 m
+  of boxes 1 m wide, at 0.5 to 20 m/s, 192 of 540 capsules were stopped, as
+  in 1.8.4, and balls kept 76 % of their speed, 74 % in 1.8.4. Of 400
+  small balls at 30 to 50 m/s 60 lost more than half their speed on boxes,
+  75 in 1.8.4, and 114 on meshes side by side, see above. One mesh, one
+  height field or one large box in place of many tiles has no such seams.
+  ([#562](https://github.com/Rawframe-Project/maul3d/issues/562))
+- **A body that turns as it hits a solid can swing deep into it within one
+  step.** One end touches, and the other comes around before the next
+  contacts are found. Of 6,243 bodies that flew at posts, rails, wall ends
+  and plates at up to 200 m/s, 74 went on into the solid, this way or for
+  want of a contact: capsules, crates and planks, no ball. In 1.8.4 it was
+  74 of 6,187.
+  ([#558](https://github.com/Rawframe-Project/maul3d/issues/558))
+- **A thin plate can fall through a sharp pit** of a height field or a
+  mesh. In random pits up to 1 m deep in cells of 50 cm about 1 in 100
+  thin coins, plates and casings does, seconds after it was thrown, as in
+  1.8.4. Balls and cubes do not.
+  ([#552](https://github.com/Rawframe-Project/maul3d/issues/552))
+- **A ball that rolls fast lies deep in the ground**, as in 1.8.4: one of
+  10 cm radius 37 mm at 20 m/s and 75 at 30. More substeps help. Where it
+  lies deeper than half its radius it still loses way on a mesh or a
+  height field: 10 cm at 30 m/s, 20 cm at 50.
+  ([#554](https://github.com/Rawframe-Project/maul3d/issues/554))
+- **A fast body that grazes a solid can go on over it,** new in this
+  release, when it hits it by less than a quarter of its thickness,
+  measured from its middle to its nearest face, and no contact finds it: a
+  ball of 50 cm radius that would touch a post by less than 12 cm. At the
+  edge of a single mesh sheet it is half.
+- **A box cast can miss a wide floor.** Of casts of a box turned at random,
+  1 in 1,000 misses a box floor 40 m wide, and 1 in 60 one of 200 m.
+  Sphere and capsule casts did not in 300,000.
+  ([#546](https://github.com/Rawframe-Project/maul3d/issues/546))
+- **Small characters and thin skins can stop before a step they may take:**
+  in random scenes 11 % of those with a radius under 10 cm, and 1.4 % of
+  larger ones with a skin under 5 mm. On a plane shape a skin under 1 cm
+  keeps up to 5 mm more than the skin, since a cast stops at a plane's
+  surface and up to 5 mm inside any other.
+- **A character stays where it is while a crate lies more than about 4 mm
+  deep in it.** The crate is pushed out by itself where it has room;
+  between the character and a wall it stays. Move the crate away. A much
+  smaller stance, set with `m3Character_SetStance`, mostly helps too.
+- **A lift that rises faster than about 1.4 m/s leaves its rider behind**,
+  as in 1.8.4.
+- **A body in a groove of one mesh rocks and does not fall asleep.** It is
+  held by one side after the other. Make each side of a V groove a shape
+  of its own, two meshes or two boxes on one body, and it comes to rest.
+  ([#539](https://github.com/Rawframe-Project/maul3d/issues/539))
+
+### Fixed
+
+- **A fast body on a mesh or a height field covers the way of its
+  velocity.** The sweep no longer stops a body that goes along the ground
+  at the edge of the next triangle, cell or tile. The contact at a seam
+  between two shapes still can, see Known. Balls of 10 cm to 1 m radius and
+  a capsule on its side were rolled over meshes and height fields with
+  cells of 2 to 50 cm at 2 to 50 m/s: 283 of 300 runs cover all their way,
+  where 91 did, and some covered as little as 2 %. The other 17 are the
+  balls that lie deep, named above.
+  - A box 1 m wide along a wall, 3 to 80 cm thick, loses no step at 0.5 to
+    5 m/s. Those of 20 cm and less lost up to 79 of 83 mm in a step.
+  - What flies into the ground, a wall or a post is stopped as before, but
+    for the grazing hits named above.
+  - Balls that roll on a mesh or a height field cost 27 to 29 % less, and
+    planks that slide there 45 to 48 % less. Planks that slide over box
+    tiles cost 12 % more, 4.5 in place of 4.0 microseconds a step.
+
+  ([#553](https://github.com/Rawframe-Project/maul3d/pull/553))
+
 ## [1.8.4](https://github.com/Rawframe-Project/maul3d/compare/v1.8.3...v1.8.4) (2026-12-22)
 
 In this release every query finds a body where it is. Until now a ray, a
