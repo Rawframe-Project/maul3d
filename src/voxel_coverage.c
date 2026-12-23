@@ -68,11 +68,22 @@ static int32_t FaceToward(const ChunkPlace* a, const ChunkPlace* b)
     return -1;
 }
 
+// Whether two chunks stand in one place.
+M3_NODISCARD static bool SamePlace(const ChunkPlace* a, const ChunkPlace* b)
+{
+    return a->aligned && b->aligned && a->cellSize == b->cellSize &&
+           (b->body.x - a->body.x) + ((double)b->offset.x - (double)a->offset.x) == 0.0 &&
+           (b->body.y - a->body.y) + ((double)b->offset.y - (double)a->offset.y) == 0.0 &&
+           (b->body.z - a->body.z) + ((double)b->offset.z - (double)a->offset.z) == 0.0;
+}
+
 // A slot's six links from every chunk's place, the highest slot where
-// several chunks stand in one place; true when one changed.
+// several chunks stand in one place, and its twin, the next lower slot in its
+// own place; true when one of the six changed.
 M3_NODISCARD static bool LinkSlot(m3World* world, int32_t slot, const ChunkPlace* place)
 {
     int32_t links[6] = {-1, -1, -1, -1, -1, -1};
+    int32_t twin = -1;
     for (int32_t b = 0; place->aligned && b < world->voxels.voxelPool.maxIndex; ++b)
     {
         ChunkPlace other = PlaceOf(world, b);
@@ -81,7 +92,9 @@ M3_NODISCARD static bool LinkSlot(m3World* world, int32_t slot, const ChunkPlace
         {
             links[face] = b;
         }
+        twin = b < slot && SamePlace(place, &other) ? b : twin;
     }
+    world->voxels.voxelTwin[slot] = twin;
     int32_t* kept = &world->voxels.voxelNeighbors[(size_t)slot * 6];
     bool changed = memcmp(kept, links, sizeof(links)) != 0;
     memcpy(kept, links, sizeof(links));
@@ -124,24 +137,33 @@ int32_t m3VoxelChunkAround(const m3World* world, int32_t slot, const int32_t cel
     return -1;
 }
 
-bool m3VoxelHoldsBack(const m3World* world, int32_t slot, int32_t otherShape)
+// The pair rule walks the joints of the first shape's body: a ground can have
+// many, and what touches it has few.
+M3_NODISCARD static bool HoldsBack(const m3World* world, int32_t slot, int32_t otherShape)
 {
     int32_t shape = world->voxels.voxelShape[slot];
     return otherShape < 0 ? world->bodies.bodyEnabled[world->shapes.shapeBody[shape]] != 0
-                          : m3PairAllowed(world, shape, otherShape);
+                          : m3PairAllowed(world, otherShape, shape);
+}
+
+int32_t m3VoxelHolder(const m3World* world, int32_t slot, int32_t otherShape)
+{
+    int32_t at = slot;
+    while (at >= 0 && !HoldsBack(world, at, otherShape))
+    {
+        at = world->voxels.voxelTwin[at];
+    }
+    return at;
 }
 
 bool m3VoxelSolidAround(const m3World* world, int32_t slot, const int32_t cell[3],
                         int32_t otherShape)
 {
     int32_t at = m3VoxelChunkAround(world, slot, cell);
-    if (at < 0 || (at != slot && !m3VoxelHoldsBack(world, at, otherShape)))
-    {
-        return false;
-    }
+    at = at >= 0 && at != slot ? m3VoxelHolder(world, at, otherShape) : at;
     // The low four bits count a cell in its own chunk, past a border too.
-    return m3VoxelGet(&world->voxels.voxelData[at], cell[0] & (M3_VOXEL_DIM - 1),
-                      cell[1] & (M3_VOXEL_DIM - 1), cell[2] & (M3_VOXEL_DIM - 1));
+    return at >= 0 && m3VoxelGet(&world->voxels.voxelData[at], cell[0] & (M3_VOXEL_DIM - 1),
+                                 cell[1] & (M3_VOXEL_DIM - 1), cell[2] & (M3_VOXEL_DIM - 1));
 }
 
 // The 16 cells of a grid along x at y and z, the first in the lowest bit.
@@ -213,27 +235,33 @@ static int32_t RunFrom(const m3VoxelChunkData* grid, const uint8_t lo[3], const 
     return count;
 }
 
+uint8_t m3VoxelCoverToward(const m3World* world, int32_t slot, int32_t box, int32_t face,
+                           int32_t neighbor)
+{
+    const uint8_t* lo = world->voxels.voxelSurface[slot].boxLo[box];
+    const uint8_t* hi = world->voxels.voxelSurface[slot].boxHi[box];
+    bool up = (face & 1) != 0;
+    int32_t first = up ? hi[face / 2] + 1 : lo[face / 2] - 1;
+    int32_t room = up ? M3_VOXEL_DIM - first : first + 1;
+    int32_t count = RunFrom(&world->voxels.voxelData[slot], lo, hi, face, first);
+    if (count == room && neighbor >= 0)
+    {
+        // Whole up to the border, and on into the chunk welded there.
+        // Without a weld the solid ends at the border.
+        count +=
+            RunFrom(&world->voxels.voxelData[neighbor], lo, hi, face, up ? 0 : M3_VOXEL_DIM - 1);
+    }
+    return (uint8_t)(count < M3_VOXEL_DIM ? count : M3_VOXEL_DIM);
+}
+
 // How far the solid behind one face goes, for every box of a slot.
 static void CoverFace(m3World* world, int32_t slot, int32_t face)
 {
     m3VoxelSurface* surface = &world->voxels.voxelSurface[slot];
     int32_t neighbor = world->voxels.voxelNeighbors[(size_t)slot * 6 + (size_t)face];
-    bool up = (face & 1) != 0;
     for (int32_t b = 0; b < surface->boxCount; ++b)
     {
-        const uint8_t* lo = surface->boxLo[b];
-        const uint8_t* hi = surface->boxHi[b];
-        int32_t first = up ? hi[face / 2] + 1 : lo[face / 2] - 1;
-        int32_t room = up ? M3_VOXEL_DIM - first : first + 1;
-        int32_t count = RunFrom(&world->voxels.voxelData[slot], lo, hi, face, first);
-        if (count == room && neighbor >= 0)
-        {
-            // Whole up to the border, and on into the chunk welded there.
-            // Without a weld the solid ends at the border.
-            count += RunFrom(&world->voxels.voxelData[neighbor], lo, hi, face,
-                             up ? 0 : M3_VOXEL_DIM - 1);
-        }
-        surface->boxCover[b][face] = (uint8_t)(count < M3_VOXEL_DIM ? count : M3_VOXEL_DIM);
+        surface->boxCover[b][face] = m3VoxelCoverToward(world, slot, b, face, neighbor);
     }
 }
 
@@ -282,9 +310,10 @@ void m3VoxelRelink(m3World* world, int32_t slot)
     for (int32_t a = 0; a < world->voxels.voxelPool.maxIndex; ++a)
     {
         ChunkPlace other = PlaceOf(world, a);
-        if (a != slot && !LinksTo(world, a, slot) && FaceToward(&other, &place) < 0)
+        if (a != slot && !LinksTo(world, a, slot) && FaceToward(&other, &place) < 0 &&
+            world->voxels.voxelTwin[a] != slot && !SamePlace(&other, &place))
         {
-            continue; // the slot's chunk neither was nor is beside it
+            continue; // the slot's chunk neither was nor is beside it or in its place
         }
         bool changed = LinkSlot(world, a, &other);
         if ((changed || a == slot) && world->voxels.voxelPool.alive[a] != 0)

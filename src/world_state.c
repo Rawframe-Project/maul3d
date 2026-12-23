@@ -470,6 +470,7 @@ static const m3StateArray s_state[] = {
     M3_STATE_ARRAY(meshes.meshBvh, m3MeshBvh, mesh, 0),
     M3_STATE_ARRAY(voxels.voxelSurface, m3VoxelSurface, voxel, 0),
     M3_STATE_ARRAY(voxels.voxelShape, int32_t, voxel, 0),
+    M3_STATE_ARRAY(voxels.voxelTwin, int32_t, voxel, 0),
     M3_STATE_ARRAY(voxels.voxelNeighbors, int32_t, voxelFace, 0),
     M3_STATE_ARRAY(events.fragmentEvents, m3FragmentEvent, fragmentEvent, 0),
     M3_STATE_ARRAY(events.fragmentRecipe, uint16_t, fragmentRecipe, 0),

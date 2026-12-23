@@ -126,7 +126,8 @@ not weld.
 Filters count: for a body that the chunk beside lets through, by its mask
 or its group, the ground ends at the border, as it does where there is no
 chunk. So a chunk can be a door for one team in a wall that holds the
-other. The same goes for a chunk whose body is disabled.
+other, and two chunks in one place a door for each team. The same goes for
+a chunk whose body is disabled.
 
 Every query sees chunks: contacts, rays, shape casts, overlaps and
 continuous collision. A ray that starts inside solid cells misses

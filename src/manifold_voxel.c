@@ -28,7 +28,7 @@ typedef struct VoxelOther
     m3Vec3 lo; // its bounds
     m3Vec3 hi;
     int32_t shape;
-    uint32_t open; // the chunk's faces whose neighbor does not hold it back
+    uint32_t open; // the chunk's faces whose linked neighbor does not hold it back
 } VoxelOther;
 
 // A ball against a box, exactly.
@@ -91,45 +91,45 @@ static m3Manifold CollideBounds(const VoxelOther* other, m3Vec3 lo, m3Vec3 hi)
     return m3CollideHulls(&hull, other->hull, other->q, other->p);
 }
 
-// The faces of a chunk that a neighbor is welded to which does not hold a
-// shape back: one bit for each.
+// The faces of a chunk where the chunk welded to it does not hold a shape
+// back: one bit for each.
 static uint32_t OpenFaces(const m3World* world, int32_t slot, int32_t otherShape)
 {
     const int32_t* next = &world->voxels.voxelNeighbors[(size_t)slot * 6];
     uint32_t open = 0;
     for (uint32_t face = 0; face < 6; ++face)
     {
-        bool holds = next[face] < 0 || m3VoxelHoldsBack(world, next[face], otherShape);
-        open |= holds ? 0u : 1u << face;
+        open |= m3VoxelHolder(world, next[face], otherShape) == next[face] ? 0u : 1u << face;
     }
     return open;
 }
 
-// How far the solid behind the faces of a box goes, no farther than the
-// chunk's border where the neighbor there is open.
-static void CoverOf(const m3VoxelSurface* surface, int32_t box, uint32_t open, uint8_t cover[6])
+// How far the solid behind the faces of a box goes for a shape: past the
+// border at an open face only into another chunk there that holds it back.
+static void CoverOf(const m3World* world, int32_t slot, int32_t box, uint32_t open,
+                    int32_t otherShape, uint8_t cover[6])
 {
-    memcpy(cover, surface->boxCover[box], 6);
+    memcpy(cover, world->voxels.voxelSurface[slot].boxCover[box], 6);
     for (int32_t face = 0; open != 0 && face < 6; ++face)
     {
-        int32_t axis = face / 2;
-        int32_t room = (face & 1) != 0 ? M3_VOXEL_DIM - 1 - surface->boxHi[box][axis]
-                                       : surface->boxLo[box][axis];
-        if ((open >> face & 1u) != 0 && cover[face] > room)
+        if ((open >> face & 1u) != 0)
         {
-            cover[face] = (uint8_t)room;
+            int32_t next = world->voxels.voxelNeighbors[(size_t)slot * 6 + (size_t)face];
+            next = m3VoxelHolder(world, next, otherShape);
+            cover[face] = m3VoxelCoverToward(world, slot, box, face, next);
         }
     }
 }
 
 // A box of the surface with its covered faces moved out, along the axes in
 // the mask, as far as the solid behind them is whole.
-static void StretchBox(const m3VoxelSurface* surface, float cell, int32_t box, uint32_t open,
+static void StretchBox(const m3World* world, int32_t slot, const VoxelOther* other, int32_t box,
                        int32_t axes, m3Vec3* lo, m3Vec3* hi)
 {
-    m3VoxelBoxBounds(surface, cell, box, lo, hi);
+    float cell = world->voxels.voxelData[slot].cellSize;
+    m3VoxelBoxBounds(&world->voxels.voxelSurface[slot], cell, box, lo, hi);
     uint8_t cover[6];
-    CoverOf(surface, box, open, cover);
+    CoverOf(world, slot, box, other->open, other->shape, cover);
     if ((axes & 1) != 0)
     {
         lo->x -= (float)cover[0] * cell;
@@ -432,8 +432,6 @@ static m3Manifold CollideVoxelBox(const m3World* world, int32_t slot, const Voxe
                                   int32_t box)
 {
     static const uint8_t axes[3][3] = {{7, 7, 7}, {6, 5, 3}, {4, 2, 1}};
-    const m3VoxelSurface* surface = &world->voxels.voxelSurface[slot];
-    float cell = world->voxels.voxelData[slot].cellSize;
     m3Manifold best;
     memset(&best, 0, sizeof(best));
     bool off = true;
@@ -444,7 +442,7 @@ static m3Manifold CollideVoxelBox(const m3World* world, int32_t slot, const Voxe
         {
             m3Vec3 lo;
             m3Vec3 hi;
-            StretchBox(surface, cell, box, other->open, axes[fewer][k], &lo, &hi);
+            StretchBox(world, slot, other, box, axes[fewer][k], &lo, &hi);
             m3Manifold m = CollideBounds(other, lo, hi);
             if (m.pointCount == 0)
             {
