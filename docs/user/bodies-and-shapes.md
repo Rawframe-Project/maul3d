@@ -148,6 +148,15 @@ cells than its neighbor's, such as a coarser level of detail, still
 collides, but its border stays a rim that a sliding body can catch on. So does the border beside a hole, or beside a field that the body
 does not collide with.
 
+A floor can be many shapes side by side: boxes, hulls, voxel chunks,
+meshes and height fields, on one body or on several, and a lift or a bridge
+beside it. Balls and capsules roll and slide over the seams as over one
+box, as long as the ground is flat there and level within 5 mm; a higher
+ledge is a step and can catch them. The ground under a body's middle
+carries it. The edge of the one beside it shows up among the contacts with
+no impulse, so a belt or a lift pulls a body along only once it stands on
+it.
+
 ## Forces and impulses
 
 - `m3Body_ApplyForce`, `m3Body_ApplyTorque` and

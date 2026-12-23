@@ -234,9 +234,10 @@ static void CapsulePointContact(m3TriManifold* out, m3Vec3 onCore, m3Vec3 onTri,
 }
 
 // Capsule versus one triangle. Apart, the closest points decide: a core
-// facing the face (the closest direction within 60 degrees of the
-// normal, or the face itself nearest) rests on two clipped points, any
-// other approach takes one point. Piercing, the separating axis test
+// facing the face (the closest direction within 11 degrees of the
+// normal, or the face itself nearest) rests on two clipped points, unless
+// the end that touches reaches past the face. Any other approach takes one
+// point, where the two are nearest. Piercing, the separating axis test
 // between the face normal and the triangle edges crossed with the core
 // picks a face contact unless an edge axis is clearly shallower.
 void m3CollideCapsuleTriangle(m3TriManifold* out, m3Vec3 c1, m3Vec3 c2, float radius,
@@ -259,11 +260,18 @@ void m3CollideCapsuleTriangle(m3TriManifold* out, m3Vec3 c1, m3Vec3 c2, float ra
     {
         m3Vec3 axis =
             m3MulSV3(1.0f / closest.distance, m3Sub3(closest.onSegment, closest.onTriangle.point));
-        bool facing = closest.onTriangle.feature == 7 || m3Dot3(axis, triN) > 0.5f;
-        if (!facing || !CapsuleFaceContact(out, c1, c2, radius, tri, triN, triOff))
+        bool facing = closest.onTriangle.feature == 7 || m3Dot3(axis, triN) > 0.98f;
+        bool holds = facing && CapsuleFaceContact(out, c1, c2, radius, tri, triN, triOff) &&
+                     sqrtf(out->dist2) <= closest.distance + 0.001f;
+        if (!holds)
         {
+            // One that touches the edge counts as on the face while a part
+            // of its core is over it: other ground beside the edge does not
+            // stand for that. One all past the edge touches the edge.
+            m3Vec3 part[2] = {c1, c2};
+            bool over = m3Dot3(axis, triN) > 0.5f && ClipSegmentToPrism(part, tri, triN);
             CapsulePointContact(out, closest.onSegment, closest.onTriangle.point,
-                                closest.onTriangle.feature, axis, radius);
+                                over ? 7 : closest.onTriangle.feature, axis, radius);
         }
         return;
     }

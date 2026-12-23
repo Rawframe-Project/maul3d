@@ -527,9 +527,25 @@ static void SweepShape(Sweeper* sw, int32_t shape)
     }
 }
 
-// Whether the step found two shapes touching and did not solve them: the
-// host's pre-solve callback let them pass, as a one-way platform does.
-// Both lists are in ascending pair order.
+// Whether a pair is in a part of the step's list, which is in ascending pair
+// order.
+M3_NODISCARD static bool Listed(const m3ContactConstraint* list, int32_t from, int32_t to,
+                                int32_t pair)
+{
+    int32_t end = to;
+    while (from < to)
+    {
+        int32_t middle = from + (to - from) / 2;
+        bool below = list[middle].manifoldIndex < pair;
+        from = below ? middle + 1 : from;
+        to = below ? to : middle;
+    }
+    return from < end && list[from].manifoldIndex == pair;
+}
+
+// Whether the step found two shapes touching and has them neither among the
+// contacts it solved nor among those a level seam set aside: the host's
+// pre-solve callback let them pass, as a one-way platform does.
 M3_NODISCARD static bool Vetoed(const Sweeper* sw, int32_t shapeA, int32_t shapeB)
 {
     const m3Contacts* contacts = &sw->world->contacts;
@@ -549,15 +565,9 @@ M3_NODISCARD static bool Vetoed(const Sweeper* sw, int32_t shapeA, int32_t shape
     {
         return false;
     }
-    int32_t at = 0;
-    for (int32_t to = sw->solved->count; at < to;)
-    {
-        int32_t middle = at + (to - at) / 2;
-        bool below = sw->solved->constraints[middle].manifoldIndex < pair;
-        at = below ? middle + 1 : at;
-        to = below ? to : middle;
-    }
-    return at == sw->solved->count || sw->solved->constraints[at].manifoldIndex != pair;
+    const m3ContactPlan* solved = sw->solved;
+    return !Listed(solved->constraints, 0, solved->count, pair) &&
+           !Listed(solved->constraints, solved->count, solved->listed, pair);
 }
 
 // The path of a shape's middle over the step, cast at the static shapes the

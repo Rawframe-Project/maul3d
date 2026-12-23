@@ -224,7 +224,12 @@ M3_NODISCARD static bool PrepareSolve(m3World* world, m3StepScratch* s, float dt
 {
     s->h = dt / (float)substeps;
     s->invH = s->h > 0.0f ? 1.0f / s->h : 0.0f;
-    s->contacts.count = m3PrepareContacts(world, s->contacts.constraints, s->h);
+    s->contacts.count =
+        m3PrepareContacts(world, s->contacts.constraints, s->h, &s->contacts.listed);
+    if (s->contacts.count < 0)
+    {
+        return false;
+    }
     s->contacts.deltaPos = s->deltaPos;
     s->contacts.deltaRot = s->deltaRot;
     s->contacts.invH = s->invH;

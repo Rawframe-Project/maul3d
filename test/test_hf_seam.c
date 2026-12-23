@@ -905,8 +905,60 @@ static void TestFastSlidesStayLevel(void)
     }
 }
 
+// Two flat fields of 4 m side by side, the one toward -x 2.4 mm lower. A
+// capsule held 1 mm deep in the edge of the higher one while it reaches over
+// the lower keeps its contact with the higher, however it lies.
+static void TestCapsuleKeepsTheHigherField(void)
+{
+    // radius, half length, turn, lean, share of the half length past the edge
+    static const double poses[6][5] = {
+        {0.115, 0.196, 1.48, 0.0225, 0.06}, {0.208, 0.375, -1.44, 0.0294, 0.25},
+        {0.210, 0.406, 1.45, 0.0288, 0.01}, {0.200, 0.300, 1.20, -0.0200, 0.30},
+        {0.100, 0.250, 1.55, 0.0100, 0.50}, {0.500, 0.400, -1.30, 0.0050, 0.70}};
+    static const float flat[25];
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3World_SetGravity(world, (m3Vec3){0.0f, 0.0f, 0.0f});
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3BodyId ground = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    sd.localPosition = (m3Vec3){0.0f, 0.0f, -2.0f};
+    m3ShapeId higher = NewHeightFieldShape(world, ground, &sd, flat, 5, 5, 1.0f);
+    sd.localPosition = (m3Vec3){-4.0f, -0.0024f, -2.0f};
+    NewHeightFieldShape(world, ground, &sd, flat, 5, 5, 1.0f);
+    for (int32_t i = 0; i < 6; ++i)
+    {
+        const double* p = poses[i];
+        m3Vec3 end = {(float)(p[1] * cos(p[3]) * cos(p[2])), (float)(p[1] * sin(p[3])),
+                      (float)(p[1] * cos(p[3]) * sin(p[2]))};
+        double before = 1.0 - p[4]; // the share of the core before the edge
+        bd.type = m3_dynamicBody;
+        bd.position = (m3Pos3){-(double)end.x * before,
+                               p[0] / cos(p[3]) - 0.001 - before * (double)end.y, 0.05};
+        m3BodyId body = NewBody(world, &bd);
+        m3MotionLocks locks = {true, true, true, true, true, true};
+        m3Body_SetMotionLocks(world, body, locks);
+        m3ShapeDef shape = m3DefaultShapeDef();
+        m3Capsule capsule = {{-end.x, -end.y, -end.z}, end, (float)p[0]};
+        NewCapsuleShape(world, body, &shape, &capsule);
+        (void)m3World_Step(world, 1.0f / 60.0f, 1);
+        (void)m3World_Step(world, 1.0f / 60.0f, 1);
+        m3ContactData contacts[2];
+        int32_t count = m3Body_GetContactData(world, body, contacts, 2);
+        bool found = false;
+        for (int32_t c = 0; c < count && c < 2; ++c)
+        {
+            found = found || contacts[c].shapeIdA.index1 == higher.index1;
+        }
+        CHECK(found, "a capsule over the border touches the higher field");
+        CHECK(m3DestroyBody(world, body) == m3_success, "and makes room for the next");
+    }
+    m3DestroyWorld(world);
+}
+
 int main(void)
 {
+    TestCapsuleKeepsTheHigherField();
     TestNothingIsLostOrLeansBesideASeam();
     TestFastSlidesStayLevel();
     TestSleepersFollowTheirNeighbor();

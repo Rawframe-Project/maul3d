@@ -74,6 +74,8 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/character.c
     src/contact_kernel.c
     src/contact_prepare.c
+    src/contact_seams.c
+    src/contact_surface.c
     src/contact_solver.c
     src/continuous.c
     src/core.c
