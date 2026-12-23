@@ -1,0 +1,21 @@
+# What each group of ground_search finds on main: its faults and its harms
+# with seed 1, and from thirty seeds the mean and the standard deviation of
+# its faults, of its harms and of its highest hop in millimeters. Seed 1 has
+# the same bodies on every run and has to find just that; another seed may go
+# over the mean by four deviations and one, and what no seed brought is not
+# allowed. ground_search <group> measure prints a line. A line that moves
+# needs its reason in the pull request.
+#
+# group  seed 1    faults        harms         highest
+crossing 2960 0 3015.10 34.36 0.00 0.00 888 140
+steps 317 0 299.00 18.65 0.00 0.00 451 137
+resting 2 0 1.73 1.26 0.00 0.00 0 0
+lines 6 0 5.87 2.22 0.00 0.00 0 0
+belts 201 159 209.33 14.13 162.07 12.69 0 0
+balls 793 0 795.43 6.51 0.00 0.00 36327 536
+borders 0 0 0.00 0.00 0.00 0.00 0 0
+cavities 0 0 0.07 0.25 0.00 0.00 0 0
+edges 0 0 0.33 0.61 0.03 0.18 0 0
+sliding 0 0 0.00 0.00 0.00 0.00 6 2
+pits 0 0 0.17 0.38 0.00 0.00 0 0
+buried 0 0 0.13 0.35 0.03 0.18 0 0

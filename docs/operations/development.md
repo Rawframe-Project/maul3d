@@ -143,6 +143,48 @@ share. [performance.md](../internals/performance.md) holds the targets
 and where they stand. The CI job `differential` compiles it on every
 change; nothing runs it there.
 
+## The ground search
+
+`tools/ground_search` puts some 66,000 random bodies on ground of many
+makes and asks of each whether it lies where it has to and goes as it
+should: over the seams of tiles, beside belts, and on voxel floors, in
+pits and in whole ground. A test of one scene does not see a rule that is
+wrong for one pose in a thousand. The head of `tools/ground_search.c` says
+what each group varies, and what none asks yet.
+
+What is right has to be known without the library: a level floor, a pit's
+bottom. Where it is not, as for a ball that runs against a true step, the
+group builds the same ground once more without what it asks about, there the
+seam, and holds the body against its twin.
+
+```sh
+out/linux-gcc-14/ground_search list
+out/linux-gcc-14/ground_search crossing       # one group, its ten worst bodies
+out/linux-gcc-14/ground_search crossing 7     # with another seed
+out/linux-gcc-14/ground_search crossing check tools/ground-search.txt
+out/linux-gcc-14/ground_search crossing measure  # its line for that file
+```
+
+Each group prints its faults, bodies that are not where or how they should
+be, and its harms, those that a player sees at once: through the ground,
+or pulled by a belt they do not touch. A seed gives the same scenes on
+every run and with every compiler; between platforms the C library's sine
+can move them a little.
+
+`tools/ground-search.txt` holds for each group what it finds on `main`: the
+faults and harms of seed 1, and the mean and the standard deviation of
+thirty seeds. The CI job `ground-search` runs all groups against it:
+
+- **On a change of the code** with seed 1, whose bodies are always the same.
+  A count that is not the file's, higher or lower, fails: measure the
+  group's line anew and say in the pull request why it moved.
+- **Every night** with a new seed, which its log names. It fails above the
+  mean plus four deviations and one more, so another seed alone hardly ever
+  turns it red, and what no seed brought is not allowed at all.
+
+Run them before a pull request that changes the contacts, the sweep or the
+solver.
+
 ## Finding where two runs part
 
 A hash that differs between two cells, two machines or two builds is
