@@ -7,6 +7,14 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.8.6](https://github.com/Rawframe-Project/maul3d/compare/v1.8.5...v1.8.6) (2026-12-23)
+
+
+### Fixed
+
+* **voxel:** a body buried in voxels comes out whole ([#568](https://github.com/Rawframe-Project/maul3d/issues/568)) ([591a0a5](https://github.com/Rawframe-Project/maul3d/commit/591a0a5a7f92d0ea5c1ff7bf5a05474d3167b678)), closes [#566](https://github.com/Rawframe-Project/maul3d/issues/566)
+* **voxel:** a floor over cavities holds and lets go like a whole one ([#564](https://github.com/Rawframe-Project/maul3d/issues/564)) ([f7d91de](https://github.com/Rawframe-Project/maul3d/commit/f7d91de744b18e8b4d4808177eefed8ce4abefa9)), closes [#560](https://github.com/Rawframe-Project/maul3d/issues/560) [#536](https://github.com/Rawframe-Project/maul3d/issues/536)
+
 ## [1.8.5](https://github.com/Rawframe-Project/maul3d/compare/v1.8.4...v1.8.5) (2026-12-23)
 
 In this release a fast body on a mesh or a height field gets as far as its
