@@ -248,11 +248,12 @@ slides and tumbles there, so a coin or a shell casing does not sink
 through a height field or a mesh, which have no inside to push it out
 of. The sweep stops a body that flies into something, and not one that
 rolls or slides along the ground, so a fast ball gets as far as its
-velocity says over any number of triangles, cells or tiles. A contact
-the pre-solve callback refuses lets it pass. A body with
-`enableBullet` also sweeps against dynamic and kinematic bodies. Two
-bullets do not sweep against each other. `m3World_EnableContinuous`
-turns the whole pass off or on; it is on by default.
+velocity says over the triangles of a mesh or the cells of a height
+field. At a seam between two shapes it can still catch. A contact the
+pre-solve callback refuses lets it pass. A body with `enableBullet` also
+sweeps against dynamic and kinematic bodies. Two bullets do not sweep
+against each other. `m3World_EnableContinuous` turns the whole pass off
+or on; it is on by default.
 
 ## World settings
 
