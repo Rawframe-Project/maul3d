@@ -191,16 +191,21 @@ M3_NODISCARD static bool SolidFor(const m3World* world, int32_t slot, m3Vec3 p, 
            (InOwnGrid(c) || HolderPushes(world, slot, c, otherShape));
 }
 
+// The sides of a box that a normal leans to: one bit for each face.
+static uint32_t LeanSides(m3Vec3 n)
+{
+    const float lean = 0.001f;
+    return (n.x < -lean ? 1u : 0u) | (n.x > lean ? 2u : 0u) | (n.y < -lean ? 4u : 0u) |
+           (n.y > lean ? 8u : 0u) | (n.z < -lean ? 16u : 0u) | (n.z > lean ? 32u : 0u);
+}
+
 // The sides of a box where the solid goes on beside every point of a contact
-// that leans to them, and is no edge there: one bit for each face.
+// that leans to them, and is no edge there.
 static uint32_t SolidSides(const m3World* world, int32_t slot, const m3Manifold* m, m3Vec3 lo,
                            m3Vec3 hi, int32_t otherShape)
 {
-    const float lean = 0.001f;
     float margin = 0.01f * world->voxels.voxelData[slot].cellSize;
-    uint32_t sides = (m->normal.x < -lean ? 1u : 0u) | (m->normal.x > lean ? 2u : 0u) |
-                     (m->normal.y < -lean ? 4u : 0u) | (m->normal.y > lean ? 8u : 0u) |
-                     (m->normal.z < -lean ? 16u : 0u) | (m->normal.z > lean ? 32u : 0u);
+    uint32_t sides = LeanSides(m->normal);
     if ((sides & (sides - 1u)) == 0)
     {
         return 0; // straight on one face
@@ -226,30 +231,93 @@ static uint32_t SolidSides(const m3World* world, int32_t slot, const m3Manifold*
     return sides;
 }
 
-// Moves sides of a box out by one cell. False when one of them is past the
-// body already.
-M3_NODISCARD static bool MoveOut(const VoxelOther* other, uint32_t sides, float cell, m3Vec3* lo,
+// The point of a ball's or capsule's core, or of a hull, that lies lowest
+// where a side of a box faces up.
+static m3Vec3 LowestTo(const VoxelOther* other, uint32_t side)
+{
+    m3Vec3 up = {side == 1u ? -1.0f : (side == 2u ? 1.0f : 0.0f),
+                 side == 4u ? -1.0f : (side == 8u ? 1.0f : 0.0f),
+                 side == 16u ? -1.0f : (side == 32u ? 1.0f : 0.0f)};
+    if (other->hull == NULL)
+    {
+        bool second = other->type == (uint8_t)m3_capsuleShape &&
+                      m3Dot3(up, other->s2) < m3Dot3(up, other->s1);
+        return second ? other->s2 : other->s1;
+    }
+    m3Vec3 lowest = {0.0f, 0.0f, 0.0f};
+    float least = 3.4e38f;
+    for (int32_t v = 0; v < other->hull->vertexCount; ++v)
+    {
+        m3Vec3 p = m3Add3(m3RotateVec3(other->q, other->hull->vertices[v]), other->p);
+        lowest = m3Dot3(up, p) < least ? p : lowest;
+        least = m3MinF(least, m3Dot3(up, p));
+    }
+    return lowest;
+}
+
+// How far a side of a box moves to be below a place that is out by a way.
+static float WholeCells(float out, float cell)
+{
+    return cell * (1.0f + floorf(m3MaxF(out, 0.0f) / cell));
+}
+
+// Whether every point of a contact is on a chunk that collides with a shape.
+M3_NODISCARD static bool OnSolidFor(const m3World* world, int32_t slot, const m3Manifold* m,
+                                    int32_t otherShape)
+{
+    float margin = 0.01f * world->voxels.voxelData[slot].cellSize;
+    bool solid = m->pointCount > 0;
+    for (int32_t k = 0; k < m->pointCount && solid; ++k)
+    {
+        m3Vec3 behind = m3Sub3(m->points[k].anchorA, m3MulSV3(margin, m->normal));
+        solid = SolidFor(world, slot, behind, otherShape);
+    }
+    return solid;
+}
+
+// Moves sides of a box out by ways of whole cells, one for each axis. False
+// when one of them is past the body already.
+M3_NODISCARD static bool MoveOut(const VoxelOther* other, uint32_t sides, m3Vec3 by, m3Vec3* lo,
                                  m3Vec3* hi)
 {
     bool past =
         ((sides & 1u) != 0 && lo->x < other->lo.x) || ((sides & 2u) != 0 && hi->x > other->hi.x) ||
         ((sides & 4u) != 0 && lo->y < other->lo.y) || ((sides & 8u) != 0 && hi->y > other->hi.y) ||
         ((sides & 16u) != 0 && lo->z < other->lo.z) || ((sides & 32u) != 0 && hi->z > other->hi.z);
-    lo->x -= (sides & 1u) != 0 ? cell : 0.0f;
-    hi->x += (sides & 2u) != 0 ? cell : 0.0f;
-    lo->y -= (sides & 4u) != 0 ? cell : 0.0f;
-    hi->y += (sides & 8u) != 0 ? cell : 0.0f;
-    lo->z -= (sides & 16u) != 0 ? cell : 0.0f;
-    hi->z += (sides & 32u) != 0 ? cell : 0.0f;
+    lo->x -= (sides & 1u) != 0 ? by.x : 0.0f;
+    hi->x += (sides & 2u) != 0 ? by.x : 0.0f;
+    lo->y -= (sides & 4u) != 0 ? by.y : 0.0f;
+    hi->y += (sides & 8u) != 0 ? by.y : 0.0f;
+    lo->z -= (sides & 16u) != 0 ? by.z : 0.0f;
+    hi->z += (sides & 32u) != 0 ? by.z : 0.0f;
     return !past;
 }
 
+// The way that takes a box to below the lowest place of a body whose contact
+// leans over solid at sides: such a place is beside the box as a rule, over
+// the same level, and up to a hundred cells away under a wide body. One cell
+// where the contact does not tell which way is up.
+static m3Vec3 WayBelow(const VoxelOther* other, uint32_t lean, uint32_t sides, float cell,
+                       m3Vec3 lo, m3Vec3 hi)
+{
+    uint32_t open = lean & ~sides;
+    if (open == 0 || (open & (open - 1u)) != 0)
+    {
+        return (m3Vec3){cell, cell, cell};
+    }
+    m3Vec3 at = LowestTo(other, open);
+    return (m3Vec3){WholeCells((sides & 1u) != 0 ? lo.x - at.x : at.x - hi.x, cell),
+                    WholeCells((sides & 4u) != 0 ? lo.y - at.y : at.y - hi.y, cell),
+                    WholeCells((sides & 16u) != 0 ? lo.z - at.z : at.z - hi.z, cell)};
+}
+
 // What a contact that leans over an edge becomes where the solid goes on
-// beside the edge: the box is moved out over there, a cell at a time, until
-// its contact leans over no such edge. That is where the body's lowest place
-// is over the box or the solid ends, so the way is no longer than the body
-// is wide. Where a contact on the way is not on the grid's surface the first
-// one stays, as the body may have no other.
+// beside the edge: the box is moved out over there until its contact leans
+// over no such edge. That is where the body's lowest place is over the box or
+// the solid ends, so the way is no longer than the body is wide. The box is
+// moved to below that place at once, and by one cell where that gives no
+// contact on solid. Where one cell gives none on the grid's surface the first
+// contact stays, as the body may have no other.
 static m3Manifold StraightContact(const m3World* world, int32_t slot, const VoxelOther* other,
                                   const m3Manifold* m, m3Vec3 lo, m3Vec3 hi)
 {
@@ -258,15 +326,29 @@ static m3Manifold StraightContact(const m3World* world, int32_t slot, const Voxe
     uint32_t sides = SolidSides(world, slot, m, lo, hi, other->shape);
     while (sides != 0)
     {
-        if (!MoveOut(other, sides, cell, &lo, &hi))
+        m3Vec3 way = WayBelow(other, LeanSides(straight.normal), sides, cell, lo, hi);
+        m3Vec3 farLo = lo;
+        m3Vec3 farHi = hi;
+        if (!MoveOut(other, sides, way, &farLo, &farHi))
         {
             return *m;
         }
-        straight = CollideBounds(other, lo, hi);
-        if (straight.pointCount == 0 || !OnSurface(world, slot, &straight, other->middle, lo, hi))
+        straight = CollideBounds(other, farLo, farHi);
+        if (!OnSolidFor(world, slot, &straight, other->shape) ||
+            !OnSurface(world, slot, &straight, other->middle, farLo, farHi))
         {
-            return *m;
+            farLo = lo;
+            farHi = hi;
+            (void)MoveOut(other, sides, (m3Vec3){cell, cell, cell}, &farLo, &farHi);
+            straight = CollideBounds(other, farLo, farHi);
+            if (straight.pointCount == 0 ||
+                !OnSurface(world, slot, &straight, other->middle, farLo, farHi))
+            {
+                return *m;
+            }
         }
+        lo = farLo;
+        hi = farHi;
         sides = SolidSides(world, slot, &straight, lo, hi, other->shape);
     }
     return straight;

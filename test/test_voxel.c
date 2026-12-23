@@ -1242,6 +1242,53 @@ static void TestLargeBallsOverSmallCells(void)
     }
 }
 
+// The box of a chunk is moved out to below a wide ball's lowest place, over
+// the chunk between. If that place is on a chunk that the ball does not
+// collide with, there is no solid there: the contact ends where the solid
+// does.
+static void TestWideBallOverAChunkThatLetsThrough(void)
+{
+    static uint8_t thin[M3_VOXEL_COUNT];
+    static uint8_t thick[M3_VOXEL_COUNT];
+    FillSlab(thick, 4);
+    for (int32_t v = 0; v < M3_VOXEL_COUNT; ++v)
+    {
+        thin[v] = v / M3_VOXEL_DIM % M3_VOXEL_DIM == 3 ? 1 : 0;
+    }
+    m3WorldDef def = m3DefaultWorldDef();
+    def.voxelCapacity = 3;
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3BodyId ground = NewBody(world, &bd);
+    m3ShapeId chunks[3];
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        m3ShapeDef sd = m3DefaultShapeDef();
+        sd.localPosition = (m3Vec3){2.0f * (float)k, 0.0f, 0.0f};
+        sd.maskBits = k == 0 ? 0 : sd.maskBits;
+        chunks[k] = NewVoxelChunkShape(world, ground, &sd, k == 1 ? thin : thick, NULL, 0.125f);
+        CHECK(chunks[k].index1 != 0, "the ground has its three chunks");
+    }
+    m3Pos3 at = {1.7, 0.5 + 150.0, 1.1};
+    m3BodyId ball = AddSmall(world, 0, 150.0f, at, 0.6f);
+    m3MotionLocks locks = {.linearX = true, .angularX = true, .angularY = true, .angularZ = true};
+    m3Body_SetMotionLocks(world, ball, locks);
+    (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    m3ContactData contacts[4];
+    int32_t count = m3Body_GetContactData(world, ball, contacts, 4);
+    bool found = false;
+    for (int32_t c = 0; c < count && c < 4; ++c)
+    {
+        if (contacts[c].shapeIdA.index1 == chunks[2].index1)
+        {
+            found = true;
+            CHECK(fabs(contacts[c].points[0].x - 2.0) < 0.01, "the edge of the solid");
+        }
+    }
+    CHECK(found, "the last chunk has a contact");
+    m3DestroyWorld(world);
+}
+
 // Two floors with a trench each meet at a border, and the box on either side
 // of it is covered only in part by the other floor. A crate that stands on
 // its edge there leans on both boxes. Neither lets go of it for the other.
@@ -2455,6 +2502,7 @@ int main(void)
     TestLargeBallsOverSmallCells();
     TestCrateStandsOnItsEdgeOverABorder();
     TestEdgeBesideAChunkThatLetsThrough();
+    TestWideBallOverAChunkThatLetsThrough();
     TestBuriedBodiesComeOut();
     TestPitWhereFourChunksMeet();
     TestPlankLeansOverTheEnd();
