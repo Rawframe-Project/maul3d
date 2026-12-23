@@ -21,4 +21,7 @@ m3Result m3UpdateContacts(m3World* world, const uint64_t* oldKeys, const m3Manif
 void m3UpdateContactsRange(m3World* world, int32_t start, int32_t end, const uint64_t* oldKeys,
                            const m3Manifold* oldManifolds, int32_t oldCount);
 
+// The manifold of two shapes where their bodies are now, without impulses.
+m3Manifold m3CollidePair(m3World* world, int32_t shapeA, int32_t shapeB);
+
 #endif // MAUL3D_SRC_NARROWPHASE_H

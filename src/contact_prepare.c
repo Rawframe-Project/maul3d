@@ -5,6 +5,7 @@
 // the surface material the pair wears, and each constraint's rows at
 // the step's starting pose.
 
+#include "contact_ahead.h"
 #include "contact_seams.h"
 #include "contact_solver.h"
 #include "contact_surface.h"
@@ -337,7 +338,7 @@ static int32_t ListContacts(m3World* world, m3ContactConstraint* constraints)
     return count;
 }
 
-int32_t m3PrepareContacts(m3World* world, m3ContactConstraint* constraints, float h,
+int32_t m3PrepareContacts(m3World* world, m3ContactConstraint* constraints, float h, float dt,
                           int32_t* listed)
 {
     m3Softness soft[2] = {
@@ -345,6 +346,7 @@ int32_t m3PrepareContacts(m3World* world, m3ContactConstraint* constraints, floa
         m3MakeSoft(2.0f * world->contactHertz, world->contactDampingRatio, h),
     };
     *listed = ListContacts(world, constraints);
+    m3LookAhead(world, constraints, *listed, dt, h);
     int32_t count = m3SetLevelSeamsAside(world, constraints, *listed);
     for (int32_t i = 0; i < count; ++i)
     {

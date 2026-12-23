@@ -151,8 +151,9 @@ does not collide with.
 A floor can be many shapes side by side: boxes, hulls, voxel chunks,
 meshes and height fields, on one body or on several, and a lift or a bridge
 beside it. Balls and capsules roll and slide over the seams as over one
-box, as long as the ground is flat there and level within 5 mm; a higher
-ledge is a step and can catch them. The ground under a body's middle
+box, as long as the ground is flat there and level within 5 mm, and within
+less than half the radius of a very small one; a higher ledge is a step and
+can catch them. The ground under a body's middle
 carries it. The edge of the one beside it shows up among the contacts with
 no impulse, so a belt or a lift pulls a body along only once it stands on
 it.

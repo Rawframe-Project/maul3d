@@ -137,6 +137,7 @@ maul_add_test(hf_paint WHITEBOX)
 maul_add_test(dominance WHITEBOX)
 maul_add_test(still_pairs WHITEBOX)
 maul_add_test(warmhold WHITEBOX)
+maul_add_test(ahead WHITEBOX)
 maul_add_test(rowsolve WHITEBOX)
 # The warm start scenes are pinned in test/hashes.txt too. A shared build
 # leaves the white-box suites out.
