@@ -130,6 +130,17 @@ if (m3World_GetCounters(world).pairsDropped != dropped)
 }
 ```
 
+A body can touch one mesh, height field or voxel chunk in several
+directions at once. The pair holds its first direction itself and up to
+three more in a table of `furtherCapacity` entries, a quarter of the pairs
+when it is left 0. The world takes that table, 196 bytes for each entry,
+with its first such shape, so a world without one pays nothing for it. The
+entries also share `pairCapacity` with the pairs. To size the table, run your
+busiest scene and read `m3Counters.furtherCount`; up to one for each shape on
+rough ground is usual. When a step has more than fit, the pairs of the lowest shape indexes are served
+first and the others keep their first direction. `m3Counters.furtherDropped`
+counts what was left out.
+
 The world also takes its step scratch at creation, sized for a step
 at those capacities, so stepping never allocates.
 `m3World_GetMemoryUsage` gives the exact sizes (`scratchCapacity`,

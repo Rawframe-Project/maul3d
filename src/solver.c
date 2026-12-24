@@ -16,15 +16,16 @@
 #include "broad_phase.h"
 #include "character.h"
 #include "contact_solver.h"
+#include "contact_update.h"
 #include "continuous.h"
 #include "fpenv.h"
+#include "further.h"
 #include "integrate.h"
 #include "island.h"
 #include "joint.h"
 #include "joint_solver.h"
 #include "journal.h"
 #include "misuse.h"
-#include "narrowphase.h"
 #include "parallel.h"
 #include "softbody.h"
 #include "vehicle.h"
@@ -202,7 +203,9 @@ M3_NODISCARD static bool BeginStep(m3World* world, m3StepScratch* s)
         return false;
     }
     s->contacts.constraints = (m3ContactConstraint*)ScratchArray(
-        world, world->contacts.pairCount, (int32_t)sizeof(m3ContactConstraint));
+        world,
+        world->contacts.pairCount + m3FurtherRoom(&world->contacts, world->contacts.pairCount),
+        (int32_t)sizeof(m3ContactConstraint));
     s->deltaPos = (m3Vec3*)ScratchArray(world, maxBody, (int32_t)sizeof(m3Vec3));
     s->deltaRot = (m3Quat*)ScratchArray(world, maxBody, (int32_t)sizeof(m3Quat));
     if (s->contacts.constraints == NULL || s->deltaPos == NULL || s->deltaRot == NULL)
@@ -441,7 +444,11 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
     m3UpdatePairs(world); // a full table keeps the lowest keys
     prof.broadphase = (float)(m3NowMs() - t0);
     t0 = m3NowMs();
-    (void)m3UpdateContacts(world, oldKeys, oldManifolds, oldCount);
+    m3StackReset(&world->scratch); // the pair update's cache is spent
+    if (m3UpdateContacts(world, oldKeys, oldManifolds, oldCount, dt) != m3_success)
+    {
+        return ScratchRanShort();
+    }
     prof.narrowphase = (float)(m3NowMs() - t0);
 
     t0 = m3NowMs();
@@ -449,7 +456,7 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
     prof.events = (float)(m3NowMs() - t0);
 
     t0 = m3NowMs();
-    m3StackReset(&world->scratch); // the pair update's cache is spent
+    m3StackReset(&world->scratch); // the contacts are collected
     m3StepScratch s;
     memset(&s, 0, sizeof(s));
     if (!BeginStep(world, &s))
@@ -494,6 +501,7 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
     // No take ran short, those with a fallback included: the scratch the
     // world was created with covers a step.
     M3_ASSERT(world->scratch.overflow == 0);
+    M3_ASSERT(m3FurtherIntact(world));
     return m3_success;
 }
 

@@ -25,6 +25,7 @@ typedef struct m3RestoreStage
     m3HeightFieldData* heightFields; // per shape slot
     void** voxelTrees;               // per voxel slot, for live slots with none
     int64_t hullCursor;              // where the hull tail starts in the buffer
+    const uint8_t* further;          // the further manifolds in the buffer, or NULL
 } m3RestoreStage;
 
 // Checks every byte of a snapshot against the world and takes all the

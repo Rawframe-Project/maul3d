@@ -10,6 +10,7 @@
 
 #include "broad_phase.h"
 #include "fpenv.h"
+#include "further.h"
 #include "manifold.h"
 #include "misuse.h"
 #include "shape_state.h"
@@ -317,14 +318,15 @@ static void DrawAabbs(const m3DrawContext* ctx)
 static void DrawContacts(const m3DrawContext* ctx)
 {
     const m3World* world = ctx->world;
-    for (int32_t i = 0; i < world->contacts.pairCount; ++i)
+    int32_t contacts = world->contacts.pairCount + world->contacts.furtherCount;
+    for (int32_t i = 0; i < contacts; ++i)
     {
-        const m3Manifold* manifold = &world->contacts.manifolds[i];
+        const m3Manifold* manifold = m3ContactManifold(world, i);
         if (manifold->pointCount == 0)
         {
             continue; // an untouched pair may name a shape destroyed since the step
         }
-        uint64_t key = world->contacts.pairKeys[i];
+        uint64_t key = m3ContactKey(world, i);
         int32_t bodyA = world->shapes.shapeBody[(int32_t)(key >> 32)];
         M3_ASSERT(bodyA >= 0); // a touching pair names two live shapes
         const m3Transform* xfA = &world->bodies.transforms[bodyA];

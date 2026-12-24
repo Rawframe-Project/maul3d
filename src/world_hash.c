@@ -704,6 +704,12 @@ static uint64_t HashContacts(const m3World* world, uint64_t h)
         h = m3Hash64(h, &world->contacts.pairKeys[i], 8);
         h = m3Hash64(h, &world->contacts.manifolds[i], (int64_t)sizeof(m3Manifold));
     }
+    int32_t further = world->contacts.furtherCount;
+    if (further > 0)
+    {
+        h = m3Hash64(h, world->contacts.furtherKeys, further * (int64_t)sizeof(uint64_t));
+        h = m3Hash64(h, world->contacts.furtherManifolds, further * (int64_t)sizeof(m3Manifold));
+    }
     return h;
 }
 

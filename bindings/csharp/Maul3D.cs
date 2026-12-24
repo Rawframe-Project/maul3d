@@ -117,6 +117,7 @@ namespace Maul3D
         public byte EnableContinuous; // C _Bool
         public float HitEventThreshold;
         public Allocator Allocator;
+        public int FurtherCapacity;  // 0 = a quarter of the pairs (the default)
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -603,7 +604,7 @@ namespace Maul3D
             Check<Vec3>(12);
             Check<Quat>(16);
             Check<Pos3>(24);
-            Check<WorldDef>(136);
+            Check<WorldDef>(144);
             Check<BodyDef>(120);
             Check<ShapeDef>(104);
             Check<SphericalJointDef>(104);

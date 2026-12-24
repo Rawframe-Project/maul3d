@@ -710,6 +710,8 @@ extern "C"
     /// so none is refused as busy. See m3ContactData in world.h. Each call goes
     /// through all pairs of the world; m3World_GetContactData gives every
     /// contact in one pass.
+    /// A pair that touches in several directions has one entry, its
+    /// strongest manifold: m3Body_GetContactManifolds lists all of them.
     ///
     /// @param world     The world.
     /// @param body      The body.
@@ -722,6 +724,23 @@ extern "C"
     /// several readers at once.
     M3_API int32_t m3Body_GetContactData(const m3World* world, m3BodyId body,
                                          m3ContactData* dataOut, int32_t capacity);
+
+    /// As m3Body_GetContactData, with an entry for every manifold. A pair
+    /// with a mesh, a height field or a voxel chunk has one for each
+    /// direction it touches in, up to four, one after the other, its
+    /// first one first. Every other pair has one.
+    ///
+    /// @param world     The world.
+    /// @param body      The body.
+    /// @param dataOut   Receives up to capacity manifolds.
+    /// @param capacity  dataOut's length, at least 0.
+    /// @return The total number of the body's touching manifolds; 0 on a
+    ///         refusal.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time, or by
+    /// several readers at once.
+    M3_API int32_t m3Body_GetContactManifolds(const m3World* world, m3BodyId body,
+                                              m3ContactData* dataOut, int32_t capacity);
 
     /// Whether this body may fall asleep; turning it off wakes it.
     /// Journaled.

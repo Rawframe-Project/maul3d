@@ -59,9 +59,10 @@ static int32_t NextBit(const uint64_t* bits, int32_t words, int32_t k)
     return -1;
 }
 
-void m3DenseBegin(m3DenseManifold* dense)
+void m3DenseBegin(m3DenseManifold* dense, float reach)
 {
     memset(dense, 0, sizeof(*dense));
+    dense->reach = reach;
     memset(dense->key, 0xFF, sizeof(dense->key));
 }
 
@@ -110,6 +111,17 @@ static void OfferNormal(m3DenseManifold* dense, const m3TriManifold* local, int3
     }
 }
 
+// The contact's lowest separation.
+static float Deepest(const m3TriManifold* local)
+{
+    float deepest = FLT_MAX;
+    for (int32_t p = 0; p < local->pointCount; ++p)
+    {
+        deepest = m3MinF(deepest, local->separation[p]);
+    }
+    return deepest;
+}
+
 // Takes one accepted contact in.
 static void OfferContact(m3DenseManifold* dense, const m3TriManifold* local, int32_t key,
                          uint16_t material)
@@ -118,12 +130,20 @@ static void OfferContact(m3DenseManifold* dense, const m3TriManifold* local, int
     {
         return; // another pair's, or another window's
     }
+    for (int32_t k = 0; k < dense->takenCount; ++k)
+    {
+        if (m3Dot3(local->normal, dense->taken[k]) >= M3_ONE_WAY)
+        {
+            return;
+        }
+    }
     if (!dense->settled)
     {
         OfferNormal(dense, local, key);
     }
-    if (m3Dot3(local->normal, dense->seen) < 0.99f)
+    if (m3Dot3(local->normal, dense->seen) < M3_ONE_WAY)
     {
+        dense->beside = dense->beside || Deepest(local) <= dense->reach;
         return;
     }
     for (int32_t p = 0; p < local->pointCount; ++p)
@@ -143,17 +163,6 @@ static void OfferContact(m3DenseManifold* dense, const m3TriManifold* local, int
             }
         }
     }
-}
-
-// The contact's lowest separation.
-static float Deepest(const m3TriManifold* local)
-{
-    float deepest = FLT_MAX;
-    for (int32_t p = 0; p < local->pointCount; ++p)
-    {
-        deepest = m3MinF(deepest, local->separation[p]);
-    }
-    return deepest;
 }
 
 // Keeps the nearest. Of equals the pair's own contact comes first, so one
@@ -185,9 +194,25 @@ bool m3DenseAgain(m3DenseManifold* dense)
     {
         dense->settled = true;
         SeeAlong(dense, dense->normal);
+        dense->beside = false;
         memset(dense->key, 0xFF, sizeof(dense->key));
     }
     return again;
+}
+
+bool m3DenseNext(m3DenseManifold* dense)
+{
+    if (!dense->beside || dense->takenCount == M3_MAX_FURTHER)
+    {
+        return false;
+    }
+    m3DenseManifold next;
+    m3DenseBegin(&next, dense->reach);
+    memcpy(next.taken, dense->taken, sizeof(next.taken));
+    next.taken[dense->takenCount] = dense->normal;
+    next.takenCount = dense->takenCount + 1;
+    *dense = next;
+    return true;
 }
 
 // The key of triangle t: its index in a mesh, or its place in the height

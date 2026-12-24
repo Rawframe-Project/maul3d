@@ -12,6 +12,7 @@
 #include "contact_solver.h"
 
 #include "contact_kernel.h"
+#include "further.h"
 #include "parallel.h"
 #include "solver_math.h"
 #include "world_internal.h"
@@ -260,9 +261,9 @@ static void Restitution(m3World* world, m3ContactConstraint* c)
     StorePair(world, c, &p);
 }
 
-// At most one hit event per constraint: its fastest-closing point, when
-// a side asked for hits and that point pushed.
-static void HitEvent(m3World* world, const m3ContactConstraint* c, int32_t shapeA, int32_t shapeB)
+// The fastest-closing point of a constraint that pushed, of those faster than
+// the threshold, or -1.
+static int32_t FastestHit(const m3World* world, const m3ContactConstraint* c)
 {
     int32_t best = -1;
     for (int32_t k = 0; k < c->pointCount; ++k)
@@ -274,10 +275,12 @@ static void HitEvent(m3World* world, const m3ContactConstraint* c, int32_t shape
             best = k;
         }
     }
-    if (best < 0)
-    {
-        return;
-    }
+    return best;
+}
+
+static void HitEvent(m3World* world, const m3ContactConstraint* c, int32_t best, int32_t shapeA,
+                     int32_t shapeB)
+{
     if (world->events.hitEventCount >= world->contacts.pairCapacity)
     {
         world->events.hitEventsDropped += 1;
@@ -296,24 +299,74 @@ static void HitEvent(m3World* world, const m3ContactConstraint* c, int32_t shape
     e->approachSpeed = -c->points[best].relativeVelocity;
 }
 
-static void Store(m3World* world, const m3ContactConstraint* c)
+// At most one hit event for a pair that asked for them, in pair order: its
+// fastest point over all its manifolds, the first one's on ties. The solved
+// constraints are the pairs' own and then the further ones, each part in the
+// order of the pairs, so the two are walked together.
+static void HitEvents(m3World* world, const m3ContactPlan* plan)
 {
-    m3Manifold* manifold = &world->contacts.manifolds[c->manifoldIndex];
+    const m3ContactConstraint* all = plan->constraints;
+    int32_t own = plan->count;
+    while (own > 0 && all[own - 1].manifoldIndex >= world->contacts.pairCount)
+    {
+        own -= 1;
+    }
+    int32_t next[2] = {0, own};
+    const int32_t end[2] = {own, plan->count};
+    while (next[0] < end[0] || next[1] < end[1])
+    {
+        uint64_t key = UINT64_MAX;
+        for (int32_t part = 0; part < 2; ++part)
+        {
+            uint64_t there = next[part] < end[part]
+                                 ? m3ContactKey(world, all[next[part]].manifoldIndex)
+                                 : UINT64_MAX;
+            key = there < key ? there : key;
+        }
+        int32_t shapeA = (int32_t)(key >> 32);
+        int32_t shapeB = (int32_t)(key & 0xFFFFFFFFu);
+        bool asked =
+            world->shapes.shapeHitEvents[shapeA] != 0 || world->shapes.shapeHitEvents[shapeB] != 0;
+        const m3ContactConstraint* hit = NULL;
+        int32_t best = -1;
+        for (int32_t part = 0; part < 2; ++part)
+        {
+            for (; next[part] < end[part] &&
+                   m3ContactKey(world, all[next[part]].manifoldIndex) == key;
+                 ++next[part])
+            {
+                const m3ContactConstraint* c = &all[next[part]];
+                int32_t point = asked ? FastestHit(world, c) : -1;
+                if (point >= 0 && (hit == NULL || c->points[point].relativeVelocity <
+                                                      hit->points[best].relativeVelocity))
+                {
+                    hit = c;
+                    best = point;
+                }
+            }
+        }
+        if (hit != NULL)
+        {
+            HitEvent(world, hit, best, shapeA, shapeB);
+        }
+    }
+}
+
+// Writes what a constraint pushed back. Whether its pair asked for hit events.
+M3_NODISCARD static bool Store(m3World* world, const m3ContactConstraint* c)
+{
+    m3Manifold* manifold = m3ContactManifold(world, c->manifoldIndex);
     for (int32_t k = 0; k < c->pointCount; ++k)
     {
         manifold->points[k].normalImpulse = c->points[k].normalImpulse;
-    }
-    uint64_t key = world->contacts.pairKeys[c->manifoldIndex];
-    int32_t shapeA = (int32_t)(key >> 32);
-    int32_t shapeB = (int32_t)(key & 0xFFFFFFFFu);
-    if (world->shapes.shapeHitEvents[shapeA] != 0 || world->shapes.shapeHitEvents[shapeB] != 0)
-    {
-        HitEvent(world, c, shapeA, shapeB);
     }
     manifold->frictionImpulse =
         m3Add3(m3MulSV3(c->frictionImpulse1, c->t1), m3MulSV3(c->frictionImpulse2, c->t2));
     manifold->twistImpulse = c->twistImpulse;
     manifold->rollingImpulse = c->rollingImpulse;
+    uint64_t key = m3ContactKey(world, c->manifoldIndex);
+    return world->shapes.shapeHitEvents[(int32_t)(key >> 32)] != 0 ||
+           world->shapes.shapeHitEvents[(int32_t)(key & 0xFFFFFFFFu)] != 0;
 }
 
 // Packs each color's constraints, in list order, into lane blocks. The
@@ -494,6 +547,7 @@ void m3RunContactStage(m3World* world, const m3ContactPlan* plan, m3ContactStage
                 m3UnpackContactBlock(&plan->blocks[k], plan->constraints);
             }
         }
+        bool asked = false;
         for (int32_t i = 0; i < plan->count; ++i)
         {
             if (stage == m3_contactRestitution)
@@ -502,8 +556,12 @@ void m3RunContactStage(m3World* world, const m3ContactPlan* plan, m3ContactStage
             }
             else
             {
-                Store(world, &plan->constraints[i]);
+                asked = Store(world, &plan->constraints[i]) || asked;
             }
+        }
+        if (asked)
+        {
+            HitEvents(world, plan);
         }
         return;
     }

@@ -5,6 +5,7 @@
 // claims shared edges and vertices once, and its heightfield front end.
 // The per-triangle kernels live in triangle_contact.c.
 
+#include "further.h"
 #include "heightfield_window.h"
 #include "manifold.h"
 #include "mesh_dense.h"
@@ -74,8 +75,10 @@ static int32_t ClaimTriangle(Claims* claims, const m3MeshData* mesh, int32_t t)
 // shares: the ghosts are the triangles from own on. Asked with the contacts
 // that come before t's, those of a face or nearer ones: the ground under
 // the shape goes on through such an edge, and a second contact on it, with
-// a normal of its own, would only kick the shape. One mesh needs no such
-// rule, as its manifold keeps a single normal.
+// a normal of its own, would only kick the shape. Within one mesh no edge is
+// taken out so, though its contacts may push in several directions: where a
+// shape goes past such an edge, the look ahead leaves the contact aside
+// (contact_ahead.c).
 static uint8_t EdgesHeldByGhosts(const m3MeshData* mesh, const m3MeshCandidate* contacts,
                                  int32_t count, int32_t own, int32_t t)
 {
@@ -260,7 +263,16 @@ typedef struct MeshPair
     int32_t meshShape;
     int32_t otherShape;
     int meshIsA;
+    m3FurtherList* further; // NULL when only the first manifold is asked for
 } MeshPair;
+
+// A place for one more further manifold, empty.
+static m3Manifold* NextFurther(m3FurtherList* further)
+{
+    m3Manifold* next = &further->manifolds[further->count++];
+    memset(next, 0, sizeof(*next));
+    return next;
+}
 
 // Writes the manifold: four of the points spread over the patch, in
 // ascending id. Each midway point splits into both anchors along the
@@ -313,25 +325,35 @@ static void WriteMeshManifold(const m3World* world, m3Manifold* fresh, const Mes
     }
 }
 
-// Emits one manifold: the points of the accepted contacts whose normals
-// agree with the deepest one's.
-static void EmitMeshManifold(const m3World* world, m3Manifold* fresh, const m3MeshData* mesh,
-                             const m3MeshCandidate* accepted, int32_t count, const MeshPair* pair)
+// The contact with the deepest point of those not yet used, the lower
+// triangle's on ties, or -1.
+static int32_t DeepestUnused(const m3MeshCandidate* accepted, const bool* used, int32_t count,
+                             float* deepest)
 {
-    int32_t rep = 0;
-    float deepest = FLT_MAX;
+    int32_t rep = -1;
+    *deepest = FLT_MAX;
     for (int32_t k = 0; k < count; ++k)
     {
-        for (int32_t p = 0; p < accepted[k].local.pointCount; ++p)
+        for (int32_t p = 0; p < accepted[k].local.pointCount && !used[k]; ++p)
         {
             float sep = accepted[k].local.separation[p];
-            if (sep < deepest || (sep == deepest && accepted[k].triIndex < accepted[rep].triIndex))
+            if (rep < 0 || sep < *deepest ||
+                (sep == *deepest && accepted[k].triIndex < accepted[rep].triIndex))
             {
-                deepest = sep;
+                *deepest = sep;
                 rep = k;
             }
         }
     }
+    return rep;
+}
+
+// Writes one manifold: the points of the accepted contacts not yet used
+// whose normals agree with rep's, which are used then.
+static void EmitWay(const m3World* world, m3Manifold* out, const m3MeshData* mesh,
+                    const m3MeshCandidate* accepted, bool* used, int32_t count, int32_t rep,
+                    const MeshPair* pair)
+{
     m3Vec3 normal = accepted[rep].local.normal;
     enum
     {
@@ -342,11 +364,15 @@ static void EmitMeshManifold(const m3World* world, m3Manifold* fresh, const m3Me
     uint16_t id[POINT_CAP];
     uint16_t material[POINT_CAP];
     int32_t n = 0;
-    for (int32_t k = 0; k < count && n < POINT_CAP; ++k)
+    for (int32_t k = 0; k < count; ++k)
     {
         const m3TriManifold* local = &accepted[k].local;
-        for (int32_t p = 0;
-             p < local->pointCount && n < POINT_CAP && m3Dot3(local->normal, normal) >= 0.99f; ++p)
+        if (used[k] || m3Dot3(local->normal, normal) < M3_ONE_WAY)
+        {
+            continue;
+        }
+        used[k] = true;
+        for (int32_t p = 0; p < local->pointCount && n < POINT_CAP; ++p)
         {
             point[n] = local->point[p];
             sep[n] = local->separation[p];
@@ -359,42 +385,68 @@ static void EmitMeshManifold(const m3World* world, m3Manifold* fresh, const m3Me
             n += 1;
         }
     }
-    WriteMeshManifold(world, fresh, pair, normal, &(MeshPoints){point, sep, id, material, n});
+    WriteMeshManifold(world, out, pair, normal, &(MeshPoints){point, sep, id, material, n});
 }
 
-// Writes the manifold of a dense pass.
-static void EmitDense(const m3World* world, m3Manifold* fresh, const MeshPair* pair,
-                      const m3DenseManifold* dense)
+// The first manifold, along the deepest contact, and the further ones from
+// what each left.
+static void EmitMeshManifolds(const m3World* world, m3Manifold* fresh, const m3MeshData* mesh,
+                              const m3MeshCandidate* accepted, int32_t count, const MeshPair* pair)
+{
+    bool used[M3_MESH_CANDIDATE_CAP] = {false};
+    float deepest;
+    int32_t rep = DeepestUnused(accepted, used, count, &deepest);
+    EmitWay(world, fresh, mesh, accepted, used, count, rep, pair);
+    while (pair->further != NULL && pair->further->count < M3_MAX_FURTHER)
+    {
+        rep = DeepestUnused(accepted, used, count, &deepest);
+        if (rep < 0 || deepest > pair->further->reach)
+        {
+            return;
+        }
+        EmitWay(world, NextFurther(pair->further), mesh, accepted, used, count, rep, pair);
+    }
+}
+
+// Writes the manifold of a dense pass, the first one or a further one, and
+// makes ready for the next. False when there is no more to ask for.
+M3_NODISCARD static bool EmitDense(const m3World* world, m3Manifold* fresh, const MeshPair* pair,
+                                   m3DenseManifold* dense)
 {
     m3Vec3 point[M3_DENSE_WAYS + 1];
     float sep[M3_DENSE_WAYS + 1];
     uint16_t id[M3_DENSE_WAYS + 1];
     uint16_t material[M3_DENSE_WAYS + 1];
     int32_t n = m3DensePoints(dense, point, sep, id, material);
-    if (n > 0)
+    bool first = dense->takenCount == 0;
+    if (n == 0 || (!first && (pair->further == NULL || dense->deepest > dense->reach)))
     {
-        WriteMeshManifold(world, fresh, pair, dense->normal,
-                          &(MeshPoints){point, sep, id, material, n});
+        return false;
     }
+    WriteMeshManifold(world, first ? fresh : NextFurther(pair->further), pair, dense->normal,
+                      &(MeshPoints){point, sep, id, material, n});
+    return pair->further != NULL && pair->further->count < M3_MAX_FURTHER && m3DenseNext(dense);
 }
 
 static void WeldDense(const m3World* world, m3Manifold* fresh, const MeshPair* pair,
                       const m3DenseSurface* surface)
 {
     m3DenseManifold dense;
-    m3DenseBegin(&dense);
+    m3DenseBegin(&dense, pair->further != NULL ? pair->further->reach : 0.0f);
     do
     {
-        if (surface->hf != NULL)
+        do
         {
-            m3DenseAddWindow(&dense, surface);
-        }
-        else
-        {
-            m3DenseAddMesh(&dense, surface);
-        }
-    } while (m3DenseAgain(&dense));
-    EmitDense(world, fresh, pair, &dense);
+            if (surface->hf != NULL)
+            {
+                m3DenseAddWindow(&dense, surface);
+            }
+            else
+            {
+                m3DenseAddMesh(&dense, surface);
+            }
+        } while (m3DenseAgain(&dense));
+    } while (EmitDense(world, fresh, pair, &dense));
 }
 
 // Welds with a list of the contacts. False when they do not fit it. Kept
@@ -415,13 +467,13 @@ M3_NODISCARD static bool WeldListed(const m3World* world, m3Manifold* fresh, con
     }
     if (count > 0)
     {
-        EmitMeshManifold(world, fresh, surface->mesh, accepted, count, pair);
+        EmitMeshManifolds(world, fresh, surface->mesh, accepted, count, pair);
     }
     return welded >= 0;
 }
 
 void m3CollideMeshConvex(m3World* world, m3Manifold* fresh, int32_t meshShape, int32_t otherShape,
-                         int meshIsA)
+                         int meshIsA, m3FurtherList* further)
 {
     int32_t meshIndex = world->shapes.shapeMeshIndex[meshShape];
     const m3MeshData* mesh = &world->meshes.meshData[meshIndex];
@@ -438,7 +490,7 @@ void m3CollideMeshConvex(m3World* world, m3Manifold* fresh, int32_t meshShape, i
     m3MeshBvhHits gather;
     m3MeshBvhGather(&world->meshes.meshBvh[meshIndex], lo, hi, &gather);
     m3DenseSurface surface = {.mesh = mesh, .gather = &gather, .ghosts = &ghosts, .probe = &probe};
-    MeshPair pair = {&xfM, meshShape, otherShape, meshIsA};
+    MeshPair pair = {&xfM, meshShape, otherShape, meshIsA, further};
     if (!WeldListed(world, fresh, &pair, &surface))
     {
         WeldDense(world, fresh, &pair, &surface);
@@ -535,22 +587,24 @@ static void WeldWindows(const m3World* world, m3Manifold* fresh, const MeshPair*
     int32_t across = (range.x1 - range.x0) / step + 1;
     int32_t count = across * ((range.z1 - range.z0) / step + 1);
     m3DenseManifold dense;
-    m3DenseBegin(&dense);
+    m3DenseBegin(&dense, pair->further != NULL ? pair->further->reach : 0.0f);
     do
     {
-        for (int32_t k = 0; k < count; ++k)
+        do
         {
-            int32_t x = range.x0 + step * (k % across);
-            int32_t z = range.z0 + step * (k / across);
-            m3HfCells own = {x, LeastOf(x + step - 1, range.x1), z,
-                             LeastOf(z + step - 1, range.z1)};
-            if (!OutOfReach(hf, probe, own))
+            for (int32_t k = 0; k < count; ++k)
             {
-                AddWindow(&dense, world, pair, probe, own);
+                int32_t x = range.x0 + step * (k % across);
+                int32_t z = range.z0 + step * (k / across);
+                m3HfCells own = {x, LeastOf(x + step - 1, range.x1), z,
+                                 LeastOf(z + step - 1, range.z1)};
+                if (!OutOfReach(hf, probe, own))
+                {
+                    AddWindow(&dense, world, pair, probe, own);
+                }
             }
-        }
-    } while (m3DenseAgain(&dense));
-    EmitDense(world, fresh, pair, &dense);
+        } while (m3DenseAgain(&dense));
+    } while (EmitDense(world, fresh, pair, &dense));
 }
 
 // Native heightfield versus convex: clip the convex's reach to a cell
@@ -561,7 +615,7 @@ static void WeldWindows(const m3World* world, m3Manifold* fresh, const MeshPair*
 // window-local, so the warm carry resets when the window shifts a cell:
 // deterministic, documented.
 void m3CollideHeightFieldConvex(m3World* world, m3Manifold* fresh, int32_t hfShape,
-                                int32_t otherShape, int hfIsA)
+                                int32_t otherShape, int hfIsA, m3FurtherList* further)
 {
     const m3HeightFieldData* hf = &world->heightFields.hfData[world->shapes.shapeHfIndex[hfShape]];
     m3Transform xfHv = m3ShapeWorldTransform(world, hfShape);
@@ -628,7 +682,7 @@ void m3CollideHeightFieldConvex(m3World* world, m3Manifold* fresh, int32_t hfSha
         return; // fully off the grid
     }
     m3HfCells range = {cx0, cx1, cz0, cz1};
-    MeshPair pair = {&xfHv, hfShape, otherShape, hfIsA};
+    MeshPair pair = {&xfHv, hfShape, otherShape, hfIsA, further};
     m3MeshProbe probe = m3MakeMeshProbe(world, &xfHv, otherShape);
     if (cx1 - cx0 >= M3_HF_WINDOW || cz1 - cz0 >= M3_HF_WINDOW)
     {

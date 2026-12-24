@@ -38,7 +38,8 @@ typedef struct m3ContactConstraint
     int32_t bodyB;
     int32_t manifoldIndex;
     int32_t pointCount;
-    bool aside; // listed, and not solved in this step
+    bool aside;   // listed, and not solved in this step
+    bool ownFace; // set aside for a face of its own ground only, not of another
     m3Vec3 normal;
     m3Vec3 t1;
     m3Vec3 t2;

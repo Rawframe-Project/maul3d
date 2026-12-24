@@ -10,6 +10,7 @@
 // internal hull pool spends its slots the same way through hull shapes.
 
 #include "helpers.h"
+#include "state_prefix.h"
 #include "test_harness.h"
 #include "world_internal.h"
 #include "world_state.h"
@@ -23,7 +24,7 @@
 enum
 {
     CAPACITY = 2,
-    HEADER_BYTES = 48,
+    HEADER_BYTES = M3_SNAPSHOT_HEADER_BYTES,
 };
 
 // One pool driven through its public create and destroy: a made object

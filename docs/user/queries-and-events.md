@@ -162,6 +162,11 @@ A draw changes nothing in the world.
   points, separations and the last step's normal impulses. Shapes up to
   2 cm apart have one too, with a separation above zero. If they were
   about to meet in the last step, its normal is the one they meet with.
+  A pair of shapes has one entry. With a mesh, a height field or a voxel
+  chunk it can touch in several directions, as a ball in a groove does;
+  then the entry is the direction that pushed most.
+  `m3Body_GetContactManifolds` and `m3Shape_GetContactManifolds` list
+  every direction, up to four for a pair.
 - `m3World_GetContactData` gives the same for the whole world, each
   contact once and without sensors. Each of the two calls above goes
   through all pairs of the world, so if you want what every body touches,

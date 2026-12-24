@@ -146,10 +146,12 @@ change; nothing runs it there.
 
 ## The ground search
 
-`tools/ground_search` puts some 72,000 random bodies on ground of many
+`tools/ground_search` puts some 98,000 random bodies on ground of many
 makes and asks of each whether it lies where it has to and goes as it
 should: over the seams of tiles, beside belts, and on voxel floors, in
-pits and in whole ground. A test of one scene does not see a rule that is
+pits and in whole ground. On rough ground it asks whether every step's
+snapshot restores, and whether a step brings a slow body deeper into the
+ground than it was. A test of one scene does not see a rule that is
 wrong for one pose in a thousand. The head of `tools/ground_search.c` says
 what each group varies, and what none asks yet.
 
@@ -162,6 +164,7 @@ seam, and holds the body against its twin.
 out/linux-gcc-14/ground_search list
 out/linux-gcc-14/ground_search crossing       # one group, its ten worst bodies
 out/linux-gcc-14/ground_search crossing 7     # with another seed
+out/linux-gcc-14/ground_search crossing 7 restore  # every step through a snapshot
 out/linux-gcc-14/ground_search crossing check tools/ground-search.txt
 out/linux-gcc-14/ground_search crossing measure  # its line for that file
 ```
@@ -171,6 +174,13 @@ be, and its harms, those that a player sees at once: through the ground,
 or pulled by a belt they do not touch. A seed gives the same scenes on
 every run and with every compiler; between platforms the C library's sine
 can move them a little.
+
+With `restore`, every step is snapshot and restored into a second world. The
+program stops where that world refuses the bytes, writes others, or steps on
+to another hash. The group
+`rough` always does this, on ground where contacts turn most, and CI runs it
+with the others. Run the rest so when a change touches what a step leaves in
+its contacts or what restore checks: CI does not.
 
 `tools/ground-search.txt` holds for each group what it finds on `main`: the
 faults and harms of seed 1, and the mean and the standard deviation of

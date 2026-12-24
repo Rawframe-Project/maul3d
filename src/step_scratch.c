@@ -6,14 +6,17 @@
 #include "broad_phase.h"
 #include "contact_kernel.h"
 #include "contact_seams.h"
+#include "contact_update.h"
 #include "joint_solver.h"
 
 int64_t m3StepScratchBytes(const m3World* world)
 {
     // Every array a step takes from its scratch, at the world's
     // capacities: per body, per shape, per pair and per joint, with the
-    // contact blocks of every color at most one short of full. The pair
-    // update's cache is given back before the rest is taken.
+    // contact blocks of every color at most one short of full. Further
+    // manifolds share the room of the pairs (m3FurtherRoom). What the
+    // updates of the pairs and of the contacts take is given back before
+    // the rest is taken.
     int64_t bodies = world->bodies.bodyCapacity;
     int64_t pairs = world->contacts.pairCapacity;
     int64_t blocks = (pairs + (int64_t)M3_GRAPH_COLORS * M3_LANES) / M3_LANES;
@@ -36,5 +39,7 @@ int64_t m3StepScratchBytes(const m3World* world)
         2 * m3StackBytes(bodies, (int64_t)sizeof(float));   // buoyancy drag
     int64_t pairUpdate =
         m3PairUpdateScratchBytes(world->shapes.shapeCapacity, world->contacts.pairCapacity);
-    return solve > pairUpdate ? solve : pairUpdate;
+    int64_t contactUpdate = m3ContactUpdateScratchBytes(pairs);
+    int64_t updates = contactUpdate > pairUpdate ? contactUpdate : pairUpdate;
+    return solve > updates ? solve : updates;
 }

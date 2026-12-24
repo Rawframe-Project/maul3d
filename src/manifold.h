@@ -22,12 +22,14 @@ m3Vec3 m3AnchorFromCom(const m3World* world, int32_t body, double px, double py,
 void m3DeepPointInHull(const m3HullData* hull, m3Vec3 q, m3Vec3* normalOut, float* coreSepOut,
                        m3Vec3* onHullOut);
 m3Manifold m3CollideSegmentHull(const m3HullData* hull, m3Vec3 p1, m3Vec3 p2, float radius);
+// Ground in many pieces gives the first manifold and, where further is not
+// NULL, those in other directions.
 void m3CollideMeshConvex(m3World* world, m3Manifold* fresh, int32_t meshShape, int32_t otherShape,
-                         int meshIsA);
+                         int meshIsA, m3FurtherList* further);
 void m3CollideHeightFieldConvex(m3World* world, m3Manifold* fresh, int32_t hfShape,
-                                int32_t otherShape, int hfIsA);
+                                int32_t otherShape, int hfIsA, m3FurtherList* further);
 void m3CollideVoxelConvex(m3World* world, m3Manifold* fresh, int32_t voxelShape, int32_t otherShape,
-                          int voxelIsA);
+                          int voxelIsA, m3FurtherList* further);
 
 // Picks at most four of count contact points spanning the widest patch
 // on the plane of normal: the deepest, the farthest from it, the one

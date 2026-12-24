@@ -125,6 +125,20 @@ extern "C"
         // The allocator the world keeps for its lifetime; zeroed means the
         // C library's.
         m3Allocator allocator;
+        // Further manifolds a step can hold, up to M3_MAX_PAIR_CAPACITY; 0
+        // means a quarter of the pairs, the default. A shape that touches a
+        // mesh, a height field or a voxel chunk in several directions has
+        // one for each direction after the first, up to three. The world
+        // takes the room, 196 bytes each, with its first such shape: a
+        // world without one takes none. The default goes by all pairs,
+        // since which of them will touch such ground is not known when
+        // the world is made. They also share pairCapacity with the pairs.
+        // To size it, run your busiest scene and read
+        // m3Counters.furtherCount: up to one for each shape on rough
+        // ground is usual. Where the room runs out, the pairs of the lower
+        // shape slots have theirs, the others keep their first manifold as
+        // in 1.9, and m3Counters.furtherDropped counts what was left out.
+        int32_t furtherCapacity;
     } m3WorldDef;
 
     /// The library's world defaults: gravity (0, -10, 0), 1024 bodies,
@@ -165,19 +179,20 @@ extern "C"
     ///         library's SIMD backend; m3_errorInvalid for a null def or
     ///         worldOut, a def m3DefaultWorldDef did not make, a body, shape,
     ///         mesh, joint, voxel, character, vehicle or soft body capacity of
-    ///         0 or less, a negative pairCapacity, only one of enqueueTask and
-    ///         finishTask, an allocator with only one of alloc and free, a
-    ///         restitution or hit event threshold that is negative or not
+    ///         0 or less, a negative pairCapacity or furtherCapacity, only one
+    ///         of enqueueTask and finishTask, an allocator with only one of
+    ///         alloc and free, a restitution or hit event threshold that is
+    ///         negative or not
     ///         finite, a NaN gravity component, or a contact hertz, damping
     ///         ratio, push speed or maximum linear or angular speed that is not
     ///         positive or is NaN; m3_errorVersion for a def version other than
     ///         M3_ABI_VERSION; m3_errorLimit for a shapeCapacity past
-    ///         M3_MAX_SHAPE_CAPACITY, a pairCapacity past M3_MAX_PAIR_CAPACITY,
-    ///         a voxelCapacity past M3_MAX_VOXEL_CAPACITY, a gravity component
-    ///         past M3_ACCEL_LIMIT, a contact hertz past M3_HERTZ_LIMIT, a
-    ///         damping ratio past M3_RATIO_LIMIT, or a push speed or speed cap
-    ///         past M3_SPEED_LIMIT, infinities included; m3_errorCapacity for a
-    ///         step scratch past 2 GiB or an allocator that refuses the world.
+    ///         M3_MAX_SHAPE_CAPACITY, a pairCapacity or furtherCapacity past
+    ///         M3_MAX_PAIR_CAPACITY, a voxelCapacity past M3_MAX_VOXEL_CAPACITY, a gravity
+    ///         component past M3_ACCEL_LIMIT, a contact hertz past M3_HERTZ_LIMIT, a damping ratio
+    ///         past M3_RATIO_LIMIT, or a push speed or speed cap past M3_SPEED_LIMIT, infinities
+    ///         included; m3_errorCapacity for a step scratch past 2 GiB or an allocator that
+    ///         refuses the world.
     /// @par Thread safety
     /// Safe from any thread; def's allocator is used by one thread at a time.
     M3_NODISCARD M3_API m3Result m3CreateWorld(const m3WorldDef* def, m3World** worldOut);
@@ -1376,9 +1391,9 @@ extern "C"
     /// several readers at once.
     M3_API uint64_t m3World_GetStepCount(const m3World* world);
 
-    /// Live contact readback: one entry per manifold touching
-    /// the queried body or shape, in canonical pair order. Pure
-    /// observer data; points are world space at read time.
+    /// Live contact readback: one manifold of a pair of shapes that
+    /// touch, in canonical pair order. Pure observer data; points are
+    /// world space at read time.
     typedef struct m3ContactData
     {
         m3ShapeId shapeIdA;
@@ -1391,7 +1406,8 @@ extern "C"
     } m3ContactData;
 
     /// Lists the solid contacts touching now, in canonical pair order, those
-    /// of sleeping bodies too. It goes through the world's pairs once, so
+    /// of sleeping bodies too. A pair that touches in several directions has
+    /// one entry, its strongest manifold. It goes through the world's pairs once, so
     /// ask it once a step for what every body touches: m3Body_GetContactData
     /// and m3Shape_GetContactData go through all of them for one. Sensor
     /// overlaps are not contacts and are left out.
@@ -1459,6 +1475,11 @@ extern "C"
         // state: it is not hashed or snapshotted, and a restore or a
         // replay's back-out leaves it as it is.
         uint64_t heldPushRetakeCount;
+        // Further manifolds of the last step (m3WorldDef.furtherCapacity),
+        // and those there was no room for, over all steps. The second is a
+        // counter, not state, like pairsDropped.
+        int32_t furtherCount;
+        uint64_t furtherDropped;
     } m3Counters;
 
     /// Returns the world's counters.
