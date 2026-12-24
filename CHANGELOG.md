@@ -7,6 +7,13 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.10.0](https://github.com/Rawframe-Project/maul3d/compare/v1.9.1...v1.10.0) (2026-12-24)
+
+
+### Added
+
+* **shape:** what a destroyed shape held wakes, or is left asleep ([#601](https://github.com/Rawframe-Project/maul3d/issues/601)) ([79668a4](https://github.com/Rawframe-Project/maul3d/commit/79668a473ffa729e1bcf1eb7cc92acd12c4aad8a))
+
 ## [1.9.1](https://github.com/Rawframe-Project/maul3d/compare/v1.9.0...v1.9.1) (2026-12-24)
 
 In this release a host with small thread stacks can no longer crash in a
