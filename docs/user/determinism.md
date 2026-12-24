@@ -119,8 +119,9 @@ neither:
 Each piece writes only its own slots, so any split on any number of
 threads gives the same bits, and CI compares one worker with four on
 every change. A piece can run the narrow phase, whose deepest call
-keeps under 48 KiB of stack, so give the threads that run pieces at
-least 64 KiB.
+keeps under 48 KiB of stack in an optimized build and under 56 KiB in
+one without optimization, so give the threads that run pieces at least
+64 KiB.
 
 A step hands over two tasks: the narrow phase, and the solver's
 substeps as one task. Each piece of the solver's task joins the others

@@ -47,13 +47,15 @@ extern "C"
     /// ANY schedule because parallel phases only ever write disjoint
     /// slots; the worker-twin gate proves it on every commit. Leave
     /// both hooks null for serial execution. A range can run the
-    /// narrow phase, whose deepest call, a height field pair's, keeps
-    /// under 48 KiB on the stack: give the threads that run ranges at
-    /// least 64 KiB of stack. The solver's substeps are one task whose
-    /// ranges join in working through its stages in order; a range may
-    /// spin while other ranges finish a stage, but never waits for a
-    /// range that has not started, so any schedule finishes, the
-    /// ranges run inside enqueueTask or finishTask included.
+    /// narrow phase, whose deepest calls, a height field's and a voxel
+    /// chunk's pairs, keep under 48 KiB on the stack in an optimized
+    /// build and under 56 KiB in one without optimization: give the
+    /// threads that run ranges at least 64 KiB of stack. The solver's
+    /// substeps are one task whose ranges join in working through its
+    /// stages in order; a range may spin while other ranges finish a
+    /// stage, but never waits for a range that has not started, so any
+    /// schedule finishes, the ranges run inside enqueueTask or
+    /// finishTask included.
     typedef void m3TaskFunction(int32_t startIndex, int32_t endIndex, void* taskContext);
     typedef void* m3EnqueueTaskFunction(m3TaskFunction* task, int32_t itemCount, int32_t minRange,
                                         void* taskContext, void* userContext);

@@ -11,6 +11,7 @@
 #include "heightfield_window.h"
 
 #include "broad_phase.h"
+#include "fpenv.h"
 #include "shape_bounds.h"
 #include "shape_state.h"
 
@@ -306,6 +307,14 @@ static void AddSeams(Window* w, int32_t hfShape, int32_t otherShape, m3HfCells c
     }
 }
 
+// Kept out of line, so its 12 KB are off the stack again when the contacts
+// are looked for.
+static M3_NOINLINE void BakeEdges(m3MeshData* window)
+{
+    int32_t scratch[2 * M3_HF_BUFFER_CORNERS + 1 + 3 * M3_HF_BUFFER_TRIANGLES];
+    m3BakeMeshEdgeFlags(window, scratch);
+}
+
 int32_t m3HeightFieldWindow(const m3World* world, int32_t hfShape, int32_t otherShape,
                             m3HfCells cells, m3HfWindowBuffer* buffer, m3MeshData* window)
 {
@@ -349,6 +358,6 @@ int32_t m3HeightFieldWindow(const m3World* world, int32_t hfShape, int32_t other
     window->edgeFlags = buffer->flags;
     window->materialCount = hf->materialCount; // the groups ride the contact points
     window->triMaterials = buffer->groups;
-    m3BakeMeshEdgeFlags(window, buffer->bake);
+    BakeEdges(window);
     return own;
 }

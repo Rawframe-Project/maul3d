@@ -2,10 +2,17 @@
 // Copyright (c) 2026 Sirac Ozmen
 //
 // The task hook docs ask for 64 KiB of stack on the threads that run
-// ranges. Boxes resting on a mesh, a height field grid and a voxel chunk
-// step with their narrow phase on threads given just that, and land on
-// their serial twins' bits. A mesh pair once kept two 128 KiB arrays on
-// the stack and needed about 288 KiB.
+// ranges, and say how much of it the narrow phase's deepest call takes.
+// Bodies on a mesh, a height field grid and a voxel chunk step on threads
+// whose stacks are filled with a pattern, and what is left of it says how
+// deep the deepest range went. The stacks are larger than the docs ask for:
+// some hosts refuse one so small, and a range that goes too deep shows as a
+// number and not as a crash. Every world lands on its serial twin's bits. A
+// mesh pair once kept two 128 KiB arrays on the stack.
+
+// glibc declares pthread_attr_setstack only for a POSIX that has it; musl,
+// Bionic and macOS always do.
+#define _POSIX_C_SOURCE 200809L
 
 #include "helpers.h"
 #include "test_harness.h"
@@ -14,9 +21,16 @@
 #include <stdio.h>
 #include <string.h>
 
-#define POOL_WORKERS      4
-#define RANGE_STACK_BYTES (64 * 1024)
-#define CHUNK_DIM         16
+#define POOL_WORKERS 4
+#define STACK_BYTES  (256 * 1024)
+#define PATTERN      0xA5
+// What the docs promise of the deepest call.
+#ifdef __OPTIMIZE__
+#define DEEPEST_BYTES (48 * 1024)
+#else
+#define DEEPEST_BYTES (56 * 1024)
+#endif
+#define CHUNK_DIM 16
 
 typedef struct PoolRange
 {
@@ -24,24 +38,36 @@ typedef struct PoolRange
     void* taskContext;
     int32_t start;
     int32_t end;
+    uint8_t* stack;
+    ptrdiff_t depth; // how far the range went below its first frame
 } PoolRange;
+
+static _Alignas(65536) uint8_t s_stacks[POOL_WORKERS][STACK_BYTES];
 
 typedef struct Pool
 {
     PoolRange ranges[POOL_WORKERS];
     pthread_t threads[POOL_WORKERS];
     int32_t threadCount;
+    ptrdiff_t deepest;
     bool failed;
 } Pool;
 
 static void* PoolMain(void* arg)
 {
     PoolRange* r = (PoolRange*)arg;
+    const uint8_t* first = (const uint8_t*)__builtin_frame_address(0);
     r->task(r->start, r->end, r->taskContext);
+    ptrdiff_t untouched = 0;
+    while (untouched < STACK_BYTES && r->stack[untouched] == PATTERN)
+    {
+        ++untouched;
+    }
+    r->depth = first - (r->stack + untouched);
     return NULL;
 }
 
-// Every range runs on a thread of its own with the small stack.
+// Every range runs on a thread of its own with a stack of the pattern.
 static void* PoolEnqueue(m3TaskFunction* task, int32_t itemCount, int32_t minRange,
                          void* taskContext, void* userContext)
 {
@@ -52,17 +78,25 @@ static void* PoolEnqueue(m3TaskFunction* task, int32_t itemCount, int32_t minRan
     for (int32_t start = 0; start < itemCount && rangeCount < POOL_WORKERS; start += grain)
     {
         int32_t end = start + grain < itemCount ? start + grain : itemCount;
-        pool->ranges[rangeCount++] = (PoolRange){task, taskContext, start, end};
+        pool->ranges[rangeCount] =
+            (PoolRange){task, taskContext, start, end, s_stacks[rangeCount], 0};
+        rangeCount += 1;
     }
     pool->ranges[rangeCount - 1].end = itemCount;
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    pthread_attr_setstacksize(&attr, RANGE_STACK_BYTES);
     pool->threadCount = 0;
     for (int32_t k = 0; k < rangeCount; ++k)
     {
-        if (pthread_create(&pool->threads[pool->threadCount], &attr, PoolMain, &pool->ranges[k]) !=
-            0)
+        memset(s_stacks[k], PATTERN, sizeof(s_stacks[k]));
+        pthread_attr_t attr;
+        bool runs = pthread_attr_init(&attr) == 0;
+        if (runs)
+        {
+            runs = pthread_attr_setstack(&attr, s_stacks[k], STACK_BYTES) == 0 &&
+                   pthread_create(&pool->threads[pool->threadCount], &attr, PoolMain,
+                                  &pool->ranges[k]) == 0;
+            pool->failed |= pthread_attr_destroy(&attr) != 0;
+        }
+        if (!runs)
         {
             pool->failed = true;
             pool->ranges[k].task(pool->ranges[k].start, pool->ranges[k].end, taskContext);
@@ -70,7 +104,6 @@ static void* PoolEnqueue(m3TaskFunction* task, int32_t itemCount, int32_t minRan
         }
         pool->threadCount += 1;
     }
-    pthread_attr_destroy(&attr);
     return pool;
 }
 
@@ -80,20 +113,23 @@ static void PoolFinish(void* userTask, void* userContext)
     Pool* pool = (Pool*)userTask;
     for (int32_t k = 0; k < pool->threadCount; ++k)
     {
-        pthread_join(pool->threads[k], NULL);
+        pool->failed |= pthread_join(pool->threads[k], NULL) != 0;
+        ptrdiff_t depth = pool->ranges[k].depth;
+        pool->deepest = depth > pool->deepest ? depth : pool->deepest;
     }
 }
 
 enum
 {
     FloorMesh,
+    FloorFineMesh, // more triangles under a box than fit a list
     FloorHeightField,
     FloorVoxels,
     FloorCount
 };
 
-static const char* const kFloorNames[FloorCount] = {"a mesh", "a height field grid",
-                                                    "a voxel chunk"};
+static const char* const kFloorNames[FloorCount] = {"a mesh", "a finely cut mesh",
+                                                    "a height field grid", "a voxel chunk"};
 
 // Boxes resting on a floor of one kind, stepped serially or on the pool.
 static uint64_t Settle(int32_t floor, Pool* pool)
@@ -119,6 +155,12 @@ static uint64_t Settle(int32_t floor, Pool* pool)
         static const uint16_t tris[6] = {0, 2, 1, 0, 3, 2};
         (void)m3CreateMeshShape(world, ground, &sd, quad, 4, tris, 2, &shape);
     }
+    else if (floor == FloorFineMesh)
+    {
+        static const float flat[M3_MAX_HEIGHTFIELD_MESH_SIZE * M3_MAX_HEIGHTFIELD_MESH_SIZE];
+        (void)m3CreateHeightFieldMeshShape(world, ground, &sd, flat, M3_MAX_HEIGHTFIELD_MESH_SIZE,
+                                           M3_MAX_HEIGHTFIELD_MESH_SIZE, 0.25f, &shape);
+    }
     else if (floor == FloorHeightField)
     {
         // Two fields, so that the boxes across their seam take the longest
@@ -143,19 +185,22 @@ static uint64_t Settle(int32_t floor, Pool* pool)
         (void)m3CreateVoxelChunkShape(world, ground, &sd, voxels, NULL, 1.0f, &shape);
     }
     CHECK(shape.index1 != 0, "the floor creates");
-    for (int32_t i = 0; i < 100; ++i)
+    int32_t across = floor == FloorFineMesh ? 5 : 10; // that mesh is 7.75 m wide
+    for (int32_t i = 0; i < across * across; ++i)
     {
         m3BodyDef bd = m3DefaultBodyDef();
         bd.type = m3_dynamicBody;
-        bd.position = (m3Pos3){(floor == FloorHeightField ? 8.5 : 1.0) + 1.5 * (double)(i % 10),
-                               floor == FloorVoxels ? 1.3 : 0.5, 1.0 + 1.5 * (double)(i / 10)};
-        NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){0.25f, 0.25f, 0.25f});
+        bd.position = (m3Pos3){(floor == FloorHeightField ? 8.5 : 1.0) + 1.5 * (double)(i % across),
+                               floor == FloorVoxels ? 1.3 : 0.5, 1.0 + 1.5 * (double)(i / across)};
+        float half = floor == FloorFineMesh ? 0.7f : 0.25f;
+        NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){half, 0.25f, half});
     }
     for (int32_t i = 0; i < 20; ++i)
     {
         (void)m3World_Step(world, 1.0f / 60.0f, 4);
     }
-    CHECK(m3World_GetCounters(world).contactCount >= 100, "every box rests on the floor");
+    CHECK(m3World_GetCounters(world).contactCount >= across * across,
+          "every box rests on the floor");
     uint64_t hash = m3World_Hash(world);
     m3DestroyWorld(world);
     return hash;
@@ -169,10 +214,12 @@ int main(void)
         memset(&pool, 0, sizeof(pool));
         uint64_t serial = Settle(floor, NULL);
         uint64_t threaded = Settle(floor, &pool);
-        printf("M3_SMALLSTACK %s: %s\n", kFloorNames[floor],
-               threaded == serial ? "same bits" : "DIFFERENT BITS");
-        CHECK(!pool.failed, "every range got a thread of 64 KiB");
-        CHECK(threaded == serial, "a narrow phase on 64 KiB threads lands on its serial twin");
+        printf("M3_SMALLSTACK %s: %s, %.1f KiB at the deepest\n", kFloorNames[floor],
+               threaded == serial ? "same bits" : "DIFFERENT BITS", (double)pool.deepest / 1024.0);
+        CHECK(!pool.failed, "every range got a thread and its stack");
+        CHECK(threaded == serial, "a narrow phase on threads lands on its serial twin");
+        CHECK(pool.deepest > 0 && pool.deepest < DEEPEST_BYTES,
+              "no range goes deeper than the docs say");
     }
     if (s_failures == 0)
     {

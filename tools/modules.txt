@@ -29,7 +29,7 @@ fpenv:
 generic_joint_params: body_state fpenv joint journal misuse world_internal
 hash:
 heightfield_paint: broad_phase fpenv journal misuse shape_state world_internal
-heightfield_window: broad_phase shape_bounds shape_state world_internal
+heightfield_window: broad_phase fpenv shape_bounds shape_state world_internal
 hull: world_internal
 integrate: body_state rigid_flow solver_math water world_internal
 island: broad_phase world_internal
