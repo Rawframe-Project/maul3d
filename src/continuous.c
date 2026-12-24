@@ -17,6 +17,7 @@
 
 #include "broad_phase.h"
 #include "distance.h"
+#include "further.h"
 #include "manifold.h"
 #include "query.h"
 #include "raycast.h"
@@ -800,14 +801,14 @@ static void MarkDeepBodies(const m3World* world, const m3ContactPlan* solved, ui
         bool stillA = world->bodies.types[contact->bodyA] == (uint8_t)m3_staticBody;
         int32_t still = stillA ? contact->bodyA : contact->bodyB;
         int32_t body = stillA ? contact->bodyB : contact->bodyA;
-        uint64_t key = world->contacts.pairKeys[contact->manifoldIndex];
+        uint64_t key = m3ContactKey(world, contact->manifoldIndex);
         int32_t shapes[2] = {(int32_t)(key >> 32), (int32_t)(key & 0xFFFFFFFFu)};
         if (deep[body] != 0 || world->bodies.types[still] != (uint8_t)m3_staticBody ||
             world->shapes.shapeType[shapes[stillA ? 0 : 1]] == (uint8_t)m3_planeShape)
         {
             continue;
         }
-        const m3Manifold* manifold = &world->contacts.manifolds[contact->manifoldIndex];
+        const m3Manifold* manifold = m3ContactManifold(world, contact->manifoldIndex);
         float deepest = 0.0f;
         for (int32_t k = 0; k < manifold->pointCount; ++k)
         {

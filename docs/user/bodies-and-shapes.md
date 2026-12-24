@@ -129,11 +129,11 @@ of them count, and four points around the body carry it. Each costs time,
 though, about a third of a microsecond a step on a desktop, so ground cut
 much finer than the bodies on it is better cut coarser for collision.
 
-A body meets one mesh or height field with one contact normal at a time.
-In a groove whose two sides belong to the same mesh it is held by one side
-after the other, rocks a little and does not fall asleep. Make each side a
-shape of its own, two meshes or two boxes on one body, and it comes to
-rest.
+A body meets one mesh, height field or voxel chunk in up to four directions
+at once: in a groove both sides hold it, and on uneven ground a crate leans on
+a step and on the floor beside it. Contacts within 8 degrees of each other
+count as one direction. The room for all but the first is
+`m3WorldDef.furtherCapacity`; [limits.md](limits.md) says how to size it.
 
 A terrain can be many height fields, on one body or on one each. Where
 two fields share border edges, with the same `cellSize` and each border

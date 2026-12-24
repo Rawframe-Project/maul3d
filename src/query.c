@@ -13,6 +13,7 @@
 #include "body_state.h"
 #include "distance.h"
 #include "fpenv.h"
+#include "further.h"
 #include "manifold.h"
 #include "misuse.h"
 #include "raycast.h"
@@ -599,10 +600,55 @@ int32_t m3World_OverlapSphere(const m3World* world, m3Pos3 center, float radius,
 
 // --- Contact readback ------------------------------------------------
 
-static void FillContactData(const m3World* world, int32_t pair, m3ContactData* out)
+static float PushOf(const m3Manifold* manifold)
 {
-    const m3Manifold* manifold = &world->contacts.manifolds[pair];
-    uint64_t key = world->contacts.pairKeys[pair];
+    float push = 0.0f;
+    for (int32_t k = 0; k < manifold->pointCount; ++k)
+    {
+        push += manifold->points[k].normalImpulse;
+    }
+    return push;
+}
+
+// The first of a pair's further manifolds in their table, or the place it
+// would have.
+static int32_t FirstFurther(const m3Contacts* contacts, uint64_t key)
+{
+    int32_t from = 0;
+    for (int32_t to = contacts->furtherCount; from < to;)
+    {
+        int32_t middle = from + (to - from) / 2;
+        bool below = contacts->furtherKeys[middle] < key;
+        from = below ? middle + 1 : from;
+        to = below ? to : middle;
+    }
+    return from;
+}
+
+// Of a pair's manifolds the one that pushed most, its own on ties.
+static int32_t StrongestOf(const m3World* world, int32_t pair)
+{
+    const m3Contacts* contacts = &world->contacts;
+    uint64_t key = contacts->pairKeys[pair];
+    int32_t strongest = pair;
+    float most = PushOf(&contacts->manifolds[pair]);
+    for (int32_t k = FirstFurther(contacts, key);
+         k < contacts->furtherCount && contacts->furtherKeys[k] == key; ++k)
+    {
+        float push = PushOf(&contacts->furtherManifolds[k]);
+        if (push > most)
+        {
+            most = push;
+            strongest = contacts->pairCount + k;
+        }
+    }
+    return strongest;
+}
+
+static void FillContactData(const m3World* world, int32_t contact, m3ContactData* out)
+{
+    const m3Manifold* manifold = m3ContactManifold(world, contact);
+    uint64_t key = m3ContactKey(world, contact);
     int32_t shapeA = (int32_t)(key >> 32);
     int32_t shapeB = (int32_t)(key & 0xFFFFFFFFu);
     out->shapeIdA = (m3ShapeId){shapeA + 1, world->shapes.shapePool.generations[shapeA]};
@@ -614,7 +660,7 @@ static void FillContactData(const m3World* world, int32_t pair, m3ContactData* o
     m3Vec3 rcA = m3RotateVec3(world->bodies.transforms[bodyA].q, world->bodies.localCenters[bodyA]);
     for (int32_t k = 0; k < count; ++k)
     {
-        const m3ManifoldPoint* point = &world->contacts.manifolds[pair].points[k];
+        const m3ManifoldPoint* point = &manifold->points[k];
         // Anchors are measured from body A's center in world axes:
         // COM plus anchor is the world contact point at read time.
         out->points[k] =
@@ -632,8 +678,44 @@ static void FillContactData(const m3World* world, int32_t pair, m3ContactData* o
     }
 }
 
-static M3_NOINLINE int32_t ShapeGetContactDataWorker(const m3World* world, m3ShapeId shape,
-                                                     m3ContactData* dataOut, int32_t capacity)
+// A list being filled, which counts on past its end.
+typedef struct ContactList
+{
+    m3ContactData* out;
+    int32_t capacity;
+    int32_t total;
+} ContactList;
+
+static void AddContact(const m3World* world, ContactList* list, int32_t contact)
+{
+    if (list->total < list->capacity)
+    {
+        FillContactData(world, contact, &list->out[list->total]);
+    }
+    list->total += 1;
+}
+
+// Adds a touching pair: its strongest manifold, or all of them.
+static void AddPair(const m3World* world, ContactList* list, int32_t pair, bool everyWay)
+{
+    const m3Contacts* contacts = &world->contacts;
+    if (!everyWay)
+    {
+        AddContact(world, list, StrongestOf(world, pair));
+        return;
+    }
+    AddContact(world, list, pair);
+    uint64_t key = contacts->pairKeys[pair];
+    for (int32_t k = FirstFurther(contacts, key);
+         k < contacts->furtherCount && contacts->furtherKeys[k] == key; ++k)
+    {
+        AddContact(world, list, contacts->pairCount + k);
+    }
+}
+
+static M3_NOINLINE int32_t ShapeContactsWorker(const m3World* world, m3ShapeId shape,
+                                               m3ContactData* dataOut, int32_t capacity,
+                                               bool everyWay)
 {
     if (world == NULL || !m3ListOutputValid(dataOut, capacity))
     {
@@ -644,7 +726,7 @@ static M3_NOINLINE int32_t ShapeGetContactDataWorker(const m3World* world, m3Sha
     {
         return m3RefuseList(world, dataOut, capacity, sizeof(*dataOut));
     }
-    int32_t total = 0;
+    ContactList list = {dataOut, capacity, 0};
     for (int32_t i = 0; i < world->contacts.pairCount; ++i)
     {
         uint64_t key = world->contacts.pairKeys[i];
@@ -652,27 +734,33 @@ static M3_NOINLINE int32_t ShapeGetContactDataWorker(const m3World* world, m3Sha
         int32_t shapeB = (int32_t)(key & 0xFFFFFFFFu);
         if ((shapeA == slot || shapeB == slot) && world->contacts.manifolds[i].pointCount > 0)
         {
-            if (total < capacity)
-            {
-                FillContactData(world, i, &dataOut[total]);
-            }
-            total += 1;
+            AddPair(world, &list, i, everyWay);
         }
     }
-    return total;
+    return list.total;
 }
 
 int32_t m3Shape_GetContactData(const m3World* world, m3ShapeId shape, m3ContactData* dataOut,
                                int32_t capacity)
 {
     uint64_t env = m3FloatEnvEnter();
-    int32_t result = ShapeGetContactDataWorker(world, shape, dataOut, capacity);
+    int32_t result = ShapeContactsWorker(world, shape, dataOut, capacity, false);
     m3FloatEnvLeave(env);
     return result;
 }
 
-static M3_NOINLINE int32_t BodyGetContactDataWorker(const m3World* world, m3BodyId body,
-                                                    m3ContactData* dataOut, int32_t capacity)
+int32_t m3Shape_GetContactManifolds(const m3World* world, m3ShapeId shape, m3ContactData* dataOut,
+                                    int32_t capacity)
+{
+    uint64_t env = m3FloatEnvEnter();
+    int32_t result = ShapeContactsWorker(world, shape, dataOut, capacity, true);
+    m3FloatEnvLeave(env);
+    return result;
+}
+
+static M3_NOINLINE int32_t BodyContactsWorker(const m3World* world, m3BodyId body,
+                                              m3ContactData* dataOut, int32_t capacity,
+                                              bool everyWay)
 {
     if (world == NULL || !m3ListOutputValid(dataOut, capacity))
     {
@@ -683,7 +771,7 @@ static M3_NOINLINE int32_t BodyGetContactDataWorker(const m3World* world, m3Body
     {
         return m3RefuseList(world, dataOut, capacity, sizeof(*dataOut));
     }
-    int32_t total = 0;
+    ContactList list = {dataOut, capacity, 0};
     for (int32_t i = 0; i < world->contacts.pairCount; ++i)
     {
         uint64_t key = world->contacts.pairKeys[i];
@@ -693,21 +781,26 @@ static M3_NOINLINE int32_t BodyGetContactDataWorker(const m3World* world, m3Body
              world->shapes.shapeBody[shapeB] == bodyIndex) &&
             world->contacts.manifolds[i].pointCount > 0)
         {
-            if (total < capacity)
-            {
-                FillContactData(world, i, &dataOut[total]);
-            }
-            total += 1;
+            AddPair(world, &list, i, everyWay);
         }
     }
-    return total;
+    return list.total;
 }
 
 int32_t m3Body_GetContactData(const m3World* world, m3BodyId body, m3ContactData* dataOut,
                               int32_t capacity)
 {
     uint64_t env = m3FloatEnvEnter();
-    int32_t result = BodyGetContactDataWorker(world, body, dataOut, capacity);
+    int32_t result = BodyContactsWorker(world, body, dataOut, capacity, false);
+    m3FloatEnvLeave(env);
+    return result;
+}
+
+int32_t m3Body_GetContactManifolds(const m3World* world, m3BodyId body, m3ContactData* dataOut,
+                                   int32_t capacity)
+{
+    uint64_t env = m3FloatEnvEnter();
+    int32_t result = BodyContactsWorker(world, body, dataOut, capacity, true);
     m3FloatEnvLeave(env);
     return result;
 }

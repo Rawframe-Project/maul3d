@@ -5,6 +5,7 @@
 // profile. Readers only, never hashed or journaled.
 
 #include "fpenv.h"
+#include "further.h"
 #include "misuse.h"
 #include "world_internal.h"
 
@@ -51,6 +52,7 @@ static M3_NOINLINE m3MemoryUsage WorldGetMemoryUsageWorker(const m3World* world)
     {
         usage.contentBytes += world->voxels.voxelTrees[v] != NULL ? M3_VOXEL_TREE_BYTES : 0;
     }
+    usage.contentBytes += world->contacts.furtherKeys != NULL ? m3FurtherBytes(world) : 0;
     usage.scratchCapacity = world->scratch.capacity;
     usage.scratchPeak = world->lastScratchPeak;
     return usage;
@@ -105,6 +107,8 @@ m3Counters m3World_GetCounters(const m3World* world)
     counters.voxelCarvesDropped = world->voxels.voxelCarvesDropped;
     counters.pairsDropped = world->contacts.pairsDropped;
     counters.heldPushRetakeCount = world->heldPushRetakeCount;
+    counters.furtherCount = world->contacts.furtherCount;
+    counters.furtherDropped = world->contacts.furtherDropped;
     counters.allocCount = world->heap.allocCount;
     counters.freeCount = world->heap.freeCount;
     counters.misuseCount = m3MisuseCount(world);

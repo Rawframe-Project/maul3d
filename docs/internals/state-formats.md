@@ -29,7 +29,7 @@ The golden lines that pin a format's bytes, the snapshot's and the tape's, hash 
 
 | Format | Magic | Number | Header | After the prefix |
 |---|---|---|---|---|
-| Snapshot | `M3SN` | `M3_SNAPSHOT_VERSION` | 60 bytes | `configHash` (`uint64_t`) at 16, then the nine capacities (`int32_t`) at 24: bodies, shapes, meshes, joints, voxels, characters, vehicles, soft bodies, pairs |
+| Snapshot | `M3SN` | `M3_SNAPSHOT_VERSION` | 64 bytes | `configHash` (`uint64_t`) at 16, then the ten capacities (`int32_t`) at 24: bodies, shapes, meshes, joints, voxels, characters, vehicles, soft bodies, pairs, further manifolds |
 | Journal tape | `M3JN` | `M3_JOURNAL_VERSION` | 16 bytes | nothing; the records start at 16 |
 | Replay container | `M3RP` | `M3_REPLAY_VERSION` | 56 bytes | `finalHash` (`uint64_t`) at 16, then `snapshotBytes`, `journalBytes`, `stepCount` and `opCount` (`int64_t`) at 24, then the snapshot and the tape, each with its own header |
 

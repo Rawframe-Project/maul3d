@@ -951,15 +951,15 @@ static void TestUntrustedDataCountsNoMisuse(void)
     snap[0] ^= 0xFFu;
     CHECK(m3World_Restore(world, snap, size) == m3_errorFormat, "a damaged magic is refused");
     snap[0] ^= 0xFFu;
-    // Format 11 had no height field paint; its snapshots are refused by
+    // Format 12 had no further manifolds; its snapshots are refused by
     // version, not by layout.
     uint32_t format = 0;
     memcpy(&format, snap + 8, 4);
-    CHECK(format == 12u, "a snapshot is written in format 12");
-    format = 11u;
-    memcpy(snap + 8, &format, 4);
-    CHECK(m3World_Restore(world, snap, size) == m3_errorVersion, "a format 11 snapshot is refused");
+    CHECK(format == 13u, "a snapshot is written in format 13");
     format = 12u;
+    memcpy(snap + 8, &format, 4);
+    CHECK(m3World_Restore(world, snap, size) == m3_errorVersion, "a format 12 snapshot is refused");
+    format = 13u;
     memcpy(snap + 8, &format, 4);
     // Format 12 had no destroys that wake nothing; its tapes are refused
     // by version too.

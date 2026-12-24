@@ -7,6 +7,7 @@
 
 #include "snapshot_walk.h"
 
+#include "further.h"
 #include "state_prefix.h"
 #include "world_internal.h"
 #include "world_state.h"
@@ -152,8 +153,24 @@ bool m3WalkHeightField(m3Heap* heap, m3Walk* walk, m3HeightFieldData* hf)
     return true;
 }
 
+// The further manifolds: their count, then the whole table with zeros past
+// the count, only where the world has ground in many pieces.
+static void WalkFurther(m3Walk* walk, m3World* world)
+{
+    m3Contacts* contacts = &world->contacts;
+    if (m3FurtherInUse(world, world->meshes.meshPool.alive, world->heightFields.hfPool.alive,
+                       world->voxels.voxelPool.alive))
+    {
+        Block(walk, &contacts->furtherCount, 4);
+        Block(walk, contacts->furtherKeys, contacts->furtherCapacity * (int32_t)sizeof(uint64_t));
+        Block(walk, contacts->furtherManifolds,
+              contacts->furtherCapacity * (int32_t)sizeof(m3Manifold));
+    }
+}
+
 // The snapshot byte stream: the state table's fixed prefix, then the
-// variable-size per-slot content (meshes, hulls, heightfields) last, so
+// variable-size per-slot content (meshes, hulls, heightfields) and the
+// further manifolds last, so
 // the prefix stays state-independent and restore can pre-validate sizes
 // straight from the buffer. Returns the byte total, or -1 when a read
 // meets corrupt counts or runs out of memory.
@@ -177,6 +194,11 @@ int64_t m3WalkBlocks(m3World* world, uint8_t* out, const uint8_t* in, m3WalkMode
     for (int32_t i = 0; includeMesh && ok && i < world->shapes.shapeCapacity; ++i)
     {
         ok = m3WalkHeightField(&world->heap, &walk, &world->heightFields.hfData[i]);
+    }
+    if (includeMesh && ok)
+    {
+        M3_ASSERT(mode != m3_walkRead); // a restore reads the tail in stages
+        WalkFurther(&walk, world);
     }
     return ok ? walk.cursor : -1;
 }

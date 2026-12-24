@@ -1,0 +1,428 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sirac Ozmen
+//
+// The narrow phase over a step's pairs: each pair's manifolds are made from
+// its shapes' poses and take over what the old ones pushed by feature id, or
+// are kept when nothing can have changed them. Pairs are updated in pair
+// order and each writes only its own places, so any split of the range is
+// safe. The further manifolds are collected after that, in one serial pass.
+
+#include "contact_update.h"
+
+#include "allocator.h"
+#include "further.h"
+#include "narrowphase.h"
+#include "parallel.h"
+
+#include <float.h>
+#include <string.h>
+
+// The previous step's manifold for a key, or -1. The old keys are sorted
+// (canonical order), so the lookup is a binary search.
+static int32_t FindOld(const uint64_t* oldKeys, int32_t oldCount, uint64_t key)
+{
+    int32_t lo = 0;
+    int32_t hi = oldCount - 1;
+    while (lo <= hi)
+    {
+        int32_t mid = (lo + hi) / 2;
+        if (oldKeys[mid] == key)
+        {
+            return mid;
+        }
+        if (oldKeys[mid] < key)
+        {
+            lo = mid + 1;
+        }
+        else
+        {
+            hi = mid - 1;
+        }
+    }
+    return -1;
+}
+
+// The manifolds of one pair: the first and the further ones.
+typedef struct Ways
+{
+    m3Manifold* way[1 + M3_MAX_FURTHER];
+    int32_t count;
+} Ways;
+
+// What the pair pass reads and where it writes. Of a pair's own manifold
+// each worker writes manifolds[i], of its further ones the places from
+// M3_MAX_FURTHER * i on. The world's table of further ones is still that of
+// the last step.
+typedef struct PairPass
+{
+    m3World* world;
+    const uint64_t* oldKeys;
+    const m3Manifold* oldManifolds;
+    int32_t oldCount;
+    m3Manifold* found; // NULL in a world without ground in many pieces
+    uint8_t* foundCounts;
+} PairPass;
+
+// What a pair had after the last step. None when it is new or touched
+// nothing.
+static Ways OldWays(const PairPass* pass, uint64_t key)
+{
+    Ways ways;
+    ways.count = 0;
+    int32_t old = FindOld(pass->oldKeys, pass->oldCount, key);
+    if (old < 0)
+    {
+        return ways;
+    }
+    ways.way[ways.count++] = (m3Manifold*)&pass->oldManifolds[old];
+    const m3Contacts* contacts = &pass->world->contacts;
+    int32_t from = 0;
+    for (int32_t to = contacts->furtherCount; from < to;)
+    {
+        int32_t middle = from + (to - from) / 2;
+        bool below = contacts->furtherKeys[middle] < key;
+        from = below ? middle + 1 : from;
+        to = below ? to : middle;
+    }
+    for (; from < contacts->furtherCount && contacts->furtherKeys[from] == key &&
+           ways.count <= M3_MAX_FURTHER;
+         ++from)
+    {
+        ways.way[ways.count++] = &contacts->furtherManifolds[from];
+    }
+    return ways;
+}
+
+// The manifold that pushes most nearly as another one does, the earlier of
+// equals.
+static int32_t NearestWay(const Ways* ways, m3Vec3 normal)
+{
+    int32_t nearest = 0;
+    float best = -FLT_MAX;
+    for (int32_t w = 0; w < ways->count; ++w)
+    {
+        float along = m3Dot3(ways->way[w]->normal, normal);
+        if (along > best)
+        {
+            best = along;
+            nearest = w;
+        }
+    }
+    return nearest;
+}
+
+// The push a point had in the last step, by its feature id: in the manifold
+// nearest to its own, then in the others.
+static void CarryPoint(m3ManifoldPoint* point, const Ways* old, int32_t nearest)
+{
+    for (int32_t w = 0; w < old->count; ++w)
+    {
+        int32_t at = w == 0 ? nearest : (w <= nearest ? w - 1 : w);
+        const m3Manifold* from = old->way[at];
+        for (int32_t o = 0; o < from->pointCount; ++o)
+        {
+            if (from->points[o].id == point->id)
+            {
+                point->normalImpulse = from->points[o].normalImpulse;
+                point->flags |= 1; // persisted
+                return;
+            }
+        }
+    }
+}
+
+// Carries impulses forward. The friction goes with a manifold and not with
+// its points: each old one hands it to the nearest new one, once. Between a
+// pair's only manifolds it goes over whichever way they push.
+static void CarryWays(const Ways* now, const Ways* old)
+{
+    const float sameWay = 0.98f;
+    for (int32_t w = 0; w < now->count && old->count > 0; ++w)
+    {
+        m3Manifold* m = now->way[w];
+        int32_t nearest = old->count > 1 ? NearestWay(old, m->normal) : 0;
+        for (int32_t k = 0; k < m->pointCount; ++k)
+        {
+            CarryPoint(&m->points[k], old, nearest);
+        }
+        const m3Manifold* from = old->way[nearest];
+        bool only = now->count == 1 && old->count == 1;
+        if (only ||
+            (NearestWay(now, from->normal) == w && m3Dot3(from->normal, m->normal) > sameWay))
+        {
+            m->frictionImpulse = from->frictionImpulse;
+            m->twistImpulse = from->twistImpulse;
+            m->rollingImpulse = from->rollingImpulse;
+        }
+    }
+}
+
+// A pair's manifolds from its shapes' poses, with what the old ones pushed.
+static m3Manifold Rebuild(m3World* world, int32_t shapeA, int32_t shapeB, const Ways* old,
+                          m3FurtherList* further)
+{
+    m3Manifold fresh = m3CollidePair(world, shapeA, shapeB, further);
+    if (fresh.pointCount > 0)
+    {
+        Ways now;
+        now.way[0] = &fresh;
+        now.count = 1;
+        for (int32_t k = 0; further != NULL && k < further->count; ++k)
+        {
+            now.way[now.count++] = &further->manifolds[k];
+        }
+        CarryWays(&now, old);
+    }
+    return fresh;
+}
+
+// A pair keeps its manifolds (PairStill) when both bodies have sat still at
+// one pose through two passes since anything about them last changed, and
+// every point of the previous manifolds carried its impulse. A rebuild
+// would then give the same bits again: the same poses, shapes, centers
+// and materials give the same points, and carrying from those manifolds
+// gives back their impulses and persisted flags. A pair new since the
+// last pass, or one whose points did not all carry, rebuilds once more. So
+// does one that had no room for all its manifolds.
+// A voxel chunk's cells change under a still body, so its pairs always
+// rebuild. A height field's contacts near its border also follow the
+// fields beside it: whatever changes one of those restarts this field's
+// body (m3RestartSeams).
+M3_NODISCARD static bool BodiesStill(const m3World* world, int32_t shapeA, int32_t shapeB)
+{
+    const m3Bodies* b = &world->bodies;
+    return b->stillPasses[world->shapes.shapeBody[shapeA]] >= 2 &&
+           b->stillPasses[world->shapes.shapeBody[shapeB]] >= 2 &&
+           world->shapes.shapeType[shapeA] != (uint8_t)m3_voxelChunkShape &&
+           world->shapes.shapeType[shapeB] != (uint8_t)m3_voxelChunkShape;
+}
+
+// Whether a rebuild would give the bits of one of the pair's manifolds again,
+// on still bodies.
+M3_NODISCARD static bool AllCarried(const m3Manifold* previous)
+{
+    if ((previous->points[0].flags & M3_WAYS_LEFT_OUT) != 0u)
+    {
+        return false;
+    }
+    for (int32_t k = 0; k < previous->pointCount; ++k)
+    {
+        if ((previous->points[k].flags & 1u) == 0u)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+M3_NODISCARD static bool PairStill(const m3World* world, int32_t shapeA, int32_t shapeB,
+                                   const Ways* previous)
+{
+    bool still = previous->count > 0 && BodiesStill(world, shapeA, shapeB);
+    for (int32_t w = 0; w < previous->count && still; ++w)
+    {
+        still = AllCarried(previous->way[w]);
+    }
+    return still;
+}
+
+// Whether two objects hold the same bytes: the same bits, a negative
+// zero told from a positive one.
+M3_NODISCARD static bool SameBytes(const void* a, const void* b, size_t size)
+{
+    const uint8_t* x = (const uint8_t*)a;
+    const uint8_t* y = (const uint8_t*)b;
+    for (size_t k = 0; k < size; ++k)
+    {
+        if (x[k] != y[k])
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Whether kept manifolds have the bits a rebuild gives, checked in every
+// build with assertions; Release builds compile the check out, and the
+// helper with it.
+#ifndef NDEBUG
+M3_NODISCARD static bool KeptAsRebuilt(m3World* world, int32_t shapeA, int32_t shapeB,
+                                       const Ways* kept, bool many)
+{
+    m3Manifold room[M3_MAX_FURTHER];
+    m3FurtherList further = {room, 0};
+    m3Manifold rebuilt = Rebuild(world, shapeA, shapeB, kept, many ? &further : NULL);
+    bool same =
+        SameBytes(&rebuilt, kept->way[0], sizeof(rebuilt)) && further.count == kept->count - 1;
+    for (int32_t w = 1; w < kept->count && same; ++w)
+    {
+        same = SameBytes(&room[w - 1], kept->way[w], sizeof(rebuilt));
+    }
+    return same;
+}
+#define ASSERT_KEPT(world, a, b, kept, many)                                                       \
+    M3_ASSERT(KeptAsRebuilt((world), (a), (b), (kept), (many)))
+#else
+#define ASSERT_KEPT(world, a, b, kept, many) ((void)0)
+#endif
+
+// A pair that can touch in one direction only: rebuilt, or kept when it is
+// still.
+static void UpdateOnly(const PairPass* pass, int32_t pair, uint64_t key)
+{
+    m3World* world = pass->world;
+    int32_t shapeA = (int32_t)(key >> 32);
+    int32_t shapeB = (int32_t)(key & 0xFFFFFFFFu);
+    int32_t old = FindOld(pass->oldKeys, pass->oldCount, key);
+    Ways previous;
+    previous.count = old >= 0 ? 1 : 0;
+    previous.way[0] = old >= 0 ? (m3Manifold*)&pass->oldManifolds[old] : NULL;
+    if (old >= 0 && BodiesStill(world, shapeA, shapeB) && AllCarried(previous.way[0]))
+    {
+        ASSERT_KEPT(world, shapeA, shapeB, &previous, false);
+        world->contacts.manifolds[pair] = *previous.way[0];
+        return;
+    }
+    world->contacts.manifolds[pair] = Rebuild(world, shapeA, shapeB, &previous, NULL);
+}
+
+// One pair in a world with ground in many pieces. A sensor only asks whether
+// it touches, so it has no further manifolds.
+static void UpdatePair(const PairPass* pass, int32_t pair, uint64_t key)
+{
+    m3World* world = pass->world;
+    int32_t shapeA = (int32_t)(key >> 32);
+    int32_t shapeB = (int32_t)(key & 0xFFFFFFFFu);
+    const uint8_t* types = world->shapes.shapeType;
+    const uint8_t* sensors = world->shapes.shapeSensor;
+    pass->foundCounts[pair] = 0;
+    if (!(m3ManyPieces(types[shapeA]) || m3ManyPieces(types[shapeB])) || sensors[shapeA] != 0 ||
+        sensors[shapeB] != 0)
+    {
+        UpdateOnly(pass, pair, key);
+        return;
+    }
+    Ways previous = OldWays(pass, key);
+    m3FurtherList further = {pass->found + (size_t)pair * M3_MAX_FURTHER, 0};
+    if (PairStill(world, shapeA, shapeB, &previous))
+    {
+        ASSERT_KEPT(world, shapeA, shapeB, &previous, true);
+        world->contacts.manifolds[pair] = *previous.way[0];
+        for (int32_t w = 1; w < previous.count; ++w)
+        {
+            further.manifolds[further.count++] = *previous.way[w];
+        }
+    }
+    else
+    {
+        world->contacts.manifolds[pair] = Rebuild(world, shapeA, shapeB, &previous, &further);
+    }
+    pass->foundCounts[pair] = (uint8_t)further.count;
+}
+
+// Collects the further manifolds in pair order. When their table is full, or
+// they and the pairs would be more than the pairs' own capacity, the pairs
+// that come later keep their first one only.
+static void GatherFurther(const PairPass* pass)
+{
+    m3Contacts* contacts = &pass->world->contacts;
+    int32_t before = contacts->furtherCount;
+    int32_t room = m3FurtherRoom(contacts, contacts->pairCount);
+    int32_t count = 0;
+    for (int32_t i = 0; i < contacts->pairCount; ++i)
+    {
+        for (int32_t k = 0; k < pass->foundCounts[i]; ++k)
+        {
+            if (count == room)
+            {
+                contacts->furtherDropped += 1;
+                contacts->manifolds[i].points[0].flags |= M3_WAYS_LEFT_OUT;
+                continue;
+            }
+            contacts->furtherKeys[count] = contacts->pairKeys[i];
+            contacts->furtherManifolds[count++] = pass->found[(size_t)i * M3_MAX_FURTHER + k];
+        }
+    }
+    contacts->furtherCount = count;
+    m3FurtherClear(pass->world, count, before);
+}
+
+// Before the pairs, serially: each body's run of passes still at one
+// pose. A static or sleeping body at the same pose bits as at the last
+// pass extends its run; any other body restarts it at this pose.
+static void UpdateStillness(m3World* world)
+{
+    m3Bodies* b = &world->bodies;
+    for (int32_t i = 0; i < b->bodyPool.maxIndex; ++i)
+    {
+        bool resting = b->types[i] == (uint8_t)m3_staticBody || b->awake[i] == 0;
+        m3Transform pose = b->transforms[i];
+        if (resting && SameBytes(&pose.p, &b->stillPose[i].p, sizeof(pose.p)) &&
+            SameBytes(&pose.q, &b->stillPose[i].q, sizeof(pose.q)))
+        {
+            b->stillPasses[i] = (uint8_t)(b->stillPasses[i] < 2 ? b->stillPasses[i] + 1 : 2);
+        }
+        else
+        {
+            b->stillPasses[i] = 0;
+            b->stillPose[i] = pose;
+        }
+    }
+}
+
+// The task-function shim: the host calls back into the range worker. Each
+// pair writes only its own places, so any split gives the same bits.
+static void ContactTask(int32_t startIndex, int32_t endIndex, void* taskContext)
+{
+    const PairPass* pass = (const PairPass*)taskContext;
+    for (int32_t i = startIndex; i < endIndex; ++i)
+    {
+        uint64_t key = pass->world->contacts.pairKeys[i];
+        if (pass->found == NULL)
+        {
+            UpdateOnly(pass, i, key);
+        }
+        else
+        {
+            UpdatePair(pass, i, key);
+        }
+    }
+}
+
+int64_t m3ContactUpdateScratchBytes(int64_t pairs)
+{
+    return m3StackBytes(pairs, M3_MAX_FURTHER * (int64_t)sizeof(m3Manifold)) +
+           m3StackBytes(pairs, 1);
+}
+
+m3Result m3UpdateContacts(m3World* world, const uint64_t* oldKeys, const m3Manifold* oldManifolds,
+                          int32_t oldCount)
+{
+    UpdateStillness(world);
+    int32_t pairs = world->contacts.pairCount;
+    PairPass pass = {world, oldKeys, oldManifolds, oldCount, NULL, NULL};
+    if (world->contacts.furtherKeys != NULL)
+    {
+        pass.found =
+            (m3Manifold*)m3StackAlloc(&world->scratch, (pairs > 0 ? pairs : 1) * M3_MAX_FURTHER *
+                                                           (int32_t)sizeof(m3Manifold));
+        pass.foundCounts = (uint8_t*)m3StackAlloc(&world->scratch, pairs > 0 ? pairs : 1);
+        if (pass.found == NULL || pass.foundCounts == NULL)
+        {
+            return m3_errorCapacity; // the world's sizing rules it out
+        }
+    }
+    if (world->enqueueTask != NULL && pairs > 1)
+    {
+        m3RunTasks(world, ContactTask, &pass, pairs, 16);
+    }
+    else
+    {
+        ContactTask(0, pairs, &pass);
+    }
+    if (pass.found != NULL)
+    {
+        GatherFurther(&pass);
+    }
+    return m3_success;
+}

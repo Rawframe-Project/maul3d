@@ -12,6 +12,7 @@
 #include "body_state.h"
 #include "cpu.h"
 #include "fpenv.h"
+#include "further.h"
 #include "journal.h"
 #include "misuse.h"
 #include "snapshot_walk.h"
@@ -73,6 +74,7 @@ static void FreeWorldContent(m3World* world)
         m3Free(&world->heap, world->voxels.voxelTrees[v]);
     }
     m3Free(&world->heap, (void*)world->voxels.voxelTrees);
+    m3FurtherFree(world);
     m3Free(&world->heap, world->voxels.voxelTreeScratch);
     m3Free(&world->heap, world->voxels.voxelStage);
     m3StateFree(world);
@@ -167,6 +169,7 @@ static m3Result CheckWorldDef(const m3WorldDef* def)
                      m3FiniteF(def->hitEventThreshold) && def->hitEventThreshold >= 0.0f);
     result = m3BothChecks(result, m3CheckCount(def->shapeCapacity, M3_MAX_SHAPE_CAPACITY));
     result = m3BothChecks(result, m3CheckCount(def->pairCapacity, M3_MAX_PAIR_CAPACITY));
+    result = m3BothChecks(result, m3CheckCount(def->furtherCapacity, M3_MAX_PAIR_CAPACITY));
     result = m3BothChecks(result, m3CheckCount(def->voxelCapacity, M3_MAX_VOXEL_CAPACITY));
     result = m3BothChecks(result, m3GravityCheck(def->gravity));
     result = m3BothChecks(result, m3ContactTuningCheck(def->contactHertz, def->contactDampingRatio,
@@ -201,6 +204,8 @@ static void ApplyWorldDef(m3World* world, const m3WorldDef* def)
     world->userTaskContext = def->userTaskContext;
     world->contacts.pairCapacity =
         def->pairCapacity > 0 ? def->pairCapacity : 8 * def->shapeCapacity;
+    world->contacts.furtherCapacity =
+        def->furtherCapacity > 0 ? def->furtherCapacity : (world->contacts.pairCapacity + 3) / 4;
 }
 
 // The proxy tree's nodes: a leaf per shape slot and the inner nodes

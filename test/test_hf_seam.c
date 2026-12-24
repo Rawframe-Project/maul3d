@@ -513,7 +513,8 @@ static bool KeptAsRebuilt(m3World* world, int32_t* points)
         bool first = world->shapes.shapeType[a] == (uint8_t)m3_heightFieldShape;
         m3Manifold fresh;
         memset(&fresh, 0, sizeof(fresh));
-        m3CollideHeightFieldConvex(world, &fresh, first ? a : b, first ? b : a, first ? 1 : 0);
+        m3CollideHeightFieldConvex(world, &fresh, first ? a : b, first ? b : a, first ? 1 : 0,
+                                   NULL);
         const m3Manifold* kept = &world->contacts.manifolds[i];
         same = same && kept->pointCount == fresh.pointCount;
         for (int32_t k = 0; same && k < fresh.pointCount; ++k)
@@ -712,7 +713,7 @@ static void TestNoContactIsLostOnACrest(void)
             {
                 m3Manifold m;
                 memset(&m, 0, sizeof(m));
-                m3CollideHeightFieldConvex(world, &m, fields[f], shape, 1);
+                m3CollideHeightFieldConvex(world, &m, fields[f], shape, 1, NULL);
                 points += m.pointCount;
             }
             lost += points == 0 ? 1 : 0;
@@ -819,7 +820,7 @@ static void SweepSeam(int32_t side, float cell, float left, float right, float a
         {
             m3Manifold m;
             memset(&m, 0, sizeof(m));
-            m3CollideHeightFieldConvex(seam.world, &m, seam.fields[f], shape, 1);
+            m3CollideHeightFieldConvex(seam.world, &m, seam.fields[f], shape, 1, NULL);
             if (m.pointCount == 0)
             {
                 continue;

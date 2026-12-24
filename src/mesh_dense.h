@@ -7,6 +7,7 @@
 #ifndef MAUL3D_SRC_MESH_DENSE_H
 #define MAUL3D_SRC_MESH_DENSE_H
 
+#include "further.h"
 #include "mesh_weld.h"
 
 // Eight ways, an eighth of a turn apart, find every corner of a patch that
@@ -33,7 +34,10 @@ typedef struct m3DenseNearest
 typedef struct m3DenseManifold
 {
     bool found;
-    bool settled; // the normal is final: contacts only give points
+    bool settled;                 // the normal is final: contacts only give points
+    bool beside;                  // a near contact pushes neither this way nor one taken
+    m3Vec3 taken[M3_MAX_FURTHER]; // the ways of the manifolds before this one
+    int32_t takenCount;
     m3Vec3 normal;
     m3Vec3 seen; // the normal the points are taken for, and the plane across it
     m3Vec3 t1;
@@ -69,6 +73,9 @@ void m3DenseAddWindow(m3DenseManifold* dense, const m3DenseSurface* surface);
 // Whether everything has to be added once more, now that the normal is
 // known: some points were left out, or taken, for another one.
 M3_NODISCARD bool m3DenseAgain(m3DenseManifold* dense);
+// Makes ready for a manifold in a further way, for which everything has to be
+// added again. False when nothing pushes another way.
+M3_NODISCARD bool m3DenseNext(m3DenseManifold* dense);
 // The points, each once, in ascending id. Returns how many.
 int32_t m3DensePoints(const m3DenseManifold* dense, m3Vec3 point[M3_DENSE_WAYS + 1],
                       float sep[M3_DENSE_WAYS + 1], uint16_t id[M3_DENSE_WAYS + 1],

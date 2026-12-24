@@ -1085,6 +1085,8 @@ extern "C"
     /// capacity 0 measures. A stale shape is a refusal. A refusal zeroes the array over its whole
     /// capacity; a success, an empty one included, writes only its entries; a list call only reads,
     /// so none is refused as busy. See m3ContactData.
+    /// A pair that touches in several directions has one entry, its
+    /// strongest manifold: m3Shape_GetContactManifolds lists all of them.
     ///
     /// @param world     The world.
     /// @param shape     The shape.
@@ -1097,6 +1099,23 @@ extern "C"
     /// several readers at once.
     M3_API int32_t m3Shape_GetContactData(const m3World* world, m3ShapeId shape,
                                           m3ContactData* dataOut, int32_t capacity);
+
+    /// As m3Shape_GetContactData, with an entry for every manifold. A pair
+    /// with a mesh, a height field or a voxel chunk has one for each
+    /// direction it touches in, up to four, one after the other, its
+    /// first one first. Every other pair has one.
+    ///
+    /// @param world     The world.
+    /// @param shape     The shape.
+    /// @param dataOut   Receives up to capacity manifolds.
+    /// @param capacity  dataOut's length, at least 0.
+    /// @return The total number of the shape's touching manifolds; 0 on a
+    ///         refusal.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time, or by
+    /// several readers at once.
+    M3_API int32_t m3Shape_GetContactManifolds(const m3World* world, m3ShapeId shape,
+                                               m3ContactData* dataOut, int32_t capacity);
 
     /// Destroy one shape and rebuild the owner's mass books.
     /// Journaled; contacts involving the shape dissolve at the next

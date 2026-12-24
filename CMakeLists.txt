@@ -78,6 +78,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/contact_seams.c
     src/contact_surface.c
     src/contact_solver.c
+    src/contact_update.c
     src/continuous.c
     src/core.c
     src/destruction.c
@@ -88,6 +89,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/dynamic_tree.c
     src/format_layout.c
     src/fpenv.c
+    src/further.c
     src/generic_joint_params.c
     src/hash.c
     src/heightfield_paint.c
@@ -166,6 +168,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/vehicle_drivetrain.c
     src/voxel.c
     src/voxel_coverage.c
+    src/voxel_patch.c
     src/voxel_fracture.c
     src/water.c
     src/wheel_joint_params.c

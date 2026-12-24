@@ -12,6 +12,7 @@
 
 #include "broad_phase.h"
 
+#include "further.h"
 #include "key_sort.h"
 #include "shape_bounds.h"
 #include "shape_state.h"
@@ -763,6 +764,7 @@ void m3ForgetShapePairs(m3World* world, int32_t shape)
     {
         memset(&contacts->manifolds[contacts->pairsByHigh[k]], 0, sizeof(m3Manifold));
     }
+    m3FurtherForget(world, shape);
     m3ForgetFrozenPairs(world, shape);
 }
 

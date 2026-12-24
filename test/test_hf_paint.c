@@ -255,9 +255,9 @@ static void TestRollbackAndReplay(void)
     m3DestroyWorld(world);
 }
 
-// The height field's paint sits at the end of a snapshot: its count, its
+// The height field's paint sits near the end of a snapshot: its count, its
 // table and its cell bytes, then one empty height field record of 12
-// bytes for every later shape slot.
+// bytes for every later shape slot and the table of further manifolds.
 static void TestRestoreHoldsThePaint(void)
 {
     Terrain t = BuildTerrain(false);
@@ -268,7 +268,8 @@ static void TestRestoreHoldsThePaint(void)
     CHECK(clean != NULL && edited != NULL && Snapshot(t.world, clean, size) == size,
           "snapshot taken");
     int32_t slot = t.world->shapes.shapeHfIndex[t.field.index1 - 1];
-    size_t after = 12 * (size_t)(t.world->shapes.shapeCapacity - slot - 1);
+    size_t after = 12 * (size_t)(t.world->shapes.shapeCapacity - slot - 1) + 4 +
+                   (size_t)t.world->contacts.furtherCapacity * (8 + sizeof(m3Manifold));
     size_t cellsAt = (size_t)size - after - CELLS;
     size_t tableAt = cellsAt - sizeof(m3MeshSurfaceMaterial) * M3_MAX_MESH_MATERIALS;
     const struct

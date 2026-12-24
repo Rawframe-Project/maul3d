@@ -18,6 +18,7 @@
 #include "contact_seams.h"
 
 #include "contact_surface.h"
+#include "further.h"
 #include "manifold.h"
 #include "shape_state.h"
 
@@ -56,7 +57,7 @@ M3_NODISCARD static bool IsRound(uint8_t type)
 // A contact of a ball or capsule that can move with anything not round.
 M3_NODISCARD static bool ReadGroundContact(const m3World* world, int32_t pair, GroundContact* out)
 {
-    uint64_t key = world->contacts.pairKeys[pair];
+    uint64_t key = m3ContactKey(world, pair);
     int32_t a = (int32_t)(key >> 32);
     int32_t b = (int32_t)(key & 0xFFFFFFFFu);
     const uint8_t* types = world->shapes.shapeType;
@@ -65,7 +66,7 @@ M3_NODISCARD static bool ReadGroundContact(const m3World* world, int32_t pair, G
         return false;
     }
     bool groundIsA = IsRound(types[b]);
-    out->manifold = &world->contacts.manifolds[pair];
+    out->manifold = m3ContactManifold(world, pair);
     out->shape = groundIsA ? b : a;
     out->ground = groundIsA ? a : b;
     out->body = world->shapes.shapeBody[out->shape];
@@ -219,12 +220,11 @@ static float DeepestSeparation(const m3Manifold* manifold)
 // the earlier, and takes off what is past the list's length.
 static void KeepContact(const m3World* world, SeamContacts* seams, int32_t shape, int32_t i)
 {
-    const m3Manifold* manifolds = world->contacts.manifolds;
-    float depth = DeepestSeparation(&manifolds[seams->pairs[i]]);
+    float depth = DeepestSeparation(m3ContactManifold(world, seams->pairs[i]));
     int32_t* link = &seams->first[shape];
     int32_t before = 0;
     while (before < KEPT_CONTACTS && *link != -1 &&
-           DeepestSeparation(&manifolds[seams->pairs[*link]]) <= depth)
+           DeepestSeparation(m3ContactManifold(world, seams->pairs[*link])) <= depth)
     {
         link = &seams->next[*link];
         before += 1;

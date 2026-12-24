@@ -2,15 +2,13 @@
 // Copyright (c) 2026 Sirac Ozmen
 //
 // The narrow phase: one collider per shape-type pair, chosen from a
-// [typeA][typeB] table, then the warm-start carry of each pair's old
-// impulses by feature id. Pairs are rebuilt in pair order and each
-// writes only its own manifold, so any split of the range is safe.
+// [typeA][typeB] table. contact_update.c runs it over the step's pairs.
 
 #include "narrowphase.h"
 
 #include "distance.h"
+#include "further.h"
 #include "manifold.h"
-#include "parallel.h"
 #include "shape_state.h"
 #include "world_internal.h"
 
@@ -19,47 +17,70 @@
 typedef void m3CollidePairFunction(m3World* world, m3Manifold* fresh, int32_t shapeA,
                                    int32_t shapeB);
 
+// Whether a shape rides the pipelines of ground in many pieces: a ball, a
+// capsule or a hull.
+M3_NODISCARD static bool IsConvex(const m3World* world, int32_t shape)
+{
+    uint8_t type = world->shapes.shapeType[shape];
+    return type == (uint8_t)m3_sphereShape || type == (uint8_t)m3_capsuleShape ||
+           type == (uint8_t)m3_hullShape;
+}
+
+static void CollideVoxel(m3World* world, m3Manifold* fresh, int32_t shapeA, int32_t shapeB,
+                         m3FurtherList* further)
+{
+    memset(fresh, 0, sizeof(*fresh));
+    bool voxelIsA = world->shapes.shapeType[shapeA] == (uint8_t)m3_voxelChunkShape;
+    int32_t voxelShape = voxelIsA ? shapeA : shapeB;
+    int32_t otherShape = voxelIsA ? shapeB : shapeA;
+    if (IsConvex(world, otherShape))
+    {
+        m3CollideVoxelConvex(world, fresh, voxelShape, otherShape, voxelIsA, further);
+    }
+}
+
+static void CollideHeightField(m3World* world, m3Manifold* fresh, int32_t shapeA, int32_t shapeB,
+                               m3FurtherList* further)
+{
+    memset(fresh, 0, sizeof(*fresh));
+    bool hfIsA = world->shapes.shapeType[shapeA] == (uint8_t)m3_heightFieldShape;
+    int32_t hfShape = hfIsA ? shapeA : shapeB;
+    int32_t otherShape = hfIsA ? shapeB : shapeA;
+    if (IsConvex(world, otherShape))
+    {
+        m3CollideHeightFieldConvex(world, fresh, hfShape, otherShape, hfIsA, further);
+    }
+}
+
+static void CollideMesh(m3World* world, m3Manifold* fresh, int32_t shapeA, int32_t shapeB,
+                        m3FurtherList* further)
+{
+    memset(fresh, 0, sizeof(*fresh));
+    bool meshIsA = world->shapes.shapeType[shapeA] == (uint8_t)m3_meshShape;
+    int32_t meshShape = meshIsA ? shapeA : shapeB;
+    int32_t otherShape = meshIsA ? shapeB : shapeA;
+    if (world->shapes.shapeType[otherShape] != (uint8_t)m3_planeShape)
+    {
+        // Sphere, capsule, and hull all ride the welded
+        // per-triangle pipeline.
+        m3CollideMeshConvex(world, fresh, meshShape, otherShape, meshIsA, further);
+    }
+}
+
 static void CollideVoxelPair(m3World* world, m3Manifold* fresh, int32_t shapeA, int32_t shapeB)
 {
-    uint8_t typeA = world->shapes.shapeType[shapeA];
-    memset(fresh, 0, sizeof(*fresh));
-    int32_t voxelShape = typeA == (uint8_t)m3_voxelChunkShape ? shapeA : shapeB;
-    int32_t otherShape = voxelShape == shapeA ? shapeB : shapeA;
-    uint8_t ot = world->shapes.shapeType[otherShape];
-    if (ot == (uint8_t)m3_sphereShape || ot == (uint8_t)m3_capsuleShape ||
-        ot == (uint8_t)m3_hullShape)
-    {
-        m3CollideVoxelConvex(world, fresh, voxelShape, otherShape, voxelShape == shapeA);
-    }
+    CollideVoxel(world, fresh, shapeA, shapeB, NULL);
 }
 
 static void CollideHeightFieldPair(m3World* world, m3Manifold* fresh, int32_t shapeA,
                                    int32_t shapeB)
 {
-    uint8_t typeA = world->shapes.shapeType[shapeA];
-    memset(fresh, 0, sizeof(*fresh));
-    int32_t hfShape = typeA == (uint8_t)m3_heightFieldShape ? shapeA : shapeB;
-    int32_t otherShape = hfShape == shapeA ? shapeB : shapeA;
-    uint8_t ot = world->shapes.shapeType[otherShape];
-    if (ot == (uint8_t)m3_sphereShape || ot == (uint8_t)m3_capsuleShape ||
-        ot == (uint8_t)m3_hullShape)
-    {
-        m3CollideHeightFieldConvex(world, fresh, hfShape, otherShape, hfShape == shapeA);
-    }
+    CollideHeightField(world, fresh, shapeA, shapeB, NULL);
 }
 
 static void CollideMeshPair(m3World* world, m3Manifold* fresh, int32_t shapeA, int32_t shapeB)
 {
-    uint8_t typeA = world->shapes.shapeType[shapeA];
-    memset(fresh, 0, sizeof(*fresh));
-    int32_t meshShape = typeA == (uint8_t)m3_meshShape ? shapeA : shapeB;
-    int32_t otherShape = meshShape == shapeA ? shapeB : shapeA;
-    if (world->shapes.shapeType[otherShape] != (uint8_t)m3_planeShape)
-    {
-        // Sphere, capsule, and hull all ride the welded
-        // per-triangle pipeline.
-        m3CollideMeshConvex(world, fresh, meshShape, otherShape, meshShape == shapeA);
-    }
+    CollideMesh(world, fresh, shapeA, shapeB, NULL);
 }
 
 static void CollidePlaneHullPair(m3World* world, m3Manifold* fresh, int32_t shapeA, int32_t shapeB)
@@ -561,206 +582,31 @@ static const PairCollider s_colliders[M3_SHAPE_TYPE_COUNT][M3_SHAPE_TYPE_COUNT] 
                              {CollideHeightFieldPair}},
 };
 
-m3Manifold m3CollidePair(m3World* world, int32_t shapeA, int32_t shapeB)
+m3Manifold m3CollidePair(m3World* world, int32_t shapeA, int32_t shapeB, m3FurtherList* further)
 {
     m3Manifold fresh;
     uint8_t typeA = world->shapes.shapeType[shapeA];
     uint8_t typeB = world->shapes.shapeType[shapeB];
-    s_colliders[typeA][typeB].collide(world, &fresh, shapeA, shapeB);
-    return fresh;
-}
-
-// The previous step's manifold for a key, or -1. The old keys are sorted
-// (canonical order), so the lookup is a binary search.
-static int32_t FindOld(const uint64_t* oldKeys, int32_t oldCount, uint64_t key)
-{
-    int32_t lo = 0;
-    int32_t hi = oldCount - 1;
-    while (lo <= hi)
+    m3CollidePairFunction* collide = s_colliders[typeA][typeB].collide;
+    if (further != NULL)
     {
-        int32_t mid = (lo + hi) / 2;
-        if (oldKeys[mid] == key)
-        {
-            return mid;
-        }
-        if (oldKeys[mid] < key)
-        {
-            lo = mid + 1;
-        }
-        else
-        {
-            hi = mid - 1;
-        }
+        further->count = 0;
     }
-    return -1;
-}
-
-// A pair's manifold from its shapes' poses, carrying impulses forward
-// from the previous one by feature id.
-static m3Manifold Rebuild(m3World* world, int32_t shapeA, int32_t shapeB,
-                          const m3Manifold* previous)
-{
-    m3Manifold fresh = m3CollidePair(world, shapeA, shapeB);
-    if (fresh.pointCount > 0 && previous != NULL)
+    if (further == NULL || !(m3ManyPieces(typeA) || m3ManyPieces(typeB)))
     {
-        // The central friction payload carries with the PAIR, not with
-        // the points.
-        fresh.frictionImpulse = previous->frictionImpulse;
-        fresh.twistImpulse = previous->twistImpulse;
-        fresh.rollingImpulse = previous->rollingImpulse;
-        for (int32_t k = 0; k < fresh.pointCount; ++k)
-        {
-            for (int32_t o = 0; o < previous->pointCount; ++o)
-            {
-                if (previous->points[o].id == fresh.points[k].id)
-                {
-                    fresh.points[k].normalImpulse = previous->points[o].normalImpulse;
-                    fresh.points[k].flags |= 1; // persisted
-                    break;
-                }
-            }
-        }
+        collide(world, &fresh, shapeA, shapeB);
     }
-    return fresh;
-}
-
-// Whether a pair keeps its manifold: both bodies have sat still at one
-// pose through two passes since anything about them last changed, and
-// every point of the previous manifold carried its impulse. A rebuild
-// would then give the same bits again: the same poses, shapes, centers
-// and materials give the same points, and carrying from that manifold
-// gives back its impulses and its persisted flags. A pair new since the
-// last pass, or one whose points did not all carry, rebuilds once more.
-// A voxel chunk's cells change under a still body, so its pairs always
-// rebuild. A height field's contacts near its border also follow the
-// fields beside it: whatever changes one of those restarts this field's
-// body (m3RestartSeams).
-M3_NODISCARD static bool PairStill(const m3World* world, int32_t shapeA, int32_t shapeB,
-                                   const m3Manifold* previous)
-{
-    const m3Bodies* b = &world->bodies;
-    if (b->stillPasses[world->shapes.shapeBody[shapeA]] < 2 ||
-        b->stillPasses[world->shapes.shapeBody[shapeB]] < 2 ||
-        world->shapes.shapeType[shapeA] == (uint8_t)m3_voxelChunkShape ||
-        world->shapes.shapeType[shapeB] == (uint8_t)m3_voxelChunkShape)
+    else if (collide == CollideVoxelPair)
     {
-        return false;
+        CollideVoxel(world, &fresh, shapeA, shapeB, further);
     }
-    for (int32_t k = 0; k < previous->pointCount; ++k)
+    else if (collide == CollideHeightFieldPair)
     {
-        if ((previous->points[k].flags & 1u) == 0u)
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
-// Whether two objects hold the same bytes: the same bits, a negative
-// zero told from a positive one.
-M3_NODISCARD static bool SameBytes(const void* a, const void* b, size_t size)
-{
-    const uint8_t* x = (const uint8_t*)a;
-    const uint8_t* y = (const uint8_t*)b;
-    for (size_t k = 0; k < size; ++k)
-    {
-        if (x[k] != y[k])
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
-// Whether a kept manifold has the bits a rebuild gives, checked in every
-// build with assertions; Release builds compile the check out, and the
-// helper with it.
-#ifndef NDEBUG
-M3_NODISCARD static bool KeptAsRebuilt(m3World* world, int32_t shapeA, int32_t shapeB,
-                                       const m3Manifold* kept)
-{
-    m3Manifold rebuilt = Rebuild(world, shapeA, shapeB, kept);
-    return SameBytes(&rebuilt, kept, sizeof(rebuilt));
-}
-#define ASSERT_KEPT(world, a, b, kept) M3_ASSERT(KeptAsRebuilt((world), (a), (b), (kept)))
-#else
-#define ASSERT_KEPT(world, a, b, kept) ((void)0)
-#endif
-
-void m3UpdateContactsRange(m3World* world, int32_t start, int32_t end, const uint64_t* oldKeys,
-                           const m3Manifold* oldManifolds, int32_t oldCount)
-{
-    // Rebuild manifolds in pair order, carrying impulses forward by
-    // feature id from the caller's stash, or keep a still pair's. Each
-    // pair writes ONLY manifolds[i]: the range is safe under any split.
-    for (int32_t i = start; i < end; ++i)
-    {
-        uint64_t key = world->contacts.pairKeys[i];
-        int32_t shapeA = (int32_t)(key >> 32);
-        int32_t shapeB = (int32_t)(key & 0xFFFFFFFFu);
-        int32_t old = FindOld(oldKeys, oldCount, key);
-        const m3Manifold* previous = old >= 0 ? &oldManifolds[old] : NULL;
-        if (previous != NULL && PairStill(world, shapeA, shapeB, previous))
-        {
-            ASSERT_KEPT(world, shapeA, shapeB, previous);
-            world->contacts.manifolds[i] = *previous;
-            continue;
-        }
-        world->contacts.manifolds[i] = Rebuild(world, shapeA, shapeB, previous);
-    }
-}
-
-// Before the pairs, serially: each body's run of passes still at one
-// pose. A static or sleeping body at the same pose bits as at the last
-// pass extends its run; any other body restarts it at this pose.
-static void UpdateStillness(m3World* world)
-{
-    m3Bodies* b = &world->bodies;
-    for (int32_t i = 0; i < b->bodyPool.maxIndex; ++i)
-    {
-        bool resting = b->types[i] == (uint8_t)m3_staticBody || b->awake[i] == 0;
-        m3Transform pose = b->transforms[i];
-        if (resting && SameBytes(&pose.p, &b->stillPose[i].p, sizeof(pose.p)) &&
-            SameBytes(&pose.q, &b->stillPose[i].q, sizeof(pose.q)))
-        {
-            b->stillPasses[i] = (uint8_t)(b->stillPasses[i] < 2 ? b->stillPasses[i] + 1 : 2);
-        }
-        else
-        {
-            b->stillPasses[i] = 0;
-            b->stillPose[i] = pose;
-        }
-    }
-}
-
-// The task-function shim: the host calls back into the range worker.
-typedef struct m3ContactTaskContext
-{
-    m3World* world;
-    const uint64_t* oldKeys;
-    const m3Manifold* oldManifolds;
-    int32_t oldCount;
-} m3ContactTaskContext;
-
-static void ContactTask(int32_t startIndex, int32_t endIndex, void* taskContext)
-{
-    m3ContactTaskContext* ctx = (m3ContactTaskContext*)taskContext;
-    m3UpdateContactsRange(ctx->world, startIndex, endIndex, ctx->oldKeys, ctx->oldManifolds,
-                          ctx->oldCount);
-}
-
-m3Result m3UpdateContacts(m3World* world, const uint64_t* oldKeys, const m3Manifold* oldManifolds,
-                          int32_t oldCount)
-{
-    UpdateStillness(world);
-    if (world->enqueueTask != NULL && world->contacts.pairCount > 1)
-    {
-        m3ContactTaskContext ctx = {world, oldKeys, oldManifolds, oldCount};
-        m3RunTasks(world, ContactTask, &ctx, world->contacts.pairCount, 16);
+        CollideHeightField(world, &fresh, shapeA, shapeB, further);
     }
     else
     {
-        m3UpdateContactsRange(world, 0, world->contacts.pairCount, oldKeys, oldManifolds, oldCount);
+        CollideMesh(world, &fresh, shapeA, shapeB, further);
     }
-    return m3_success;
+    return fresh;
 }

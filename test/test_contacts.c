@@ -8,9 +8,9 @@
 
 #include "broad_phase.h"
 #include "contact_kernel.h"
+#include "contact_update.h"
 #include "helpers.h"
 #include "manifold.h"
-#include "narrowphase.h"
 #include "quickhull.h"
 #include "solver_math.h"
 #include "test_harness.h"

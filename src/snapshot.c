@@ -14,6 +14,7 @@
 #include "snapshot.h"
 
 #include "fpenv.h"
+#include "further.h"
 #include "heightfield_paint.h"
 #include "hull.h"
 #include "misuse.h"
@@ -41,7 +42,7 @@ _Static_assert(sizeof(m3Mat3) == 36, "m3Mat3 must be padding-free");
 // the bytes; everything else, pool cursors included, is the state table's.
 // It is the prefix, the configuration hash at 16 and the capacities at
 // 24, written field by field: as a struct its fields would need padding.
-#define M3_SNAPSHOT_CAPACITIES 9
+#define M3_SNAPSHOT_CAPACITIES 10
 
 typedef struct m3SnapshotHeader
 {
@@ -69,7 +70,8 @@ static void ReadHeader(const uint8_t* in, m3SnapshotHeader* header)
     memcpy(header->capacities, in + 24, sizeof(header->capacities));
 }
 
-// Every capacity that sizes a block: the eight pools and the pair table.
+// Every capacity that sizes a block: the eight pools, the pair table and
+// the further manifolds.
 static void WorldCapacities(const m3World* world, int32_t capacities[M3_SNAPSHOT_CAPACITIES])
 {
     capacities[0] = world->bodies.bodyCapacity;
@@ -81,6 +83,7 @@ static void WorldCapacities(const m3World* world, int32_t capacities[M3_SNAPSHOT
     capacities[6] = world->vehicles.vehicleCapacity;
     capacities[7] = world->softBodies.softBodyCapacity;
     capacities[8] = world->contacts.pairCapacity;
+    capacities[9] = world->contacts.furtherCapacity;
 }
 
 static uint64_t ConfigHash(void)
@@ -460,12 +463,95 @@ static int64_t HeightFieldTailEnd(const m3World* world, const uint8_t* raw, int6
     return cursor;
 }
 
+// Whether an incoming world has ground in many pieces, and so a table of
+// further manifolds at the end of its tail.
+M3_NODISCARD static bool HoldsFurther(const m3World* world, const uint8_t* raw)
+{
+    const uint8_t* prefix = raw + M3_SNAPSHOT_HEADER_BYTES;
+    return m3FurtherInUse(
+        world, prefix + m3StateFieldAt(world, offsetof(m3World, meshes.meshPool.alive)),
+        prefix + m3StateFieldAt(world, offsetof(m3World, heightFields.hfPool.alive)),
+        prefix + m3StateFieldAt(world, offsetof(m3World, voxels.voxelPool.alive)));
+}
+
+// The further manifolds: a table a step can have left, whose every entry
+// belongs to a pair that touches ground in many pieces, solid on both sides,
+// and pushes another way than the pair's first manifold.
+static int64_t FurtherTailEnd(const m3World* world, const uint8_t* raw, int64_t size,
+                              int64_t cursor)
+{
+    const uint8_t* prefix = raw + M3_SNAPSHOT_HEADER_BYTES;
+    if (!HoldsFurther(world, raw))
+    {
+        return cursor;
+    }
+    int64_t bytes = 4 + m3FurtherBytes(world);
+    if (size - cursor < bytes)
+    {
+        return -1;
+    }
+    const uint8_t* table = raw + cursor;
+    int32_t room = world->contacts.furtherCapacity;
+    int32_t count;
+    memcpy(&count, table, 4);
+    const uint8_t* keys = table + 4;
+    const uint8_t* manifolds = keys + (size_t)room * sizeof(uint64_t);
+    if (count < 0 || count > room || !m3FurtherValid(keys, manifolds, count, room))
+    {
+        return -1;
+    }
+    const uint8_t* pairKeys = prefix + m3StateFieldAt(world, offsetof(m3World, contacts.pairKeys));
+    const uint8_t* firsts = prefix + m3StateFieldAt(world, offsetof(m3World, contacts.manifolds));
+    const uint8_t* types = prefix + m3StateFieldAt(world, offsetof(m3World, shapes.shapeType));
+    const uint8_t* sensors = prefix + m3StateFieldAt(world, offsetof(m3World, shapes.shapeSensor));
+    int32_t pairCount;
+    memcpy(&pairCount, prefix + m3StateFieldAt(world, offsetof(m3World, contacts.pairCount)), 4);
+    if (count > m3FurtherRoom(&world->contacts, pairCount))
+    {
+        return -1;
+    }
+    int32_t pair = 0;
+    for (int32_t i = 0; i < count; ++i)
+    {
+        uint64_t key;
+        uint64_t pairKey = 0;
+        memcpy(&key, keys + (size_t)i * sizeof(key), sizeof(key));
+        // Both lists ascend, so one walk finds every pair.
+        for (; pair < pairCount; ++pair)
+        {
+            memcpy(&pairKey, pairKeys + (size_t)pair * sizeof(pairKey), sizeof(pairKey));
+            if (pairKey >= key)
+            {
+                break;
+            }
+        }
+        if (pair == pairCount || pairKey != key)
+        {
+            return -1;
+        }
+        size_t a = (size_t)(key >> 32); // below the capacity, as the pair's key is
+        size_t b = (size_t)(key & 0xFFFFFFFFu);
+        m3Manifold first;
+        m3Vec3 normal;
+        memcpy(&first, firsts + (size_t)pair * sizeof(first), sizeof(first));
+        memcpy(&normal, manifolds + (size_t)i * sizeof(first) + offsetof(m3Manifold, normal),
+               sizeof(normal));
+        if (first.pointCount <= 0 || m3Dot3(first.normal, normal) >= M3_ONE_WAY ||
+            m3ManyPieces(types[a]) == m3ManyPieces(types[b]) || (sensors[a] | sensors[b]) != 0)
+        {
+            return -1;
+        }
+    }
+    return cursor + bytes;
+}
+
 M3_NODISCARD static bool TailFits(const m3World* world, const uint8_t* raw, int64_t size,
                                   int64_t cursor)
 {
     cursor = MeshTailEnd(world, raw, size, cursor);
     cursor = cursor < 0 ? -1 : HullTailEnd(world, raw, size, cursor);
     cursor = cursor < 0 ? -1 : HeightFieldTailEnd(world, raw, size, cursor);
+    cursor = cursor < 0 ? -1 : FurtherTailEnd(world, raw, size, cursor);
     return cursor == size;
 }
 
@@ -628,7 +714,31 @@ M3_NODISCARD static bool PrepareRestore(m3World* world, const uint8_t* raw, int6
             }
         }
     }
-    return true;
+    // The world takes the table here, before anything lands: one it has and
+    // does not use changes nothing.
+    stage->further = HoldsFurther(world, raw) ? raw + walk.cursor : NULL;
+    return stage->further == NULL || m3FurtherReserve(world);
+}
+
+// Lands the further manifolds. A world without ground in many pieces has
+// none, whether it has the table or not.
+static void CommitFurther(m3World* world, const uint8_t* table)
+{
+    m3Contacts* contacts = &world->contacts;
+    size_t room = (size_t)contacts->furtherCapacity;
+    contacts->furtherCount = 0;
+    if (table != NULL)
+    {
+        memcpy(&contacts->furtherCount, table, 4);
+        memcpy(contacts->furtherKeys, table + 4, room * sizeof(uint64_t));
+        memcpy(contacts->furtherManifolds, table + 4 + room * sizeof(uint64_t),
+               room * sizeof(m3Manifold));
+    }
+    else if (contacts->furtherKeys != NULL)
+    {
+        memset(contacts->furtherKeys, 0, room * sizeof(uint64_t));
+        memset(contacts->furtherManifolds, 0, room * sizeof(m3Manifold));
+    }
 }
 
 // Lands the checked buffer and the whole stage; allocates nothing. The
@@ -682,6 +792,7 @@ void m3RestoreCommit(m3World* world, m3RestoreStage* stage)
             world->voxels.voxelTrees[v] = stage->voxelTrees[v]; // the slot had none
         }
     }
+    CommitFurther(world, stage->further);
     FreeStageArrays(world, stage);
     for (int32_t v = 0; v < world->voxels.voxelCapacity; ++v)
     {

@@ -9,6 +9,7 @@
 #include "contact_seams.h"
 #include "contact_solver.h"
 #include "contact_surface.h"
+#include "further.h"
 #include "manifold.h"
 #include "solver_math.h"
 #include "world_internal.h"
@@ -270,8 +271,8 @@ static void HoldWarmStart(m3ContactConstraint* c)
 static void PrepareConstraint(const m3World* world, m3ContactConstraint* c, int32_t pair,
                               const m3Softness soft[2])
 {
-    const m3Manifold* manifold = &world->contacts.manifolds[pair];
-    uint64_t key = world->contacts.pairKeys[pair];
+    const m3Manifold* manifold = m3ContactManifold(world, pair);
+    uint64_t key = m3ContactKey(world, pair);
     int32_t shapeA = (int32_t)(key >> 32);
     int32_t shapeB = (int32_t)(key & 0xFFFFFFFFu);
     memset(c, 0, sizeof(*c));
@@ -306,8 +307,32 @@ static void PrepareConstraint(const m3World* world, m3ContactConstraint* c, int3
     HoldWarmStart(c);
 }
 
-// Lists the pairs the step solves, in pair order. Of each constraint only
-// manifoldIndex and aside are written.
+// Lists the further manifolds of the pairs in the list behind them. What
+// leaves a pair out, sleep or the host's callback, leaves all of it out.
+static int32_t ListFurther(const m3World* world, m3ContactConstraint* constraints, int32_t pairs)
+{
+    const m3Contacts* contacts = &world->contacts;
+    int32_t count = pairs;
+    int32_t at = 0;
+    for (int32_t i = 0; i < contacts->furtherCount; ++i)
+    {
+        uint64_t key = contacts->furtherKeys[i];
+        while (at < pairs && contacts->pairKeys[constraints[at].manifoldIndex] < key)
+        {
+            at += 1;
+        }
+        if (at < pairs && contacts->pairKeys[constraints[at].manifoldIndex] == key)
+        {
+            constraints[count].manifoldIndex = contacts->pairCount + i;
+            constraints[count].aside = false;
+            count += 1;
+        }
+    }
+    return count;
+}
+
+// Lists the contacts the step solves: the pairs' own in pair order, then the
+// further ones. Of each constraint only manifoldIndex and aside are written.
 static int32_t ListContacts(m3World* world, m3ContactConstraint* constraints)
 {
     int32_t count = 0;
@@ -336,7 +361,7 @@ static int32_t ListContacts(m3World* world, m3ContactConstraint* constraints)
     }
     // Recorded vetoes cover exactly this step.
     world->contacts.replayVetoCount = 0;
-    return count;
+    return ListFurther(world, constraints, count);
 }
 
 // A contact left out pushed nothing, and must not start as if it had when it
@@ -373,7 +398,7 @@ static int32_t PutAsideLast(m3World* world, m3ContactConstraint* constraints, in
             constraints[solved++].bodyA = pair;
             continue;
         }
-        ForgetImpulses(&world->contacts.manifolds[pair]);
+        ForgetImpulses(m3ContactManifold(world, pair));
         constraints[aside++].bodyA = pair;
     }
     for (int32_t i = 0; i < count; ++i)

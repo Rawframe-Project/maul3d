@@ -51,7 +51,7 @@ static inline int32_t m3CellFromF(float f, float nanPark)
 // integration order, constants). It is part of the snapshot config hash,
 // so a snapshot from another behavior revision is refused instead of
 // silently diverging.
-#define M3_SOLVER_REV 46
+#define M3_SOLVER_REV 47
 
 // Def cookies: a def that did not come from its m3Default*Def factory
 // is rejected loudly (the Maul2D pattern).
@@ -544,7 +544,9 @@ typedef struct m3ManifoldPoint
     float separation; // negative = penetration, positive = speculative
     float normalImpulse;
     uint16_t id;    // feature id (spheres have exactly one feature: 0)
-    uint16_t flags; // bit 0: persisted (impulses carried this rebuild)
+    uint16_t flags; // bit 0: persisted (impulses carried this rebuild); bit 1, of a
+                    // pair's first point: a further manifold had no room; bits 12
+                    // to 15: a mesh's material group
 } m3ManifoldPoint;
 
 _Static_assert(sizeof(m3ManifoldPoint) == 36, "manifold point must be padding-free");
@@ -568,6 +570,14 @@ typedef struct m3Manifold
 } m3Manifold;
 
 _Static_assert(sizeof(m3Manifold) == 188, "manifold must be padding-free");
+
+// Where a collide puts what it finds beside a pair's first manifold: room
+// for M3_MAX_FURTHER (further.h), and how many there are.
+typedef struct m3FurtherList
+{
+    m3Manifold* manifolds;
+    int32_t count;
+} m3FurtherList;
 
 // Bodies: the id pool and parallel SoA state, hot fields first.
 typedef struct m3Bodies
@@ -809,6 +819,14 @@ typedef struct m3Contacts
     // frozenDeadCount counts the others. Never state: a restore clears it.
     int32_t* frozenDeadBefore;
     int32_t frozenDeadCount;
+    // Further manifolds (further.h) in the order of their pairs, zero past
+    // the count: state, as the manifolds are. NULL until the world has its
+    // first shape of many pieces. furtherDropped is a counter, not state.
+    uint64_t* furtherKeys;
+    m3Manifold* furtherManifolds;
+    int32_t furtherCount;
+    int32_t furtherCapacity;
+    uint64_t furtherDropped;
 } m3Contacts;
 
 // A generic joint's drive springs, one per axis: linear x, y, z then

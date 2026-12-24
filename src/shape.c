@@ -10,6 +10,7 @@
 #include "body_state.h"
 #include "broad_phase.h"
 #include "fpenv.h"
+#include "further.h"
 #include "hull.h"
 #include "journal.h"
 #include "misuse.h"
@@ -271,6 +272,20 @@ M3_NODISCARD static bool AttachHull(m3World* world, int32_t index, const m3HullD
     return sh->shapeHullIndex[index] >= 0;
 }
 
+M3_NODISCARD static bool AttachHeightField(m3World* world, int32_t index,
+                                           const m3HeightFieldData* field)
+{
+    int32_t h = m3IdPoolAlloc(&world->heightFields.hfPool);
+    if (h < 0)
+    {
+        return false;
+    }
+    world->heightFields.hfData[h] = *field; // the sample block moves in
+    world->heightFields.hfRefCounts[h] = 1;
+    world->shapes.shapeHfIndex[index] = h;
+    return true;
+}
+
 // Content a create hands over: an interned hull (boxes rebuild from the
 // journaled half extents, general hulls arrive from QuickHull), or a
 // fresh mesh, height field or voxel slot. Meshes are big and authored,
@@ -280,6 +295,11 @@ M3_NODISCARD static bool AttachShapeContent(m3World* world, int32_t index,
                                             const m3ShapeContent* content)
 {
     m3Shapes* sh = &world->shapes;
+    // A table the world took stays, whether the create lands or not.
+    if (m3ManyPieces(sh->shapeType[index]) && !m3FurtherReserve(world))
+    {
+        return false;
+    }
     switch (sh->shapeType[index])
     {
     case m3_hullShape:
@@ -312,17 +332,7 @@ M3_NODISCARD static bool AttachShapeContent(m3World* world, int32_t index,
         return true;
     }
     case m3_heightFieldShape:
-    {
-        int32_t h = m3IdPoolAlloc(&world->heightFields.hfPool);
-        if (h < 0)
-        {
-            return false;
-        }
-        world->heightFields.hfData[h] = *content->heightField; // the sample block moves in
-        world->heightFields.hfRefCounts[h] = 1;
-        sh->shapeHfIndex[index] = h;
-        return true;
-    }
+        return AttachHeightField(world, index, content->heightField);
     case m3_voxelChunkShape:
     {
         // A chunk whose surface passes the box limit has no room in the
