@@ -632,6 +632,40 @@ static void FillContactData(const m3World* world, int32_t pair, m3ContactData* o
     }
 }
 
+static M3_NOINLINE int32_t WorldGetContactDataWorker(const m3World* world, m3ContactData* dataOut,
+                                                     int32_t capacity)
+{
+    if (world == NULL || !m3ListOutputValid(dataOut, capacity))
+    {
+        return m3RefuseList(world, dataOut, capacity, sizeof(*dataOut));
+    }
+    const uint8_t* sensor = world->shapes.shapeSensor;
+    int32_t total = 0;
+    for (int32_t i = 0; i < world->contacts.pairCount; ++i)
+    {
+        uint64_t key = world->contacts.pairKeys[i];
+        if (world->contacts.manifolds[i].pointCount == 0 || sensor[(int32_t)(key >> 32)] != 0 ||
+            sensor[(int32_t)(key & 0xFFFFFFFFu)] != 0)
+        {
+            continue;
+        }
+        if (total < capacity)
+        {
+            FillContactData(world, i, &dataOut[total]);
+        }
+        total += 1;
+    }
+    return total;
+}
+
+int32_t m3World_GetContactData(const m3World* world, m3ContactData* dataOut, int32_t capacity)
+{
+    uint64_t env = m3FloatEnvEnter();
+    int32_t result = WorldGetContactDataWorker(world, dataOut, capacity);
+    m3FloatEnvLeave(env);
+    return result;
+}
+
 static M3_NOINLINE int32_t ShapeGetContactDataWorker(const m3World* world, m3ShapeId shape,
                                                      m3ContactData* dataOut, int32_t capacity)
 {

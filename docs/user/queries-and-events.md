@@ -161,6 +161,10 @@ A draw changes nothing in the world.
   points, separations and the last step's normal impulses. Shapes up to
   2 cm apart have one too, with a separation above zero. If they were
   about to meet in the last step, its normal is the one they meet with.
+- `m3World_GetContactData` gives the same for the whole world, each
+  contact once and without sensors. Each of the two calls above goes
+  through all pairs of the world, so if you want what every body touches,
+  call this one once a step.
 - `m3World_GetBodies` and `m3World_GetJoints` list every live body and
   joint in slot order.
 
