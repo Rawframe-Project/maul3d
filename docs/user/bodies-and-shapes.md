@@ -217,6 +217,17 @@ speed, and `m3Body_SetAwake` wakes it or puts it to sleep at once with
 its velocities zeroed. Only a dynamic body sleeps: a static or kinematic
 body is always awake, and `m3Body_SetAwake` refuses it.
 
+A body or a shape that is destroyed wakes every sleeping body it
+overlaps, and a car parked on it, so nothing stays in the air.
+
+A game that streams its ground out and wants to find what lies on it where
+it was destroys the ground with `m3DestroyBodyKeepAsleep` or
+`m3DestroyShapeKeepAsleep`, which wake nothing. The bodies then sleep over
+nothing. One that is touched, pushed or set falls, and takes the ones it
+touches along, so keep what moves away from there. When the ground is
+created again it wakes every body it overlaps, and they come to rest on it
+as before.
+
 ## Materials
 
 Each shape has a `friction` (default 0.6), a `restitution` (default 0),

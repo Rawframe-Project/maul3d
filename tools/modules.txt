@@ -103,7 +103,7 @@ tree_rebuild: world_internal
 triangle_contact: distance manifold world_internal
 vehicle: body_state fpenv journal misuse raycast solver_math world_internal
 vehicle_drivetrain: fpenv journal misuse vehicle world_internal
-voxel: body_state character fpenv hull journal misuse shape_state voxel_coverage world_internal
+voxel: body_state broad_phase character fpenv hull journal misuse shape_state voxel_coverage world_internal
 voxel_coverage: broad_phase world_internal
 voxel_fracture: shape_state voxel voxel_coverage world_internal
 water: body_state broad_phase fpenv journal misuse world_internal

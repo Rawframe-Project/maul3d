@@ -65,7 +65,7 @@ M3_NODISCARD static bool ApplyDestroyBody(m3World* world, const m3ReplayRecord* 
     {
         return false;
     }
-    m3DestroyBodyInternal(world, index);
+    m3DestroyBodyInternal(world, index, r->op == (int32_t)m3_opDestroyBody);
     return true;
 }
 
@@ -637,6 +637,7 @@ typedef struct ReplayCommand
 static const ReplayCommand s_commands[m3_opCount] = {
     [m3_opCreateBody] = {ApplyCreateBody},
     [m3_opDestroyBody] = {ApplyDestroyBody},
+    [m3_opDestroyBodyKeepAsleep] = {ApplyDestroyBody},
     [m3_opSetLinearVelocity] = {ApplySetLinearVelocity},
     [m3_opSetAngularVelocity] = {ApplySetAngularVelocity},
     [m3_opStepVetoes] = {ApplyStepVetoes},
@@ -680,6 +681,7 @@ static const ReplayCommand s_commands[m3_opCount] = {
     [m3_opSetMotionLocks] = {ApplySetMotionLocks},
     [m3_opSetSleepControls] = {ApplySetSleepControls},
     [m3_opDestroyShape] = {m3ReplayDestroyShape},
+    [m3_opDestroyShapeKeepAsleep] = {m3ReplayDestroyShape},
     [m3_opSetGravity] = {ApplySetGravity},
     [m3_opSetShapeFriction] = {m3ReplayShapeScalar},
     [m3_opSetShapeRestitution] = {m3ReplayShapeScalar},

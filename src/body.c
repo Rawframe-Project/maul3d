@@ -103,7 +103,20 @@ int32_t m3CreateBodyInternal(m3World* world, const m3BodyDef* def)
     return index;
 }
 
-void m3DestroyBodyInternal(m3World* world, int32_t index)
+// Destroys a joint of a body that goes, and leaves the body at its other end
+// asleep when it is.
+static void DestroyJointKeepAsleep(m3World* world, int32_t joint, int32_t gone)
+{
+    int32_t a = world->joints.jointBodyA[joint];
+    int32_t other = a == gone ? world->joints.jointBodyB[joint] : a;
+    uint8_t awake = world->bodies.awake[other];
+    float sleepTime = world->bodies.sleepTimes[other];
+    m3DestroyJointInternal(world, joint);
+    world->bodies.awake[other] = awake;
+    world->bodies.sleepTimes[other] = sleepTime;
+}
+
+void m3DestroyBodyInternal(m3World* world, int32_t index, bool wake)
 {
     // The id goes stale first: the shape cascade may call the host's free
     // hook, and host code that reads the body back must find it gone.
@@ -111,13 +124,20 @@ void m3DestroyBodyInternal(m3World* world, int32_t index)
     // Destroy attached joints first (the cascade, like shapes).
     while (world->joints.bodyJointHead[index] != -1)
     {
-        m3DestroyJointInternal(world, world->joints.bodyJointHead[index]);
+        if (wake)
+        {
+            m3DestroyJointInternal(world, world->joints.bodyJointHead[index]);
+        }
+        else
+        {
+            DestroyJointKeepAsleep(world, world->joints.bodyJointHead[index], index);
+        }
     }
     // Cascade: a body takes its shapes with it (each destroy unlinks
     // the list head, so this drains deterministically).
     while (world->bodies.bodyShapeHead[index] != -1)
     {
-        m3DestroyShapeInternal(world, world->bodies.bodyShapeHead[index]);
+        m3DestroyShapeInternal(world, world->bodies.bodyShapeHead[index], wake);
     }
     // Zero the slot so recycled state can never leak into a new body
     // or into the snapshot bytes.
@@ -453,7 +473,7 @@ m3Result m3CreateBody(m3World* world, const m3BodyDef* def, m3BodyId* bodyOut)
     return result;
 }
 
-static M3_NOINLINE m3Result DestroyBodyWorker(m3World* world, m3BodyId body)
+static M3_NOINLINE m3Result DestroyBodyWorker(m3World* world, m3BodyId body, bool wake)
 {
     if (m3WorldBusy(world))
     {
@@ -470,16 +490,25 @@ static M3_NOINLINE m3Result DestroyBodyWorker(m3World* world, m3BodyId body)
     }
     if (world->recorder.journalActive != 0)
     {
-        m3JournalRecord(world, m3_opDestroyBody, &body, (int32_t)sizeof(body));
+        m3JournalRecord(world, wake ? m3_opDestroyBody : m3_opDestroyBodyKeepAsleep, &body,
+                        (int32_t)sizeof(body));
     }
-    m3DestroyBodyInternal(world, index);
+    m3DestroyBodyInternal(world, index, wake);
     return m3_success;
 }
 
 m3Result m3DestroyBody(m3World* world, m3BodyId body)
 {
     uint64_t env = m3FloatEnvEnter();
-    m3Result result = DestroyBodyWorker(world, body);
+    m3Result result = DestroyBodyWorker(world, body, true);
+    m3FloatEnvLeave(env);
+    return result;
+}
+
+m3Result m3DestroyBodyKeepAsleep(m3World* world, m3BodyId body)
+{
+    uint64_t env = m3FloatEnvEnter();
+    m3Result result = DestroyBodyWorker(world, body, false);
     m3FloatEnvLeave(env);
     return result;
 }

@@ -19,7 +19,7 @@
 #define M3_SNAPSHOT_VERSION      12u         // 12: height field paint and holes
 #define M3_SNAPSHOT_HEADER_BYTES 60
 #define M3_JOURNAL_MAGIC         0x4E4A334Du // "M3JN"
-#define M3_JOURNAL_VERSION       12u         // 12: height field paint and holes
+#define M3_JOURNAL_VERSION       13u         // 13: destroys that wake nothing
 #define M3_JOURNAL_HEADER_BYTES  16
 #define M3_REPLAY_MAGIC          0x5052334Du // "M3RP"
 #define M3_REPLAY_VERSION        4u          // 4: 64-bit sizes and counts

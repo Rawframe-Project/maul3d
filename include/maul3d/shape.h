@@ -1100,7 +1100,9 @@ extern "C"
 
     /// Destroy one shape and rebuild the owner's mass books.
     /// Journaled; contacts involving the shape dissolve at the next
-    /// step. The last shape leaves a shapeless dynamic body at unit
+    /// step. Every sleeping body the shape overlaps wakes, and every one
+    /// for a plane, so nothing stays in the air where it was; a sensor
+    /// holds nothing and wakes none. The last shape leaves a shapeless dynamic body at unit
     /// mass. Refused with m3_errorLimit, counting no misuse, when a
     /// joint on the owner would pass its lever ratio at the mass left.
     ///
@@ -1114,6 +1116,20 @@ extern "C"
     /// @par Thread safety
     /// Safe from any thread; a world is used by one thread at a time.
     M3_NODISCARD M3_API m3Result m3DestroyShape(m3World* world, m3ShapeId shape);
+
+    /// m3DestroyShape, but what sleeps on the shape stays asleep where it
+    /// is, for ground that is streamed out and comes back. Such a body
+    /// falls once something wakes it: a body that moves into it, a force, a
+    /// setter, or a static shape created where it lies, which is what holds
+    /// it when the ground is back. A dynamic body the shape belongs to
+    /// wakes, as its mass is another. Journaled.
+    ///
+    /// @param world  The world.
+    /// @param shape  The shape.
+    /// @return As m3DestroyShape.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time.
+    M3_NODISCARD M3_API m3Result m3DestroyShapeKeepAsleep(m3World* world, m3ShapeId shape);
 
     /// Runtime material setters, with the def's bounds. Journaled;
     /// contacts read materials at prepare, so changes bind from the

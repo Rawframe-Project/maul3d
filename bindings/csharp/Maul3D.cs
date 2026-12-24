@@ -485,6 +485,8 @@ namespace Maul3D
         public static extern Result CreateBody(IntPtr world, ref BodyDef def, out BodyId body);
         [DllImport(Lib, EntryPoint = "m3DestroyBody")]
         public static extern Result DestroyBody(IntPtr world, BodyId body);
+        [DllImport(Lib, EntryPoint = "m3DestroyBodyKeepAsleep")]
+        public static extern Result DestroyBodyKeepAsleep(IntPtr world, BodyId body);
         [DllImport(Lib, EntryPoint = "m3Body_GetPosition")]
         public static extern Pos3 GetPosition(IntPtr world, BodyId body);
         [DllImport(Lib, EntryPoint = "m3Body_GetRotation")]

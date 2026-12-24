@@ -16,6 +16,7 @@
 #include "voxel.h"
 
 #include "body_state.h"
+#include "broad_phase.h"
 #include "character.h"
 #include "fpenv.h"
 #include "hull.h"
@@ -347,51 +348,7 @@ static void VoxelWakeRegion(m3World* world, int32_t shape, const int32_t lo[3], 
         m3CharacterRefreshGrounding(world, c);
     }
 
-    // A parked car hovers on wheel RAYS: its chassis bounds may sit
-    // well above the carved region and the tree wake would leave
-    // the sleeper floating on vanished floor. Any wheel ray
-    // overlapping the region wakes the chassis; the next
-    // suspension pass reads the new surface the same step.
-    for (int32_t v = 0; v < world->vehicles.vehPool.maxIndex; ++v)
-    {
-        if (world->vehicles.vehPool.alive[v] == 0)
-        {
-            continue;
-        }
-        int32_t chassis = world->vehicles.vehChassis[v];
-        if (chassis < 0 || world->bodies.bodyPool.alive[chassis] == 0 ||
-            world->bodies.bodyPool.generations[chassis] != world->vehicles.vehChassisGen[v] ||
-            world->bodies.awake[chassis] != 0)
-        {
-            continue;
-        }
-        const m3Transform* cxf = &world->bodies.transforms[chassis];
-        for (int32_t w = 0; w < world->vehicles.vehWheelCount[v]; ++w)
-        {
-            int32_t k = v * M3_MAX_VEHICLE_WHEELS + w;
-            m3Vec3 anchorR = m3RotateVec3(cxf->q, world->vehicles.vehWheelAnchor[k]);
-            double ax = cxf->p.x + (double)anchorR.x;
-            double ay = cxf->p.y + (double)anchorR.y;
-            double az = cxf->p.z + (double)anchorR.z;
-            m3Vec3 dir = m3RotateVec3(cxf->q, world->vehicles.vehWheelDir[k]);
-            float reach = world->vehicles.vehWheelRest[k] + world->vehicles.vehWheelRadius[k];
-            double ex = ax + (double)(dir.x * reach);
-            double ey = ay + (double)(dir.y * reach);
-            double ez = az + (double)(dir.z * reach);
-            double m = (double)M3_AABB_MARGIN;
-            double slo[3] = {(ax < ex ? ax : ex) - m, (ay < ey ? ay : ey) - m,
-                             (az < ez ? az : ez) - m};
-            double shi[3] = {(ax > ex ? ax : ex) + m, (ay > ey ? ay : ey) + m,
-                             (az > ez ? az : ez) + m};
-            if (slo[0] <= whi[0] && shi[0] >= wlo[0] && slo[1] <= whi[1] && shi[1] >= wlo[1] &&
-                slo[2] <= whi[2] && shi[2] >= wlo[2])
-            {
-                world->bodies.awake[chassis] = 1;
-                world->bodies.sleepTimes[chassis] = 0.0f;
-                break;
-            }
-        }
-    }
+    m3WakeCarsOver(world, wlo, whi);
 }
 
 bool m3VoxelCoordsValid(int32_t x, int32_t y, int32_t z)

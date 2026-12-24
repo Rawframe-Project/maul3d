@@ -17,4 +17,3 @@ query_proxy.c ProxyReachesShape 137 numeric kernel: one pass in a fixed operatio
 query.c SphereReachesShape 128 numeric kernel: one pass in a fixed operation order
 shape_bounds.c m3ShapeBounds 122 numeric kernel: one pass in a fixed operation order
 voxel.c MergeBoxes 96 numeric kernel: one pass in a fixed operation order
-voxel.c VoxelWakeRegion 96 numeric kernel: one pass in a fixed operation order

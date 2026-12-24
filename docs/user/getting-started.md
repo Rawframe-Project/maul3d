@@ -106,7 +106,8 @@ carry each slot's generation, so a restore brings back the world's
 remaining budget, not a fresh one.
 
 Destroying a body takes its shapes, its joints and a vehicle it
-carries with it. Destroying a world destroys everything in it.
+carries with it, and what slept on it wakes
+([sleep](bodies-and-shapes.md#sleep)). Destroying a world destroys everything in it.
 
 ## Units and conventions
 
