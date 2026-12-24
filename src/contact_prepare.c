@@ -306,6 +306,19 @@ static void PrepareConstraint(const m3World* world, m3ContactConstraint* c, int3
     HoldWarmStart(c);
 }
 
+// A contact left out pushed nothing, and must not start as if it had when it
+// comes back.
+static void ForgetImpulses(m3Manifold* manifold)
+{
+    for (int32_t k = 0; k < manifold->pointCount; ++k)
+    {
+        manifold->points[k].normalImpulse = 0.0f;
+    }
+    manifold->frictionImpulse = (m3Vec3){0.0f, 0.0f, 0.0f};
+    manifold->twistImpulse = 0.0f;
+    manifold->rollingImpulse = (m3Vec3){0.0f, 0.0f, 0.0f};
+}
+
 // Lists the pairs the step solves, in pair order. Of each constraint only
 // manifoldIndex and aside are written.
 static int32_t ListContacts(m3World* world, m3ContactConstraint* constraints)
@@ -313,7 +326,7 @@ static int32_t ListContacts(m3World* world, m3ContactConstraint* constraints)
     int32_t count = 0;
     for (int32_t i = 0; i < world->contacts.pairCount; ++i)
     {
-        const m3Manifold* manifold = &world->contacts.manifolds[i];
+        m3Manifold* manifold = &world->contacts.manifolds[i];
         uint64_t key = world->contacts.pairKeys[i];
         int32_t shapeA = (int32_t)(key >> 32);
         int32_t shapeB = (int32_t)(key & 0xFFFFFFFFu);
@@ -328,6 +341,7 @@ static int32_t ListContacts(m3World* world, m3ContactConstraint* constraints)
         }
         if (Vetoed(world, manifold, key, shapeA, shapeB))
         {
+            ForgetImpulses(manifold);
             continue;
         }
         constraints[count].manifoldIndex = i;
@@ -337,19 +351,6 @@ static int32_t ListContacts(m3World* world, m3ContactConstraint* constraints)
     // Recorded vetoes cover exactly this step.
     world->contacts.replayVetoCount = 0;
     return count;
-}
-
-// A contact left out pushed nothing, and must not start as if it had when it
-// comes back.
-static void ForgetImpulses(m3Manifold* manifold)
-{
-    for (int32_t k = 0; k < manifold->pointCount; ++k)
-    {
-        manifold->points[k].normalImpulse = 0.0f;
-    }
-    manifold->frictionImpulse = (m3Vec3){0.0f, 0.0f, 0.0f};
-    manifold->twistImpulse = 0.0f;
-    manifold->rollingImpulse = (m3Vec3){0.0f, 0.0f, 0.0f};
 }
 
 // Splits the step's list into the contacts to solve and those set aside, behind

@@ -225,6 +225,82 @@ static void TestPreSolveOneWay(void)
     m3DestroyWorld(world);
 }
 
+// Holds every contact until the host opens it.
+static bool HoldWhileShut(m3ShapeId shapeA, m3ShapeId shapeB, m3Pos3 point, m3Vec3 normal,
+                          void* ctx)
+{
+    (void)shapeA;
+    (void)shapeB;
+    (void)point;
+    (void)normal;
+    return *(const bool*)ctx == false;
+}
+
+// What pushes a body, by the contacts it is listed with.
+static float PushOn(const m3World* world, m3BodyId body, int32_t* contacts)
+{
+    m3ContactData data[4];
+    *contacts = m3Body_GetContactData(world, body, data, 4);
+    float push = 0.0f;
+    for (int32_t i = 0; i < *contacts && i < 4; ++i)
+    {
+        for (int32_t k = 0; k < data[i].pointCount; ++k)
+        {
+            push += data[i].normalImpulses[k];
+        }
+    }
+    return push;
+}
+
+// A crate lies on a hatch that opens under it: the contact the callback turns
+// down pushed nothing in that step, and tells so, though it held the crate in
+// the step before. A replay of it has the same bits.
+static void TestVetoedContactPushesNothing(void)
+{
+    static uint8_t tape[1 << 16];
+    m3WorldDef def = m3DefaultWorldDef();
+    def.bodyCapacity = 2;
+    def.shapeCapacity = 2;
+    m3World* world = NewWorld(&def);
+    m3World* replay = NewWorld(&def);
+    CHECK(m3World_StartJournal(world, tape, (int64_t)sizeof(tape)) == m3_success, "a tape");
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    sd.enablePreSolveEvents = true;
+    NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){2.0f, 0.5f, 2.0f});
+    sd.enablePreSolveEvents = false;
+    bd.type = m3_dynamicBody;
+    bd.position = (m3Pos3){0.0, 1.0, 0.0};
+    m3BodyId crate = NewBody(world, &bd);
+    NewBoxShape(world, crate, &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
+    bool open = false;
+    m3World_SetPreSolveCallback(world, HoldWhileShut, &open);
+    int32_t contacts = 0;
+    for (int32_t i = 0; i < 10; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    }
+    CHECK(PushOn(world, crate, &contacts) > 0.0f && contacts == 1, "the shut hatch holds it");
+    open = true;
+    for (int32_t i = 0; i < 10; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        float push = PushOn(world, crate, &contacts);
+        CHECK(contacts == 1 && push == 0.0f, "the open one is listed and pushes nothing");
+    }
+    CHECK(m3Body_GetPosition(world, crate).y < 0.9, "and the crate falls through");
+    open = false;
+    (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    CHECK(m3Body_GetLinearVelocity(world, crate).y > 0.0f, "shut again it lifts the crate out");
+    int64_t bytes = 0;
+    CHECK(m3World_StopJournal(world, &bytes) == m3_success &&
+              m3World_ReplayJournal(replay, tape, bytes) == m3_success &&
+              m3World_Hash(replay) == m3World_Hash(world),
+          "a replay reaches the same bits");
+    m3DestroyWorld(world);
+    m3DestroyWorld(replay);
+}
+
 static void TestEventTwinsAndJointStream(void)
 {
     // Twin worlds running the same script produce byte-identical
@@ -565,6 +641,7 @@ int main(void)
     TestHitEvents();
     TestBodyMoveEvents();
     TestPreSolveOneWay();
+    TestVetoedContactPushesNothing();
     TestEventTwinsAndJointStream();
     TestHostileEvents();
     TestDestroyedPairAndReusedSlot();
