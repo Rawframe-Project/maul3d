@@ -1729,6 +1729,157 @@ static void TestCutPillarWakesWhatItHeld(void)
     }
 }
 
+// How high column x, z of a ground stands, in cells of 25 cm.
+typedef int32_t (*ColumnHeight)(int32_t x, int32_t z);
+
+static int32_t FourPillars(int32_t x, int32_t z)
+{
+    return (x == 4 || x == 11) && (z == 5 || z == 10) ? 8 : 4;
+}
+
+// More pillars than a contact lists before it merges them.
+static int32_t ManyPillars(int32_t x, int32_t z)
+{
+    return (x + z) % 2 == 0 ? 8 : 4;
+}
+
+static int32_t RoughGround(int32_t x, int32_t z)
+{
+    return (x * 7 + z * 13 + x * z) % 3 == 0 ? 8 : 7;
+}
+
+// Lets a slab of 2.4 by 0.2 by 2 m down on a ground whose highest columns are
+// 2 m high, askew by a little.
+static void SlabComesToRest(ColumnHeight height, const char* what)
+{
+    static uint8_t voxels[4096];
+    memset(voxels, 0, sizeof(voxels));
+    for (int32_t i = 0; i < 4096; ++i)
+    {
+        voxels[i] = i / 16 % 16 < height(i % 16, i / 256) ? 1 : 0;
+    }
+    m3World* world = SmallWorld();
+    m3BodyDef bodyDef = m3DefaultBodyDef();
+    m3BodyId ground = NewBody(world, &bodyDef);
+    m3ShapeDef shapeDef = m3DefaultShapeDef();
+    CHECK(m3Shape_IsValid(world, NewVoxelChunkShape(world, ground, &shapeDef, voxels, NULL, 0.25f)),
+          "the pillars stand");
+    bodyDef.type = m3_dynamicBody;
+    bodyDef.position = (m3Pos3){2.03, 2.12, 1.98};
+    bodyDef.rotation = m3NormalizeQuat((m3Quat){0.0f, 0.06f, 0.0f, 1.0f});
+    m3BodyId slab = NewBody(world, &bodyDef);
+    NewBoxShape(world, slab, &shapeDef, (m3Vec3){1.2f, 0.1f, 1.0f});
+    for (int32_t i = 0; i < 120; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    }
+    m3Pos3 p = m3Body_GetPosition(world, slab);
+    CHECK(!m3Body_IsAwake(world, slab), what);
+    CHECK(fabs(p.y - 2.1) < 0.002, "on the columns and not in them");
+    m3ContactData contact;
+    CHECK(m3Body_GetContactData(world, slab, &contact, 1) == 1 && contact.pointCount == 4,
+          "one contact of four points");
+    double wide = 0.0;
+    int32_t carrying = 0;
+    for (int32_t k = 0; k < contact.pointCount; ++k)
+    {
+        wide = fmax(wide, fabs(contact.points[k].x - contact.points[0].x));
+        carrying += contact.normalImpulses[k] > 0.0f ? 1 : 0;
+    }
+    CHECK(carrying >= 3, "of which three or more carry");
+    CHECK(wide > 1.5, "on columns far from each other");
+    const m3Manifold* m = &world->contacts.manifolds[0];
+    for (int32_t k = 1; k < m->pointCount; ++k)
+    {
+        for (int32_t i = 0; i < k; ++i)
+        {
+            CHECK(m->points[k].id != m->points[i].id, "each by its own id");
+        }
+    }
+    m3DestroyWorld(world);
+}
+
+// A body on several boxes of a chunk is held by all of them at once.
+static void TestSlabRestsOnManyColumns(void)
+{
+    SlabComesToRest(FourPillars, "a slab on four pillars falls asleep");
+    SlabComesToRest(ManyPillars, "a slab on a field of pillars falls asleep");
+    SlabComesToRest(RoughGround, "a slab on rough ground falls asleep");
+}
+
+// A crate on a plate of cells so small that the floor a step below is within
+// reach of a contact: the points on the plate carry it, not those in the air.
+static void TestCrateOnSmallPlate(void)
+{
+    static uint8_t voxels[4096];
+    for (int32_t i = 0; i < 4096; ++i)
+    {
+        int32_t x = i % 16;
+        int32_t z = i / 256;
+        bool plate = x >= 6 && x < 10 && z >= 6 && z < 10;
+        voxels[i] = i / 16 % 16 < (plate ? 9 : 8) ? 1 : 0;
+    }
+    m3World* world = SmallWorld();
+    m3BodyDef bodyDef = m3DefaultBodyDef();
+    m3BodyId ground = NewBody(world, &bodyDef);
+    m3ShapeDef shapeDef = m3DefaultShapeDef();
+    CHECK(m3Shape_IsValid(world, NewVoxelChunkShape(world, ground, &shapeDef, voxels, NULL, 0.01f)),
+          "the plate is made");
+    bodyDef.type = m3_dynamicBody;
+    bodyDef.position = (m3Pos3){0.08, 0.131, 0.08};
+    m3BodyId crate = NewBody(world, &bodyDef);
+    NewBoxShape(world, crate, &shapeDef, (m3Vec3){0.04f, 0.04f, 0.04f});
+    for (int32_t i = 0; i < 120; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    }
+    CHECK(!m3Body_IsAwake(world, crate), "a crate on a small plate falls asleep");
+    m3ContactData contact;
+    CHECK(m3Body_GetContactData(world, crate, &contact, 1) == 1 && contact.pointCount == 4,
+          "one contact of four points");
+    for (int32_t k = 0; k < contact.pointCount; ++k)
+    {
+        CHECK(contact.separations[k] < 0.001f, "all of them on the plate");
+    }
+    m3DestroyWorld(world);
+}
+
+// A slab over more columns than a contact lists, and against a wall. The
+// wall is deeper in it than all the listed columns and the last row of
+// columns deeper than the wall. The whole length of the slab is held.
+static void TestSlabBesideWallIsHeldAtBothEnds(void)
+{
+    static uint8_t voxels[4096];
+    for (int32_t i = 0; i < 4096; ++i)
+    {
+        int32_t x = i % 16;
+        int32_t column = (x + i / 256) % 2 != 0 ? 8 : 4;
+        voxels[i] = i / 16 % 16 < (x == 0 ? 12 : column) ? 1 : 0;
+    }
+    m3World* world = SmallWorld();
+    m3BodyDef bodyDef = m3DefaultBodyDef();
+    m3BodyId ground = NewBody(world, &bodyDef);
+    m3ShapeDef shapeDef = m3DefaultShapeDef();
+    CHECK(m3Shape_IsValid(world, NewVoxelChunkShape(world, ground, &shapeDef, voxels, NULL, 0.25f)),
+          "the columns stand");
+    bodyDef.type = m3_dynamicBody;
+    bodyDef.position = (m3Pos3){1.7485, 2.0988, 2.0};
+    bodyDef.rotation = m3NormalizeQuat((m3Quat){0.0004f / 1.5f, 0.0f, 0.0f, 1.0f});
+    NewBoxShape(world, NewBody(world, &bodyDef), &shapeDef, (m3Vec3){1.5f, 0.1f, 0.75f});
+    CHECK(m3World_Step(world, 1.0f / 60.0f, 4) == m3_success, "one step");
+    const m3Manifold* m = &world->contacts.manifolds[0];
+    CHECK(m->pointCount == 4 && m->normal.y > 0.99f, "the floor holds it");
+    float least = m->points[0].anchorA.z;
+    float most = least;
+    for (int32_t k = 0; k < m->pointCount; ++k)
+    {
+        least = m3MinF(least, m->points[k].anchorA.z);
+        most = m3MaxF(most, m->points[k].anchorA.z);
+    }
+    CHECK(most - least > 1.4f, "from one end to the other");
+    m3DestroyWorld(world);
+}
+
 // A long plank that leans over the end of two welded chunks touches a box
 // of the far one, which goes on through the near one to its end. What is in
 // front of the contact lies two chunks away, in no chunk at all.
@@ -2782,6 +2933,9 @@ int main(void)
     TestPitWhereFourChunksMeet();
     TestPlankLeansOverTheEnd();
     TestCutPillarWakesWhatItHeld();
+    TestSlabRestsOnManyColumns();
+    TestCrateOnSmallPlate();
+    TestSlabBesideWallIsHeldAtBothEnds();
     TestRollingAcrossSeams();
     TestVoxelMeetsHeightfield();
     TestBulletVsVoxelWall();
