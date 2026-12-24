@@ -103,7 +103,7 @@ match the formats the targets read.
 
 Every cell runs the golden scenes against the values compiled in from
 `test/hashes.txt`, so a result that differs on one platform, compiler,
-build type or backend fails that cell. The sanitizer cell runs the
+build type or backend fails that cell. The sanitizer cells run the
 scalar backend, the x64 cells AVX2 and the arm64 cells NEON, and all of
 them must give the same bits. [Development](development.md#golden-values)
 says how the values are regenerated.

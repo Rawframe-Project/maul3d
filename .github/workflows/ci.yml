@@ -131,7 +131,10 @@ jobs:
   # Every cell builds with warnings as errors and runs the whole suite, the
   # header tests and the golden scenes included. linux-gcc-14 also runs on
   # arm64, where the NEON kernels must give the same bits as AVX2 and the
-  # scalar backend of the sanitizer cell.
+  # scalar backend of the sanitizer cells. Those are two halves of one, as a
+  # pull request runs each of their suites three times: together they took 10
+  # minutes on a fast runner and 18 on a slow one. CMakePresets.json names the
+  # suites of the slow half once, and the other half has all that are not named.
   build:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -142,7 +145,8 @@ jobs:
           - { preset: linux-gcc-14 }
           - { preset: linux-gcc-14, runner: ubuntu-24.04-arm }
           - { preset: linux-clang-20 }
-          - { preset: linux-clang-20-asan, repeat: 3 }
+          - { preset: linux-clang-20-asan-slow, repeat: 3 }
+          - { preset: linux-clang-20-asan-rest, repeat: 3 }
           - { preset: linux-clang-20-tsan }
           - { preset: linux-shared }
           - { preset: linux-i686-gcc-14 }
