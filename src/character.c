@@ -108,7 +108,7 @@ int32_t m3CreateCharacterInternal(m3World* world, const m3CharacterDef* def)
     if (shape < 0)
     {
         // Unreachable while the tree holds two nodes per shape slot.
-        m3DestroyBodyInternal(world, body);
+        m3DestroyBodyInternal(world, body, true);
         m3IdPoolFree(&world->characters.charPool, slot);
         return M3_CREATE_FULL;
     }
@@ -133,7 +133,7 @@ void m3DestroyCharacterInternal(m3World* world, int32_t slot)
     int32_t body = world->characters.charBody[slot];
     if (body >= 0 && world->bodies.bodyPool.alive[body] != 0)
     {
-        m3DestroyBodyInternal(world, body);
+        m3DestroyBodyInternal(world, body, true);
     }
     world->characters.charBody[slot] = -1;
     world->characters.charRadius[slot] = 0.0f;

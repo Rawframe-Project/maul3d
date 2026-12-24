@@ -74,7 +74,8 @@ void m3ApplyImpulseAtPointInternal(m3World* world, int32_t index, m3Vec3 impulse
 // directly, so a replayed world takes the identical code path.
 int32_t m3CreateBodyInternal(m3World* world, const m3BodyDef* def);
 
-void m3DestroyBodyInternal(m3World* world, int32_t index);
+// wake false leaves what lay on it, and what was joined to it, asleep.
+void m3DestroyBodyInternal(m3World* world, int32_t index, bool wake);
 
 void m3SetLinearVelocityInternal(m3World* world, int32_t index, m3Vec3 velocity);
 

@@ -69,7 +69,8 @@ int32_t m3CreateShapeInternal(m3World* world, int32_t bodyIndex, uint8_t type,
                               const m3ShapeGeom* geom, const m3ShapeDef* def,
                               const m3ShapeContent* content);
 
-void m3DestroyShapeInternal(m3World* world, int32_t index);
+// wake false leaves what lay on it asleep.
+void m3DestroyShapeInternal(m3World* world, int32_t index, bool wake);
 
 // Rebuilds the list of live plane shapes (world->shapes.planeShapes).
 void m3RebuildPlaneList(m3World* world);

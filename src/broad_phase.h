@@ -29,17 +29,20 @@ void m3FreezeDiscoverPairs(m3World* world, int32_t body);
 // bounds overlap the shape's (every one, for a plane), so that each pair
 // the shape makes or breaks is hot and found afresh. A static shape's
 // changes call it: its creation, a move, a new filter, its body enabled or
-// disabled or turned static. m3WakeAroundBody does it for each of a
-// body's shapes.
+// disabled or turned static. Every shape that is destroyed does but a sensor,
+// which holds nothing. m3WakeAroundBody does it for each of a body's shapes.
 void m3WakeAroundShape(m3World* world, int32_t shape);
 void m3WakeAroundBody(m3World* world, int32_t body);
 
 // A height field shapes the contacts of the fields it touches
 // (heightfield_window.c), so a change to it restarts the stillness of
 // their bodies, and the pairs that rest there rebuild once more.
-// m3WakeAroundShape does it for every change it is called for; a height
-// field that is destroyed, which wakes nothing, calls it alone.
+// m3WakeAroundShape does it for every change it is called for.
 void m3RestartSeams(m3World* world, int32_t shape);
+
+// A parked car hovers on the rays of its wheels, and its chassis can be well
+// above the ground: wakes every one with a wheel's ray in the region.
+void m3WakeCarsOver(m3World* world, const double lo[3], const double hi[3]);
 
 // A new shape's cold pairs: around a static body's it wakes, and a
 // sleeping body's it files in the frozen buffer, as the body's freeze

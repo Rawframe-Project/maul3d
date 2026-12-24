@@ -292,7 +292,7 @@ bool m3ReplayDestroyShape(m3World* world, const m3ReplayRecord* r)
         return false;
     }
     int32_t bodyIndex = world->shapes.shapeBody[index];
-    m3DestroyShapeInternal(world, index);
+    m3DestroyShapeInternal(world, index, r->op == (int32_t)m3_opDestroyShape);
     m3RecomputeMass(world, bodyIndex);
     if (world->bodies.types[bodyIndex] == (uint8_t)m3_dynamicBody)
     {

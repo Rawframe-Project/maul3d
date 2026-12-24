@@ -103,7 +103,8 @@ extern "C"
     /// wrapping. A stale id returns m3_errorStale and the null id
     /// m3_errorInvalid; every destroy of an object a world owns answers
     /// the same way. The body's shapes and joints go with it, and a
-    /// vehicle whose chassis it is. Journaled.
+    /// vehicle whose chassis it is. What slept on it wakes, as with
+    /// m3DestroyShape for each of its shapes. Journaled.
     ///
     /// @param world  The world.
     /// @param body   The body.
@@ -114,6 +115,16 @@ extern "C"
     /// @par Thread safety
     /// Safe from any thread; a world is used by one thread at a time.
     M3_NODISCARD M3_API m3Result m3DestroyBody(m3World* world, m3BodyId body);
+
+    /// m3DestroyBody, but what sleeps on the body or is joined to it stays
+    /// asleep where it is, as with m3DestroyShapeKeepAsleep. Journaled.
+    ///
+    /// @param world  The world.
+    /// @param body   The body.
+    /// @return As m3DestroyBody.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time.
+    M3_NODISCARD M3_API m3Result m3DestroyBodyKeepAsleep(m3World* world, m3BodyId body);
 
     /// Returns whether the id names a live body of this world.
     ///

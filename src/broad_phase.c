@@ -604,6 +604,56 @@ void m3RestartSeams(m3World* world, int32_t shape)
                     SeamHit, &ctx);
 }
 
+// Whether a wheel's ray, from its anchor to where the wheel ends, passes a
+// region.
+M3_NODISCARD static bool WheelOver(const m3World* world, int32_t wheel, const m3Transform* chassis,
+                                   const double lo[3], const double hi[3])
+{
+    const m3Vehicles* cars = &world->vehicles;
+    m3Vec3 at = m3RotateVec3(chassis->q, cars->vehWheelAnchor[wheel]);
+    m3Vec3 way = m3MulSV3(cars->vehWheelRest[wheel] + cars->vehWheelRadius[wheel],
+                          m3RotateVec3(chassis->q, cars->vehWheelDir[wheel]));
+    const double from[3] = {chassis->p.x + (double)at.x, chassis->p.y + (double)at.y,
+                            chassis->p.z + (double)at.z};
+    const double to[3] = {from[0] + (double)way.x, from[1] + (double)way.y,
+                          from[2] + (double)way.z};
+    bool over = true;
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        double low = from[k] < to[k] ? from[k] : to[k];
+        double high = from[k] < to[k] ? to[k] : from[k];
+        over =
+            over && low - (double)M3_AABB_MARGIN <= hi[k] && high + (double)M3_AABB_MARGIN >= lo[k];
+    }
+    return over;
+}
+
+void m3WakeCarsOver(m3World* world, const double lo[3], const double hi[3])
+{
+    const m3Vehicles* cars = &world->vehicles;
+    for (int32_t v = 0; v < cars->vehPool.maxIndex; ++v)
+    {
+        int32_t chassis = cars->vehPool.alive[v] != 0 ? cars->vehChassis[v] : -1;
+        if (chassis < 0 || world->bodies.bodyPool.alive[chassis] == 0 ||
+            world->bodies.bodyPool.generations[chassis] != cars->vehChassisGen[v] ||
+            world->bodies.awake[chassis] != 0)
+        {
+            continue;
+        }
+        bool over = false;
+        for (int32_t w = 0; w < cars->vehWheelCount[v] && !over; ++w)
+        {
+            over = WheelOver(world, v * M3_MAX_VEHICLE_WHEELS + w,
+                             &world->bodies.transforms[chassis], lo, hi);
+        }
+        if (over)
+        {
+            world->bodies.awake[chassis] = 1;
+            world->bodies.sleepTimes[chassis] = 0.0f;
+        }
+    }
+}
+
 void m3WakeAroundShape(m3World* world, int32_t shape)
 {
     m3RestartSeams(world, shape);
@@ -629,6 +679,7 @@ void m3WakeAroundShape(m3World* world, int32_t shape)
     ctx.self = shape;
     ctx.selfBounds = m3ShapeBounds(world, shape);
     m3TreeQuery(&world->broadphase.tree, ctx.selfBounds.lo, ctx.selfBounds.hi, WakeHit, &ctx);
+    m3WakeCarsOver(world, ctx.selfBounds.lo, ctx.selfBounds.hi);
 }
 
 void m3WakeAroundBody(m3World* world, int32_t body)

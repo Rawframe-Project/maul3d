@@ -571,11 +571,15 @@ static void TestSleepersFollowTheirNeighbor(void)
         memset(cells, M3_HEIGHTFIELD_HOLE, sizeof(cells));
         switch (change)
         {
+        // The calls that wake nothing: only a sphere that sleeps on tells
+        // whether the seam beside it restarts.
         case CHANGE_DESTROY_SHAPE:
-            (void)m3DestroyShape(world, tile);
+            CHECK(m3DestroyShapeKeepAsleep(world, tile) == m3_success, "the field goes");
+            CHECK(!m3Body_IsAwake(world, sphere), "and the sphere sleeps on");
             break;
         case CHANGE_DESTROY_BODY:
-            DestroyBody(world, next);
+            CHECK(m3DestroyBodyKeepAsleep(world, next) == m3_success, "its body goes");
+            CHECK(!m3Body_IsAwake(world, sphere), "and the sphere sleeps on");
             break;
         case CHANGE_MOVE:
             m3Body_SetTransform(world, next, (m3Pos3){32.0, -2.0, 0.0}, m3MakeIdentityQuat());

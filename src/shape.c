@@ -541,9 +541,17 @@ void m3RebuildPlaneList(m3World* world)
     }
 }
 
-void m3DestroyShapeInternal(m3World* world, int32_t index)
+void m3DestroyShapeInternal(m3World* world, int32_t index, bool wake)
 {
-    m3RestartSeams(world, index);
+    // What leaned on it or lay on it has lost its hold.
+    if (wake && world->shapes.shapeSensor[index] == 0)
+    {
+        m3WakeAroundShape(world, index);
+    }
+    else
+    {
+        m3RestartSeams(world, index);
+    }
     // The id goes stale before the content goes: releasing it may call the
     // host's free hook, and host code that reads the shape back must find
     // it gone.
@@ -742,7 +750,7 @@ m3BodyId m3Shape_GetBody(const m3World* world, m3ShapeId shape)
     return id;
 }
 
-static M3_NOINLINE m3Result DestroyShapeWorker(m3World* world, m3ShapeId shape)
+static M3_NOINLINE m3Result DestroyShapeWorker(m3World* world, m3ShapeId shape, bool wake)
 {
     if (m3WorldBusy(world))
     {
@@ -763,10 +771,11 @@ static M3_NOINLINE m3Result DestroyShapeWorker(m3World* world, m3ShapeId shape)
     }
     if (world->recorder.journalActive != 0)
     {
-        m3JournalRecord(world, m3_opDestroyShape, &shape, (int32_t)sizeof(shape));
+        m3JournalRecord(world, wake ? m3_opDestroyShape : m3_opDestroyShapeKeepAsleep, &shape,
+                        (int32_t)sizeof(shape));
     }
     int32_t bodyIndex = world->shapes.shapeBody[index];
-    m3DestroyShapeInternal(world, index);
+    m3DestroyShapeInternal(world, index, wake);
     m3RecomputeMass(world, bodyIndex);
     if (world->bodies.types[bodyIndex] == (uint8_t)m3_dynamicBody)
     {
@@ -778,7 +787,15 @@ static M3_NOINLINE m3Result DestroyShapeWorker(m3World* world, m3ShapeId shape)
 m3Result m3DestroyShape(m3World* world, m3ShapeId shape)
 {
     uint64_t env = m3FloatEnvEnter();
-    m3Result result = DestroyShapeWorker(world, shape);
+    m3Result result = DestroyShapeWorker(world, shape, true);
+    m3FloatEnvLeave(env);
+    return result;
+}
+
+m3Result m3DestroyShapeKeepAsleep(m3World* world, m3ShapeId shape)
+{
+    uint64_t env = m3FloatEnvEnter();
+    m3Result result = DestroyShapeWorker(world, shape, false);
     m3FloatEnvLeave(env);
     return result;
 }

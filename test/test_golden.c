@@ -1106,6 +1106,15 @@ static void TourTeardown(const Tour* t)
     CHECK(m3Joint_IsValid(t->world, t->spare), "the spare joint holds until the teardown");
     DestroyJoint(t->world, t->spare);
     DestroyShape(t->world, t->crateLid);
+    // Two that lie on nothing and hold nothing: only their calls are toured.
+    m3BodyDef spareDef = m3DefaultBodyDef();
+    spareDef.position = (m3Pos3){0.0, 500.0, 0.0};
+    m3BodyId spareBody = NewBody(t->world, &spareDef);
+    m3ShapeDef spareShape = m3DefaultShapeDef();
+    m3ShapeId spareBox = NewBoxShape(t->world, spareBody, &spareShape, (m3Vec3){1.0f, 1.0f, 1.0f});
+    CHECK(m3DestroyShapeKeepAsleep(t->world, spareBox) == m3_success &&
+              m3DestroyBodyKeepAsleep(t->world, spareBody) == m3_success,
+          "the ones that wake nothing");
     DestroyCharacter(t->world, t->guest);
     DestroyVehicle(t->world, t->tank);
     DestroySoftBody(t->world, t->rope);

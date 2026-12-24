@@ -95,6 +95,7 @@ maul_add_test(lowmemory)
 maul_add_test(reentry)
 maul_add_test(water)
 maul_add_test(submerged)
+maul_add_test(destroy)
 # The snippets of docs/user/, as the pages show them.
 maul_add_test(guide)
 maul_add_test(heightfield)
