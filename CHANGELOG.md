@@ -9,12 +9,83 @@ API, and an entry says what each changed result changes.
 
 ## [1.9.1](https://github.com/Rawframe-Project/maul3d/compare/v1.9.0...v1.9.1) (2026-12-24)
 
+In this release a host with small thread stacks can no longer crash in a
+height field contact, and bodies on voxels come to rest.
+
+**Who can crash with 1.9.0:** a program on glibc, that is, on most Linux
+systems, that gives the library tasks, runs them on threads with exactly the
+64 KiB of stack the docs ask for, and has a height field in its world. glibc
+keeps a thread's own thread-local data in its stack, and a height field
+contact took up to 57 KiB where the docs promised 48. With the library built
+by GCC 14 for AVX2, 3 KiB of the host's own data were enough to crash; with
+2 KiB it ran. Built for less than AVX2 or by Clang there was more room.
+
+**Until you update,** give the threads that run the tasks 128 KiB of stack or
+more. A program without tasks, or whose threads have the system's usual
+stack, is not touched by this. The library asks for 64 KiB as before, and a
+test now measures it.
+
+**Snapshots of 1.9.0 are refused, and no replay of it goes on bit for bit.**
+`m3World_Restore` answers `m3_errorVersion`, since this release continues
+worlds with voxels differently. That holds for the snapshot in a replay
+container too: `m3DecodeReplay` reads the container, and restoring its
+snapshot is refused. A journal tape of 1.9.0 is read, but its steps are made
+again with the new rules, so it can end on another state, without an error.
+The formats stay as they were.
+
+**Results change where a body touches several boxes of a voxel chunk at
+once,** and after an edit that cuts a part of a chunk loose. Everything else
+steps as in 1.9.0.
+
+### Known
+
+- **What sleeps on a shape or a body that is destroyed stays asleep in the
+  air,** in every release so far, and so does a parked vehicle whose ground
+  is moved or disabled. Wake them yourself, with `m3Body_SetAwake`.
+  ([#600](https://github.com/Rawframe-Project/maul3d/issues/600))
+- **A body on a step of a mesh under 2 cm high can rock and never come to
+  rest,** in every release so far: a crate of 8 cm on a plate of 4 by 4 cm,
+  5 to 15 mm high, turned at 2.6 to 4.4 rad/s for good. It is held by points on
+  the floor below too, which it does not touch. A plate that is a shape of
+  its own is right.
+  ([#594](https://github.com/Rawframe-Project/maul3d/issues/594))
+- **A body that rests on two sides of one shape often never falls asleep,**
+  as in 1.9.0. On rough voxels it is much rarer now: of 300 slabs 86 are
+  awake after 5 seconds, where it was 290.
+  ([#539](https://github.com/Rawframe-Project/maul3d/issues/539))
+- The other entries under Known of 1.9.0 still hold.
 
 ### Fixed
 
-* **collision:** a height field pair keeps under 48 KiB of stack ([#598](https://github.com/Rawframe-Project/maul3d/issues/598)) ([9da7d65](https://github.com/Rawframe-Project/maul3d/commit/9da7d658d4799a122d181ffba55774d58d0ee173))
-* **voxel:** a body on several boxes is held by all of them ([#592](https://github.com/Rawframe-Project/maul3d/issues/592)) ([ff0493c](https://github.com/Rawframe-Project/maul3d/commit/ff0493c7df599284541cc563fb86559bee437460))
-* **voxel:** what a cut takes away wakes the bodies on it ([#596](https://github.com/Rawframe-Project/maul3d/issues/596)) ([75a63cb](https://github.com/Rawframe-Project/maul3d/commit/75a63cb555dfc6c6738043977420caa0d7fed835))
+- **A height field contact keeps under 48 KiB of stack.** It takes 45 at the
+  most now. In a build without optimization the bound is 56 KiB, which the
+  docs did not say.
+  ([#598](https://github.com/Rawframe-Project/maul3d/pull/598),
+  [#597](https://github.com/Rawframe-Project/maul3d/issues/597))
+- **A body that lies on several boxes of a voxel chunk is held by all of
+  them.** It was held by one at a time, rocked, sank in and stayed awake.
+  Bodies still awake after they were dropped or put down:
+
+  | | 1.9.0 | 1.9.1 |
+  |---|---|---|
+  | Put down on whole floors over cavities, 19,200 | 154 | 0 |
+  | Dropped in craters, 3,840 | 844 | 620 |
+  | Dropped among stumps, 3,840 | 1,556 | 666 |
+
+  ([#592](https://github.com/Rawframe-Project/maul3d/pull/592),
+  [#531](https://github.com/Rawframe-Project/maul3d/issues/531))
+- **A voxel pillar cut at its foot wakes what sleeps on its top.** The part
+  that came loose was gone, and the body stayed in the air. It is so for
+  `m3VoxelChunkShape_ClearVoxel`, `m3VoxelChunkShape_ClearBox` and the
+  carve of `m3World_Explode`.
+  ([#596](https://github.com/Rawframe-Project/maul3d/pull/596),
+  [#595](https://github.com/Rawframe-Project/maul3d/issues/595))
+
+### Cost
+
+On level ground a step costs what it did, within 1 %. On rough voxels, while
+all bodies move, balls and capsules cost 3 to 4 % more, crates 2 % less, and
+slabs from 8 % less to 2 % more.
 
 ## [1.9.0](https://github.com/Rawframe-Project/maul3d/compare/v1.8.9...v1.9.0) (2026-12-23)
 
