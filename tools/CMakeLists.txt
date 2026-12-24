@@ -13,7 +13,7 @@ endforeach()
 
 # A search over random ground for the nightly run, and for a change to the
 # contacts or the sweep. It is no part of an install.
-add_executable(ground_search ground_search.c ground_search_voxels.c)
+add_executable(ground_search ground_search.c ground_search_rough.c ground_search_voxels.c)
 target_link_libraries(ground_search PRIVATE maul3d)
 maul_apply_flags(ground_search)
 if(WIN32)

@@ -191,8 +191,8 @@ static void TestHeldByBothSides(void)
     }
 }
 
-// Twins: serial, with the tasks run backward, and one restored now and then
-// into another world, with sleepers and without, go on to the same bits.
+// Twins: serial, with the tasks run backward, and one restored before
+// every step into another world, with sleepers and without, go on to the same bits.
 static void TestTwins(void)
 {
     for (int32_t g = 0; g < GROUNDS; ++g)
@@ -209,13 +209,10 @@ static void TestTwins(void)
         int32_t most = 0;
         for (int32_t i = 0; i < 100 && same; ++i)
         {
-            if (i % 7 == 6)
-            {
-                same = Snapshot(moved, bytes, size) == size && Restore(spare, bytes, size);
-                m3World* next = spare;
-                spare = moved;
-                moved = next;
-            }
+            same = Snapshot(moved, bytes, size) == size && Restore(spare, bytes, size);
+            m3World* next = spare;
+            spare = moved;
+            moved = next;
             StepN(serial, 1);
             StepN(tasks, 1);
             StepN(moved, 1);
@@ -469,6 +466,79 @@ static void TestPassesTheRim(void)
     m3DestroyWorld(world);
 }
 
+// A floor, a kerb, its top 48 mm wide, and a wall behind it, all one mesh, along
+// z. The floor is too far down for a contact.
+static void NewKerb(m3World* world)
+{
+    const float x[5] = {-3.0f, 0.0f, 0.0f, 0.048f, 0.048f};
+    const float y[5] = {-0.05f, -0.05f, 0.0134f, 0.0134f, 0.5f};
+    m3Vec3 vertices[10];
+    uint16_t indices[24];
+    for (int32_t i = 0; i < 5; ++i)
+    {
+        vertices[2 * i] = (m3Vec3){x[i], y[i], -1.0f};
+        vertices[2 * i + 1] = (m3Vec3){x[i], y[i], 1.0f};
+    }
+    for (int32_t i = 0; i < 4; ++i)
+    {
+        const int32_t strip[6] = {0, 1, 2, 1, 3, 2};
+        for (int32_t k = 0; k < 6; ++k)
+        {
+            indices[6 * i + k] = (uint16_t)(2 * i + strip[k]);
+        }
+    }
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3ShapeId kerb = NewMeshShape(world, NewBody(world, &bd), &sd, vertices, 10, indices, 8);
+    CHECK(m3Shape_IsValid(world, kerb), "the kerb is made");
+}
+
+// What a step leaves, restore takes. A ball that flies against the kerb
+// has its edge and the wall as it nears them, the edge first, and where it meets the edge
+// the wall is the deeper one: the look ahead must not give the wall's
+// direction to both.
+static void TestKerbBeforeWall(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    def.bodyCapacity = 2;
+    def.shapeCapacity = 2;
+    m3World* world = NewWorld(&def);
+    m3World* twin = NewWorld(&def);
+    NewKerb(world);
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    bd.type = m3_dynamicBody;
+    m3BodyId ball = NewBody(world, &bd);
+    m3Sphere round = {{0.0f, 0.0f, 0.0f}, 0.1f};
+    NewSphereShape(world, ball, &sd, &round);
+    int64_t size = m3World_GetSnapshotSize(world);
+    void* bytes = malloc((size_t)size);
+    bool taken = bytes != NULL;
+    bool same = true;
+    int32_t both = 0;
+    for (int32_t i = 0; i < 200 && taken && same; ++i)
+    {
+        float speed = 1.0f + (float)(i / 40);
+        m3Pos3 at = {-0.0535 - 0.0001 * (i % 40), 0.1, 0.0};
+        m3Body_SetTransform(world, ball, at, (m3Quat){0.0f, 0.0f, 0.0f, 1.0f});
+        m3Body_SetLinearVelocity(world, ball, (m3Vec3){speed, 0.0f, 0.0f});
+        m3Body_SetAngularVelocity(world, ball, (m3Vec3){0.0f, 0.0f, -10.0f * speed});
+        for (int32_t k = 0; k < 4 && taken && same; ++k)
+        {
+            StepN(world, 1);
+            both += world->contacts.furtherCount > 0 ? 1 : 0;
+            taken = Snapshot(world, bytes, size) == size && Restore(twin, bytes, size);
+            same = m3World_Hash(world) == m3World_Hash(twin);
+        }
+    }
+    CHECK(both > 100, "the ball often has two directions");
+    CHECK(taken, "a world takes its own snapshot");
+    CHECK(same, "and is the same one");
+    free(bytes);
+    m3DestroyWorld(world);
+    m3DestroyWorld(twin);
+}
+
 int main(void)
 {
     TestHeldByBothSides();
@@ -477,6 +547,7 @@ int main(void)
     TestChangesBetweenSteps();
     TestLeansOnAStep();
     TestPassesTheRim();
+    TestKerbBeforeWall();
     if (s_failures == 0)
     {
         (void)printf("test_ways: all checks passed\n");

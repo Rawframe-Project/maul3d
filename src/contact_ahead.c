@@ -144,13 +144,13 @@ static float LeastSeparation(const m3Manifold* manifold)
     return least;
 }
 
-// The contact that is followed: the shapes, and of a pair's further one what
-// tells it from the pair's others.
+// The contact that is followed: the shapes, and what tells it from the pair's
+// others.
 typedef struct Followed
 {
     int32_t shapes[2];
     m3Vec3 normal;
-    const m3Manifold* others[M3_MAX_FURTHER]; // the pair's before it
+    const m3Manifold* others[M3_MAX_FURTHER];
     int32_t otherCount;
 } Followed;
 
@@ -166,9 +166,10 @@ M3_NODISCARD static bool IsAnothers(const Followed* followed, const m3Manifold* 
     return false;
 }
 
-// The contact where the bodies are now: a pair's first one, and for a further
-// one that which pushes most nearly as it does and is none of the pair's
-// others. No points if there is none.
+// The contact where the bodies are now: the pair's deepest one, and where the
+// pair has others, that which pushes most nearly as this one does and is none
+// of theirs. No points if there is none: what another holds is not held twice,
+// and no two of a pair ever push one way, which restore relies on.
 static m3Manifold ContactNow(m3World* world, const Followed* followed)
 {
     if (followed->otherCount == 0)
@@ -256,9 +257,48 @@ M3_NODISCARD static bool OnFace(const m3World* world, const m3Manifold* manifold
     return m3HasFaceAt(world, shape, xf.p, at, isA ? manifold->normal : m3Neg3(manifold->normal));
 }
 
-static Ahead Look(m3World* world, m3Manifold* manifold, const Followed* followed, float dt, float h)
+// The first place of a key in a sorted list, or where it would be.
+static int32_t FirstOf(const uint64_t* keys, int32_t count, uint64_t key)
 {
-    const int32_t* shapes = followed->shapes;
+    int32_t from = 0;
+    for (int32_t to = count; from < to;)
+    {
+        int32_t middle = from + (to - from) / 2;
+        bool below = keys[middle] < key;
+        from = below ? middle + 1 : from;
+        to = below ? to : middle;
+    }
+    return from;
+}
+
+static Followed Follow(const m3World* world, int32_t contact)
+{
+    const m3Contacts* contacts = &world->contacts;
+    uint64_t key = m3ContactKey(world, contact);
+    const m3Manifold* own = m3ContactManifold(world, contact);
+    Followed followed = {
+        {(int32_t)(key >> 32), (int32_t)(key & 0xFFFFFFFFu)}, own->normal, {NULL}, 0};
+    if (contact >= contacts->pairCount)
+    {
+        int32_t pair = FirstOf(contacts->pairKeys, contacts->pairCount, key);
+        followed.others[followed.otherCount++] = &contacts->manifolds[pair];
+    }
+    for (int32_t k = FirstOf(contacts->furtherKeys, contacts->furtherCount, key);
+         k < contacts->furtherCount && contacts->furtherKeys[k] == key; ++k)
+    {
+        if (&contacts->furtherManifolds[k] != own && followed.otherCount < M3_MAX_FURTHER)
+        {
+            followed.others[followed.otherCount++] = &contacts->furtherManifolds[k];
+        }
+    }
+    return followed;
+}
+
+static Ahead Look(m3World* world, int32_t contact, float dt, float h)
+{
+    m3Manifold* manifold = m3ContactManifold(world, contact);
+    uint64_t key = m3ContactKey(world, contact);
+    const int32_t shapes[2] = {(int32_t)(key >> 32), (int32_t)(key & 0xFFFFFFFFu)};
     const float straight = 0.001f; // a way along the plane that turns nothing
     const float sameNormal = 1.0f - 1.0e-6f;
     Motion motions[2] = {MotionOf(world, world->shapes.shapeBody[shapes[0]], dt, h),
@@ -270,8 +310,9 @@ static Ahead Look(m3World* world, m3Manifold* manifold, const Followed* followed
     {
         return AHEAD_AS_IT_IS;
     }
+    Followed followed = Follow(world, contact);
     m3Manifold there;
-    Ahead ahead = GoToTheTouch(world, followed, motions, dt, &t, &there);
+    Ahead ahead = GoToTheTouch(world, &followed, motions, dt, &t, &there);
     world->bodies.transforms[motions[0].body] = motions[0].start;
     world->bodies.transforms[motions[1].body] = motions[1].start;
     if (ahead != AHEAD_TURNED)
@@ -286,37 +327,6 @@ static Ahead Look(m3World* world, m3Manifold* manifold, const Followed* followed
     return AHEAD_TURNED;
 }
 
-// What tells a contact from the others of its pair. The pair's first one has
-// none before it.
-static Followed Follow(const m3World* world, int32_t contact)
-{
-    const m3Contacts* contacts = &world->contacts;
-    uint64_t key = m3ContactKey(world, contact);
-    Followed followed = {{(int32_t)(key >> 32), (int32_t)(key & 0xFFFFFFFFu)},
-                         m3ContactManifold(world, contact)->normal,
-                         {NULL},
-                         0};
-    if (contact < contacts->pairCount)
-    {
-        return followed;
-    }
-    int32_t from = 0;
-    for (int32_t to = contacts->pairCount; from < to;)
-    {
-        int32_t middle = from + (to - from) / 2;
-        bool below = contacts->pairKeys[middle] < key;
-        from = below ? middle + 1 : from;
-        to = below ? to : middle;
-    }
-    followed.others[followed.otherCount++] = &contacts->manifolds[from];
-    for (int32_t k = contact - contacts->pairCount - 1;
-         k >= 0 && contacts->furtherKeys[k] == key && followed.otherCount < M3_MAX_FURTHER; --k)
-    {
-        followed.others[followed.otherCount++] = &contacts->furtherManifolds[k];
-    }
-    return followed;
-}
-
 void m3LookAhead(m3World* world, m3ContactConstraint* constraints, int32_t count, float dt, float h)
 {
     // The relax pass follows the last substep's move and looks one substep
@@ -328,9 +338,7 @@ void m3LookAhead(m3World* world, m3ContactConstraint* constraints, int32_t count
         {
             continue;
         }
-        int32_t contact = constraints[i].manifoldIndex;
-        Followed followed = Follow(world, contact);
-        if (Look(world, m3ContactManifold(world, contact), &followed, within, h) == AHEAD_PASSES)
+        if (Look(world, constraints[i].manifoldIndex, within, h) == AHEAD_PASSES)
         {
             constraints[i].aside = true;
         }

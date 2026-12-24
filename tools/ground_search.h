@@ -51,9 +51,16 @@ void SearchCount(SearchTally* tally, double score, bool harm, const char* format
 // must not pass.
 void SearchCheck(m3Result result);
 
+// Worlds that take their steps in SearchSteps. All worlds that live at one
+// time have one def.
 m3World* SearchWorld(const m3WorldDef* def);
 m3BodyId SearchBody(m3World* world, m3BodyType type, m3Pos3 at, m3Quat turn);
 void SearchSteps(m3World* world, int32_t count);
+
+// Steps a world and, after every step, restores its snapshot into a second
+// world, which has to take it, to write the same bytes and to step on to the
+// same hash. Returns what went wrong, or NULL, and the steps taken.
+const char* SearchRestored(m3World* world, const m3WorldDef* def, int32_t count, int32_t* steps);
 
 // A shape def for a moving body: it meets the ground and no other body.
 m3ShapeDef SearchLoose(void);
@@ -66,5 +73,6 @@ SearchScene SearchEdges;    // bodies on an edge or a corner over the borders of
 SearchScene SearchSliding;  // bodies that slide over such floors
 SearchScene SearchPits;     // bodies dropped into pits they fit in
 SearchScene SearchBuried;   // bodies set deep into whole voxel ground
+SearchScene SearchRough;    // fast bodies on rough ground, every step through a snapshot
 
 #endif

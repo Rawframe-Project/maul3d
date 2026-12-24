@@ -75,8 +75,10 @@ static int32_t ClaimTriangle(Claims* claims, const m3MeshData* mesh, int32_t t)
 // shares: the ghosts are the triangles from own on. Asked with the contacts
 // that come before t's, those of a face or nearer ones: the ground under
 // the shape goes on through such an edge, and a second contact on it, with
-// a normal of its own, would only kick the shape. One mesh needs no such
-// rule, as its manifold keeps a single normal.
+// a normal of its own, would only kick the shape. Within one mesh no edge is
+// taken out so, though its contacts may push in several directions: where a
+// shape goes past such an edge, the look ahead leaves the contact aside
+// (contact_ahead.c).
 static uint8_t EdgesHeldByGhosts(const m3MeshData* mesh, const m3MeshCandidate* contacts,
                                  int32_t count, int32_t own, int32_t t)
 {

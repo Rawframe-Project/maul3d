@@ -146,8 +146,7 @@ bool m3FurtherValid(const uint8_t* keys, const uint8_t* manifolds, int32_t count
         for (int32_t k = 1; k <= run; ++k)
         {
             m3Manifold other = ManifoldAt(manifolds, i - k);
-            // The step told them apart before it turned them into the world.
-            if (m3Dot3(m.normal, other.normal) >= M3_ONE_WAY + 0.0001f)
+            if (m3Dot3(m.normal, other.normal) >= M3_ONE_WAY_IN_WORLD)
             {
                 return false;
             }

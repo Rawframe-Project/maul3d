@@ -21,6 +21,10 @@ enum
 // some 8 degrees: nearer ones are one manifold.
 #define M3_ONE_WAY 0.99f
 
+// The bound restore holds them to. A step tells most of them apart in the
+// ground's frame, and turning them into the world's rounds.
+#define M3_ONE_WAY_IN_WORLD 0.9901f
+
 // A further manifold is made where its deepest point is no more apart than
 // this. The first one may be apart by the whole of a contact's reach.
 #define M3_FURTHER_REACH 0.005f

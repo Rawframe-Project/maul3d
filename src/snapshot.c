@@ -536,7 +536,7 @@ static int64_t FurtherTailEnd(const m3World* world, const uint8_t* raw, int64_t 
         memcpy(&first, firsts + (size_t)pair * sizeof(first), sizeof(first));
         memcpy(&normal, manifolds + (size_t)i * sizeof(first) + offsetof(m3Manifold, normal),
                sizeof(normal));
-        if (first.pointCount <= 0 || m3Dot3(first.normal, normal) >= M3_ONE_WAY ||
+        if (first.pointCount <= 0 || m3Dot3(first.normal, normal) >= M3_ONE_WAY_IN_WORLD ||
             m3ManyPieces(types[a]) == m3ManyPieces(types[b]) || (sensors[a] | sensors[b]) != 0)
         {
             return -1;

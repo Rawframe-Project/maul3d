@@ -7,8 +7,8 @@
 // in a thousand; this can. CI compares each group with what it found on main,
 // which tools/ground-search.txt holds.
 //
-// What each group varies, on ground that stands still, does not slope and is
-// not turned:
+// What each group varies, on ground that stands still and, but for rough, does
+// not slope and is not turned:
 //
 //   crossing steps landing resting lines   four tiles of 8 m that meet in a point:
 //       boxes, meshes, height fields and mixtures. Balls and capsules of 5 to
@@ -33,6 +33,12 @@
 //       and all five sliding at 1 to 32 m/s.
 //   pits      the same bodies in pits of 1 to 3 and of 4 to 20 cells.
 //   buried    the same up to 22 cells deep in whole ground.
+//   rough     balls, capsules and boxes at up to 20 m/s on meshes, height
+//             fields and voxels of ridges or random heights, half of them
+//             turned; the bodies meet each other too. Whether they go as they
+//             should is not known there. A fault is a world whose snapshot,
+//             taken after every step, another world refuses, writes back with
+//             other bytes or steps on from to another hash.
 //
 // What none of them asks yet: whether a body comes to rest on one tile without
 // a seam (resting and lines ask only those that do), what a true step takes
@@ -43,6 +49,10 @@
 //
 //   ground_search list                 the groups
 //   ground_search <group> [seed]       one group, with its ten worst bodies
+//   ground_search <group> <seed> restore
+//                                      the same, with every step snapshot and
+//                                      restored into a second world, which
+//                                      must go on to the same bits
 //   ground_search <group> check <file> [seed]
 //                                      the same, and exits 1 when the group
 //                                      is worse than the file allows
@@ -126,8 +136,14 @@ void SearchCheck(m3Result result)
     }
 }
 
+// With `restore`, every step goes through a snapshot (SearchRestored).
+static bool s_restores;
+static m3WorldDef s_def;
+static int64_t s_restored;
+
 m3World* SearchWorld(const m3WorldDef* def)
 {
+    s_def = *def;
     m3World* world;
     SearchCheck(m3CreateWorld(def, &world));
     return world;
@@ -146,6 +162,18 @@ m3BodyId SearchBody(m3World* world, m3BodyType type, m3Pos3 at, m3Quat turn)
 
 void SearchSteps(m3World* world, int32_t count)
 {
+    if (s_restores)
+    {
+        int32_t steps;
+        const char* lost = SearchRestored(world, &s_def, count, &steps);
+        if (lost != NULL)
+        {
+            printf("the snapshot of a step %s\n", lost);
+            exit(3);
+        }
+        s_restored += steps;
+        return;
+    }
     for (int32_t i = 0; i < count; ++i)
     {
         SearchCheck(m3World_Step(world, 1.0f / 60.0f, 4));
@@ -916,7 +944,7 @@ static const Group s_groups[] = {
     {"resting", Resting, 100},   {"lines", OnLines, 100},        {"belts", Belts, 40},
     {"balls", FastBalls, 60},    {"borders", Borders, 150},      {"cavities", SearchCavities, 90},
     {"edges", SearchEdges, 180}, {"sliding", SearchSliding, 90}, {"pits", SearchPits, 90},
-    {"buried", SearchBuried, 5},
+    {"buried", SearchBuried, 5}, {"rough", SearchRough, 240},
 };
 
 #define GROUPS ((int32_t)(sizeof(s_groups) / sizeof(s_groups[0])))
@@ -1023,6 +1051,10 @@ static int RunGroup(const Group* group, uint64_t seed, const char* path)
     {
         printf("  %s%s\n", tally.worst[i].score >= 1.0e6 ? "HARM " : "", tally.worst[i].what);
     }
+    if (s_restores)
+    {
+        printf("%s: %lld steps restored\n", group->name, (long long)s_restored);
+    }
     return path != NULL ? Compare(&tally, &limits, group->name, seed) : 0;
 }
 
@@ -1076,7 +1108,7 @@ int main(int argc, char** argv)
         return 0;
     }
     bool check = (argc == 4 || argc == 5) && strcmp(argv[2], "check") == 0;
-    for (int32_t i = 0; i < GROUPS && argc >= 2 && (check || argc <= 3); ++i)
+    for (int32_t i = 0; i < GROUPS && argc >= 2 && (check || argc <= 4); ++i)
     {
         if (strcmp(argv[1], s_groups[i].name) == 0)
         {
@@ -1084,12 +1116,13 @@ int main(int argc, char** argv)
             {
                 return MeasureGroup(&s_groups[i]);
             }
-            const char* given = check && argc == 5 ? argv[4] : !check && argc == 3 ? argv[2] : "1";
+            s_restores = argc == 4 && strcmp(argv[3], "restore") == 0 && !check;
+            const char* given = check && argc == 5 ? argv[4] : !check && argc >= 3 ? argv[2] : "1";
             uint64_t seed = strtoull(given, NULL, 10);
             return RunGroup(&s_groups[i], seed, check ? argv[3] : NULL);
         }
     }
     printf("usage: ground_search list | <group> [seed] | <group> check <file> [seed] | "
-           "<group> measure\n");
+           "<group> <seed> restore | <group> measure\n");
     return 2;
 }
