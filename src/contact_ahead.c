@@ -391,9 +391,11 @@ static void Hold(Pair* pair, const m3Manifold* contact, float t)
     }
     for (int32_t k = 0; k < pair->count; ++k)
     {
-        if (pair->turns[k] && m3Dot3(pair->old[k].normal, contact->normal) >= sameNormal)
+        // It did not turn. The little it did may matter to another holder.
+        if (pair->turns[k] && m3Dot3(pair->old[k].normal, contact->normal) >= sameNormal &&
+            InDirection(pair, pair->old[k].normal) < 0)
         {
-            holder.contact = pair->old[k]; // it did not turn
+            holder.contact = pair->old[k];
             holder.place = k;
         }
     }
@@ -470,8 +472,8 @@ static int32_t ContactsAfter(const Pair* pair, float t, m3Manifold ways[MAX_WAYS
     return ways[0].pointCount > 0 ? 1 + further.count : 0;
 }
 
-// Of the contacts that nothing holds yet the nearest, or -1, and when the
-// first of them meets its plane.
+// The nearest contact that is not held yet and has a place or joins one, or
+// -1, and when the first of them meets its plane.
 static int32_t NearestFree(const Pair* pair, const m3Manifold* ways, int32_t count, float t,
                            float* meets)
 {
@@ -480,7 +482,8 @@ static int32_t NearestFree(const Pair* pair, const m3Manifold* ways, int32_t cou
     *meets = FLT_MAX;
     for (int32_t w = 0; w < count; ++w)
     {
-        if (IsHeld(pair, &ways[w], t))
+        bool place = pair->held < pair->room || InDirection(pair, ways[w].normal) >= 0;
+        if (!place || IsHeld(pair, &ways[w], t))
         {
             continue;
         }
@@ -513,16 +516,18 @@ static void HoldTheRest(Pair* pair)
     }
     float more;
     int32_t next = NearestFree(pair, ways, found, pair->dt, &more);
-    while (next >= 0 && pair->held < pair->room)
+    while (next >= 0)
     {
         Hold(pair, &ways[next], pair->dt);
         ways[next] = ways[--found];
         next = NearestFree(pair, ways, found, pair->dt, &more);
     }
-    if (next >= 0 && pair->room < MAX_WAYS)
+    bool left = false;
+    for (int32_t w = 0; w < found && pair->room < MAX_WAYS; ++w)
     {
-        pair->world->contacts.furtherDropped += 1; // the table is full
+        left = left || !IsHeld(pair, &ways[w], pair->dt);
     }
+    pair->world->contacts.furtherDropped += left ? 1 : 0; // the table is full
 }
 
 // Whether a contact is set aside for a face of its own ground. Where another
@@ -594,10 +599,9 @@ static void HoldTheSunken(Pair* pair)
 }
 
 // Follows the pair from time t to where its shapes meet, plane by plane, until
-// it has no place left or the step is over. Shapes do not reach each other
-// before they reach a plane between them, so no look goes past a touch but
-// where a body turns. False where that happened: what is met after it is not
-// known.
+// the step is over, or a pair of two convex shapes has its one contact. Shapes do not reach each
+// other before they reach a plane between them, so no look goes past a touch but where a body
+// turns. False where that happened: what is met after it is not known.
 M3_NODISCARD static bool Follow(Pair* pair, float t)
 {
     const float touch = 0.0002f; // closer than this they have met
@@ -605,7 +609,8 @@ M3_NODISCARD static bool Follow(Pair* pair, float t)
     m3Manifold ways[MAX_WAYS];
     int32_t found = ContactsAfter(pair, t, ways);
     int32_t look = 0;
-    for (int32_t all = 0; all < LOOKS * pair->room && pair->held < pair->room; ++all)
+    for (int32_t all = 0; all < LOOKS * pair->room && (pair->many || pair->held < pair->room);
+         ++all)
     {
         float more;
         int32_t next = NearestFree(pair, ways, found, t, &more);

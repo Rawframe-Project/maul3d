@@ -474,9 +474,8 @@ M3_NODISCARD static bool HoldsFurther(const m3World* world, const uint8_t* raw)
         prefix + m3StateFieldAt(world, offsetof(m3World, voxels.voxelPool.alive)));
 }
 
-// The further manifolds: a table a step can have left, whose every entry
-// belongs to a pair that touches ground in many pieces, solid on both sides,
-// and pushes another way than the pair's first manifold.
+// Where the table of further manifolds ends, or -1 for one no step can have
+// left.
 static int64_t FurtherTailEnd(const m3World* world, const uint8_t* raw, int64_t size,
                               int64_t cursor)
 {
@@ -490,59 +489,17 @@ static int64_t FurtherTailEnd(const m3World* world, const uint8_t* raw, int64_t 
     {
         return -1;
     }
-    const uint8_t* table = raw + cursor;
-    int32_t room = world->contacts.furtherCapacity;
-    int32_t count;
-    memcpy(&count, table, 4);
-    const uint8_t* keys = table + 4;
-    const uint8_t* manifolds = keys + (size_t)room * sizeof(uint64_t);
-    if (count < 0 || count > room || !m3FurtherValid(keys, manifolds, count, room))
-    {
-        return -1;
-    }
-    const uint8_t* pairKeys = prefix + m3StateFieldAt(world, offsetof(m3World, contacts.pairKeys));
-    const uint8_t* firsts = prefix + m3StateFieldAt(world, offsetof(m3World, contacts.manifolds));
-    const uint8_t* types = prefix + m3StateFieldAt(world, offsetof(m3World, shapes.shapeType));
-    const uint8_t* sensors = prefix + m3StateFieldAt(world, offsetof(m3World, shapes.shapeSensor));
-    int32_t pairCount;
-    memcpy(&pairCount, prefix + m3StateFieldAt(world, offsetof(m3World, contacts.pairCount)), 4);
-    if (count > m3FurtherRoom(&world->contacts, pairCount))
-    {
-        return -1;
-    }
-    int32_t pair = 0;
-    for (int32_t i = 0; i < count; ++i)
-    {
-        uint64_t key;
-        uint64_t pairKey = 0;
-        memcpy(&key, keys + (size_t)i * sizeof(key), sizeof(key));
-        // Both lists ascend, so one walk finds every pair.
-        for (; pair < pairCount; ++pair)
-        {
-            memcpy(&pairKey, pairKeys + (size_t)pair * sizeof(pairKey), sizeof(pairKey));
-            if (pairKey >= key)
-            {
-                break;
-            }
-        }
-        if (pair == pairCount || pairKey != key)
-        {
-            return -1;
-        }
-        size_t a = (size_t)(key >> 32); // below the capacity, as the pair's key is
-        size_t b = (size_t)(key & 0xFFFFFFFFu);
-        m3Manifold first;
-        m3Vec3 normal;
-        memcpy(&first, firsts + (size_t)pair * sizeof(first), sizeof(first));
-        memcpy(&normal, manifolds + (size_t)i * sizeof(first) + offsetof(m3Manifold, normal),
-               sizeof(normal));
-        if (first.pointCount <= 0 || m3Dot3(first.normal, normal) >= M3_ONE_WAY_IN_WORLD ||
-            m3ManyPieces(types[a]) == m3ManyPieces(types[b]) || (sensors[a] | sensors[b]) != 0)
-        {
-            return -1;
-        }
-    }
-    return cursor + bytes;
+    m3FurtherTable table;
+    memcpy(&table.count, raw + cursor, 4);
+    table.keys = raw + cursor + 4;
+    table.manifolds = table.keys + (size_t)world->contacts.furtherCapacity * sizeof(uint64_t);
+    memcpy(&table.pairCount, prefix + m3StateFieldAt(world, offsetof(m3World, contacts.pairCount)),
+           4);
+    table.pairKeys = prefix + m3StateFieldAt(world, offsetof(m3World, contacts.pairKeys));
+    table.firsts = prefix + m3StateFieldAt(world, offsetof(m3World, contacts.manifolds));
+    table.types = prefix + m3StateFieldAt(world, offsetof(m3World, shapes.shapeType));
+    table.sensors = prefix + m3StateFieldAt(world, offsetof(m3World, shapes.shapeSensor));
+    return m3FurtherValid(world, &table) ? cursor + bytes : -1;
 }
 
 M3_NODISCARD static bool TailFits(const m3World* world, const uint8_t* raw, int64_t size,

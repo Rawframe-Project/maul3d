@@ -96,11 +96,28 @@ void m3FurtherClear(m3World* world, int32_t from, int32_t to);
 // Drops what a shape's pairs hold, when it goes.
 void m3FurtherForget(m3World* world, int32_t shape);
 
-// Whether a table read from a snapshot is one a step can have left, past
-// what its pairs say: count entries in the order of their pairs, at most
-// M3_MAX_FURTHER of one, each a finite touching manifold, and nothing
-// behind them. Neither array need be aligned.
-M3_NODISCARD bool m3FurtherValid(const uint8_t* keys, const uint8_t* manifolds, int32_t count,
-                                 int32_t capacity);
+// A table of further manifolds and what its world says of their pairs, as
+// bytes, since those of a snapshot need not be aligned.
+typedef struct m3FurtherTable
+{
+    const uint8_t* keys;
+    const uint8_t* manifolds;
+    int32_t count;
+    int32_t pairCount;
+    const uint8_t* pairKeys;
+    const uint8_t* firsts; // the pairs' own manifolds
+    const uint8_t* types;
+    const uint8_t* sensors;
+} m3FurtherTable;
+
+// Whether a table is one a step can have left in a world of these
+// capacities: entries in the order of their pairs, at most M3_MAX_FURTHER of
+// one, each a finite touching manifold of a pair that touches ground in many
+// pieces, solid on both sides, and pushes another way than the pair's
+// others; and nothing behind them. The pairs' keys are in range and ascend.
+M3_NODISCARD bool m3FurtherValid(const m3World* world, const m3FurtherTable* table);
+
+// The same of the world's own table: a step leaves what a restore takes.
+M3_NODISCARD bool m3FurtherIntact(const m3World* world);
 
 #endif // MAUL3D_SRC_FURTHER_H

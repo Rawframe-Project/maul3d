@@ -501,6 +501,7 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
     // No take ran short, those with a fallback included: the scratch the
     // world was created with covers a step.
     M3_ASSERT(world->scratch.overflow == 0);
+    M3_ASSERT(m3FurtherIntact(world));
     return m3_success;
 }
 

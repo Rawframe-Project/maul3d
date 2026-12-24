@@ -539,6 +539,69 @@ static void TestKerbBeforeWall(void)
     m3DestroyWorld(twin);
 }
 
+// A ridge along z of 2 cm with sides of 45 degrees.
+static void PutRidge(m3Vec3* vertices, uint16_t* indices, int32_t ridge, m3Vec3 top)
+{
+    static const uint16_t side[12] = {0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5};
+    for (int32_t k = 0; k < 6; ++k)
+    {
+        float out = 0.005f * (float)(k / 2 - 1);
+        vertices[6 * ridge + k] =
+            (m3Vec3){top.x + out, top.y - fabsf(out), top.z + (k % 2 == 0 ? -0.01f : 0.01f)};
+    }
+    for (int32_t k = 0; k < 12; ++k)
+    {
+        indices[12 * ridge + k] = (uint16_t)(6 * ridge + side[k]);
+    }
+}
+
+// A capsule that comes down on two ridges whose directions are 7.95 degrees
+// apart, so it has one contact, and 8.12 as it meets them. The second one
+// stands as it did, and with its old direction it would be too near to the
+// first: restore refused what the step left.
+static void TestTurnsApartOnTheWay(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    def.bodyCapacity = 2;
+    def.shapeCapacity = 2;
+    m3World* world = NewWorld(&def);
+    m3World* twin = NewWorld(&def);
+    m3Vec3 vertices[12];
+    uint16_t indices[24];
+    PutRidge(vertices, indices, 0, (m3Vec3){0.0f, 0.0f, 0.3f});
+    PutRidge(vertices, indices, 1, (m3Vec3){-0.013907f, 0.000916f, -0.3f});
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    NewMeshShape(world, NewBody(world, &bd), &sd, vertices, 12, indices, 8);
+    bd.type = m3_dynamicBody;
+    m3BodyId body = NewBody(world, &bd);
+    m3Capsule round = {{0.0f, 0.0f, -0.3f}, {0.0f, 0.0f, 0.3f}, 0.1f};
+    NewCapsuleShape(world, body, &sd, &round);
+    int64_t size = m3World_GetSnapshotSize(world);
+    void* bytes = malloc((size_t)size);
+    bool taken = bytes != NULL;
+    bool both = true;
+    // The case of the review, and falls beside it.
+    for (int32_t i = 0; i < 400 && taken; ++i)
+    {
+        double aside = 0.000002 * (double)(i % 20);
+        float turn = -0.1667f + 0.002f * (float)(i / 20);
+        m3Body_SetTransform(world, body, (m3Pos3){aside, 0.1005, 0.0},
+                            (m3Quat){0.0f, 0.0f, 0.0f, 1.0f});
+        m3Body_SetLinearVelocity(world, body, (m3Vec3){0.0f, -0.425f, 0.0f});
+        m3Body_SetAngularVelocity(world, body, (m3Vec3){turn, -0.4f, 0.0f});
+        StepN(world, 1);
+        both = both && world->contacts.furtherCount == 1;
+        taken = Snapshot(world, bytes, size) == size && Restore(twin, bytes, size) &&
+                m3World_Hash(world) == m3World_Hash(twin);
+    }
+    CHECK(both, "the capsule is held by both ridges");
+    CHECK(taken, "a world takes its own snapshot");
+    free(bytes);
+    m3DestroyWorld(world);
+    m3DestroyWorld(twin);
+}
+
 // A ball that falls on three ridges 1 cm apart, all one mesh. As the step begins
 // it has a contact with the outer two, and it meets the middle one, whose
 // direction lies between theirs and within 8 degrees of both. Neither may leave
@@ -637,6 +700,7 @@ int main(void)
     TestLeansOnAStep();
     TestPassesTheRim();
     TestKerbBeforeWall();
+    TestTurnsApartOnTheWay();
     TestBetweenTwoDirections();
     TestFloorBesideWall();
     if (s_failures == 0)
