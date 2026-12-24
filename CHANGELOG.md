@@ -7,6 +7,15 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.9.1](https://github.com/Rawframe-Project/maul3d/compare/v1.9.0...v1.9.1) (2026-12-24)
+
+
+### Fixed
+
+* **collision:** a height field pair keeps under 48 KiB of stack ([#598](https://github.com/Rawframe-Project/maul3d/issues/598)) ([9da7d65](https://github.com/Rawframe-Project/maul3d/commit/9da7d658d4799a122d181ffba55774d58d0ee173))
+* **voxel:** a body on several boxes is held by all of them ([#592](https://github.com/Rawframe-Project/maul3d/issues/592)) ([ff0493c](https://github.com/Rawframe-Project/maul3d/commit/ff0493c7df599284541cc563fb86559bee437460))
+* **voxel:** what a cut takes away wakes the bodies on it ([#596](https://github.com/Rawframe-Project/maul3d/issues/596)) ([75a63cb](https://github.com/Rawframe-Project/maul3d/commit/75a63cb555dfc6c6738043977420caa0d7fed835))
+
 ## [1.9.0](https://github.com/Rawframe-Project/maul3d/compare/v1.8.9...v1.9.0) (2026-12-23)
 
 In this release a game can float its bodies on water it makes itself, and
