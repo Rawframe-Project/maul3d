@@ -48,11 +48,12 @@ without evaluating the condition.
 Every CI cell is a CMake preset in `CMakePresets.json`: a configure, a
 build and a test preset of the same name, built in `out/<preset>`.
 `linux-clang-20-asan` is a Debug build on the scalar backend with the
-sanitizers and the assertions on; `linux-clang-20-tsan` is a Debug build
-with ThreadSanitizer; `linux-shared` builds the shared library with the
-package test; `linux-i686-gcc-14` and `linux-i686-clang-20` build for
-32-bit x86. Each suite is one executable and one CTest test, labeled with
-its name:
+sanitizers and the assertions on, which CI runs in two halves,
+`linux-clang-20-asan-slow` and `linux-clang-20-asan-rest`;
+`linux-clang-20-tsan` is a Debug build with ThreadSanitizer;
+`linux-shared` builds the shared library with the package test;
+`linux-i686-gcc-14` and `linux-i686-clang-20` build for 32-bit x86. Each
+suite is one executable and one CTest test, labeled with its name:
 
 ```sh
 cmake --preset linux-clang-20-asan

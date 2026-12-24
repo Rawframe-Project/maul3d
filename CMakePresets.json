@@ -77,6 +77,16 @@
       }
     },
     {
+      "name": "linux-clang-20-asan-slow",
+      "displayName": "The slow half of the suites on linux-clang-20-asan",
+      "inherits": "linux-clang-20-asan"
+    },
+    {
+      "name": "linux-clang-20-asan-rest",
+      "displayName": "All other suites on linux-clang-20-asan",
+      "inherits": "linux-clang-20-asan"
+    },
+    {
       "name": "linux-clang-20-tsan",
       "displayName": "Clang 20, ThreadSanitizer, assertions on",
       "inherits": [
@@ -243,6 +253,14 @@
       "configurePreset": "linux-clang-20-asan"
     },
     {
+      "name": "linux-clang-20-asan-slow",
+      "configurePreset": "linux-clang-20-asan-slow"
+    },
+    {
+      "name": "linux-clang-20-asan-rest",
+      "configurePreset": "linux-clang-20-asan-rest"
+    },
+    {
       "name": "linux-clang-20-tsan",
       "configurePreset": "linux-clang-20-tsan"
     },
@@ -335,6 +353,34 @@
       "name": "linux-clang-20-asan",
       "inherits": "base",
       "configurePreset": "linux-clang-20-asan"
+    },
+    {
+      "name": "asan-halves",
+      "hidden": true,
+      "inherits": "base",
+      "environment": {
+        "MAUL3D_SLOW_SUITES": "hardening|heightfield|hf_seam|seams|solver|voxel"
+      }
+    },
+    {
+      "name": "linux-clang-20-asan-slow",
+      "inherits": "asan-halves",
+      "configurePreset": "linux-clang-20-asan-slow",
+      "filter": {
+        "include": {
+          "label": "^($env{MAUL3D_SLOW_SUITES})$"
+        }
+      }
+    },
+    {
+      "name": "linux-clang-20-asan-rest",
+      "inherits": "asan-halves",
+      "configurePreset": "linux-clang-20-asan-rest",
+      "filter": {
+        "exclude": {
+          "label": "^(bench|$env{MAUL3D_SLOW_SUITES})$"
+        }
+      }
     },
     {
       "name": "linux-clang-20-tsan",
