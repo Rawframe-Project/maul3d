@@ -59,10 +59,13 @@ static int32_t NextBit(const uint64_t* bits, int32_t words, int32_t k)
     return -1;
 }
 
-void m3DenseBegin(m3DenseManifold* dense)
+void m3DenseBegin(m3DenseManifold* dense, const m3GroundMotion* motion)
 {
     memset(dense, 0, sizeof(*dense));
     memset(dense->key, 0xFF, sizeof(dense->key));
+    dense->motion = motion;
+    dense->deepestThen = FLT_MAX;
+    dense->highest = -FLT_MAX;
 }
 
 static void SeeAlong(m3DenseManifold* dense, m3Vec3 normal)
@@ -94,6 +97,9 @@ static void OfferNormal(m3DenseManifold* dense, const m3TriManifold* local, int3
     for (int32_t p = 0; p < local->pointCount; ++p)
     {
         float sep = local->separation[p];
+        dense->deepestThen =
+            m3MinF(dense->deepestThen,
+                   m3SeparationThen(dense->motion, local->point[p], local->normal, sep));
         if (dense->found &&
             (sep > dense->deepest || (sep == dense->deepest && key >= dense->deepestKey)))
         {
@@ -135,11 +141,17 @@ static void OfferContact(m3DenseManifold* dense, const m3TriManifold* local, int
         float a = 0.707106781f * (x + y);
         float b = 0.707106781f * (x - y);
         const float out[M3_DENSE_WAYS] = {x, a, y, -b, -x, -a, -y, b};
-        for (int32_t k = 0; k < M3_DENSE_WAYS; ++k)
+        float then =
+            m3SeparationThen(dense->motion, local->point[p], local->normal, local->separation[p]);
+        bool carries = then <= m3CarriesUpTo(dense->deepestThen);
+        dense->highest = carries ? m3MaxF(dense->highest, then) : dense->highest;
+        for (int32_t k = 0; k < (carries ? 2 : 1) * M3_DENSE_WAYS; ++k)
         {
-            if (out[k] >= dense->score[k] || dense->key[k] < 0)
+            int32_t place = k < M3_DENSE_WAYS ? k : k + 1;
+            float score = out[k % M3_DENSE_WAYS];
+            if (score >= dense->score[place] || dense->key[place] < 0)
             {
-                OfferPoint(dense, k, out[k], local, p, pointKey, material);
+                OfferPoint(dense, place, score, local, p, pointKey, material);
             }
         }
     }
@@ -179,8 +191,12 @@ bool m3DenseAgain(m3DenseManifold* dense)
             OfferContact(dense, &nearest->local, nearest->key, nearest->material);
         }
     }
-    // A quarter of a degree moves no corner of the patch.
-    bool again = dense->found && !dense->settled && m3Dot3(dense->seen, dense->normal) < 0.99999f;
+    // A quarter of a degree moves no corner of the patch. A point that was
+    // taken for one that carries, before a deeper one came, may have kept a
+    // true one out.
+    bool again = dense->found && !dense->settled &&
+                 (m3Dot3(dense->seen, dense->normal) < 0.99999f ||
+                  dense->highest > m3CarriesUpTo(dense->deepestThen));
     if (again)
     {
         dense->settled = true;
@@ -488,16 +504,16 @@ void m3DenseAddWindow(m3DenseManifold* dense, const m3DenseSurface* surface)
     AddSurface(dense, surface, words, (surface->mesh->triangleCount + 63) / 64);
 }
 
-int32_t m3DensePoints(const m3DenseManifold* dense, m3Vec3 point[M3_DENSE_WAYS + 1],
-                      float sep[M3_DENSE_WAYS + 1], uint16_t id[M3_DENSE_WAYS + 1],
-                      uint16_t material[M3_DENSE_WAYS + 1])
+int32_t m3DensePoints(const m3DenseManifold* dense, m3Vec3 point[M3_DENSE_PLACES],
+                      float sep[M3_DENSE_PLACES], uint16_t id[M3_DENSE_PLACES],
+                      uint16_t material[M3_DENSE_PLACES])
 {
     int32_t count = 0;
     int32_t taken = -1;
     for (;;)
     {
         int32_t next = -1;
-        for (int32_t k = 0; k <= M3_DENSE_WAYS; ++k)
+        for (int32_t k = 0; k < M3_DENSE_PLACES; ++k)
         {
             if (dense->key[k] > taken && (next < 0 || dense->key[k] < dense->key[next]))
             {

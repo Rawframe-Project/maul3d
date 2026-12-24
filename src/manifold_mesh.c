@@ -273,7 +273,9 @@ static void WriteMeshManifold(const m3World* world, m3Manifold* fresh, const Mes
     const float* sep = from->sep;
     const uint16_t* id = from->id;
     int32_t kept[M3_MANIFOLD_MAX_POINTS];
-    int32_t keptCount = m3ReduceContactPoints(point, sep, from->count, normal, kept);
+    m3GroundMotion motion =
+        m3MotionOverGround(world, xfM, world->shapes.shapeBody[pair->otherShape]);
+    int32_t keptCount = m3ReduceGroundPoints(point, sep, from->count, normal, &motion, kept);
     for (int32_t a = 0; a < keptCount; ++a)
     {
         for (int32_t b = a + 1; b < keptCount; ++b)
@@ -366,10 +368,10 @@ static void EmitMeshManifold(const m3World* world, m3Manifold* fresh, const m3Me
 static void EmitDense(const m3World* world, m3Manifold* fresh, const MeshPair* pair,
                       const m3DenseManifold* dense)
 {
-    m3Vec3 point[M3_DENSE_WAYS + 1];
-    float sep[M3_DENSE_WAYS + 1];
-    uint16_t id[M3_DENSE_WAYS + 1];
-    uint16_t material[M3_DENSE_WAYS + 1];
+    m3Vec3 point[M3_DENSE_PLACES];
+    float sep[M3_DENSE_PLACES];
+    uint16_t id[M3_DENSE_PLACES];
+    uint16_t material[M3_DENSE_PLACES];
     int32_t n = m3DensePoints(dense, point, sep, id, material);
     if (n > 0)
     {
@@ -381,8 +383,10 @@ static void EmitDense(const m3World* world, m3Manifold* fresh, const MeshPair* p
 static void WeldDense(const m3World* world, m3Manifold* fresh, const MeshPair* pair,
                       const m3DenseSurface* surface)
 {
+    m3GroundMotion motion =
+        m3MotionOverGround(world, pair->xfM, world->shapes.shapeBody[pair->otherShape]);
     m3DenseManifold dense;
-    m3DenseBegin(&dense);
+    m3DenseBegin(&dense, &motion);
     do
     {
         if (surface->hf != NULL)
@@ -534,8 +538,10 @@ static void WeldWindows(const m3World* world, m3Manifold* fresh, const MeshPair*
     const int32_t step = M3_HF_WINDOW - 2;
     int32_t across = (range.x1 - range.x0) / step + 1;
     int32_t count = across * ((range.z1 - range.z0) / step + 1);
+    m3GroundMotion motion =
+        m3MotionOverGround(world, pair->xfM, world->shapes.shapeBody[pair->otherShape]);
     m3DenseManifold dense;
-    m3DenseBegin(&dense);
+    m3DenseBegin(&dense, &motion);
     do
     {
         for (int32_t k = 0; k < count; ++k)

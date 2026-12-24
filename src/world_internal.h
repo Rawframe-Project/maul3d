@@ -51,7 +51,7 @@ static inline int32_t m3CellFromF(float f, float nanPark)
 // integration order, constants). It is part of the snapshot config hash,
 // so a snapshot from another behavior revision is refused instead of
 // silently diverging.
-#define M3_SOLVER_REV 46
+#define M3_SOLVER_REV 47
 
 // Def cookies: a def that did not come from its m3Default*Def factory
 // is rejected loudly (the Maul2D pattern).
@@ -1152,7 +1152,8 @@ typedef struct m3World
     void* preSolveContext;
     // Per-step scratch, never snapshotted.
     m3Stack scratch;
-    float lastInvH; // last step's substep invH: readback scale,
+    float stepLength; // of the step now running, for the collision pass; 0 before the first
+    float lastInvH;   // last step's substep invH: readback scale,
     // Observer tail: profile and step statistics. NEVER
     // snapshot blocks, NEVER hash inputs; the walker and the hash
     // enumerate arrays explicitly and skip this region by design.

@@ -21,6 +21,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int NearF(float a, float b, float tol)
@@ -365,6 +366,150 @@ static void TestReducePicks(void)
     }
 }
 
+// The points of a small plate and of the floor a step below it, out to the
+// corners of a crate: under a crate at rest those of the plate are picked,
+// and under one that comes down so fast that all close within the step the
+// widest four, the deepest among them.
+static void TestGroundPicks(void)
+{
+    const m3Vec3 points[8] = {{0.02f, 0.0f, 0.02f},    {0.02f, 0.0f, -0.02f},
+                              {-0.02f, 0.0f, 0.02f},   {-0.02f, 0.0f, -0.02f},
+                              {0.04f, -0.01f, 0.04f},  {0.04f, -0.01f, -0.04f},
+                              {-0.04f, -0.01f, 0.04f}, {-0.04f, -0.01f, -0.04f}};
+    const float level[8] = {0.0f, 0.0f, 0.0001f, 0.0f, 0.01f, 0.01f, 0.01f, 0.01f};
+    const m3Vec3 up = {0.0f, 1.0f, 0.0f};
+    int32_t out[M3_MANIFOLD_MAX_POINTS];
+    m3GroundMotion motion = {{0.0f, 0.04f, 0.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}};
+    int32_t n = m3ReduceGroundPoints(points, level, 8, up, &motion, out);
+    CHECK(n == 4 && out[3] == 3, "a crate at rest is held by the plate");
+    motion.way.y = 0.02f;
+    n = m3ReduceGroundPoints(points, level, 8, up, &motion, out);
+    CHECK(n == 4 && out[3] == 3, "and one that leaves it");
+    motion.way.y = -0.02f;
+    n = m3ReduceGroundPoints(points, level, 8, up, &motion, out);
+    CHECK(n == 4 && out[0] == 0 && out[1] >= 4, "one that lands is held where it is widest");
+    // Turned about z it goes down on the side of x, where the floor's corners
+    // close: two of them hold it there.
+    motion.way.y = 0.0f;
+    motion.turn.z = -0.3f;
+    n = m3ReduceGroundPoints(points, level, 8, up, &motion, out);
+    CHECK(n == 4 && out[2] == 4 && out[3] == 5, "one that tips is caught on that side");
+    // Points in the ground carry, however deep the deepest is.
+    const float sunk[8] = {-0.02f, -0.001f, -0.002f, -0.003f, 0.01f, 0.01f, 0.01f, 0.01f};
+    motion.turn.z = 0.0f;
+    n = m3ReduceGroundPoints(points, sunk, 8, up, &motion, out);
+    CHECK(n == 4 && out[3] == 3, "every point in the ground carries");
+}
+
+// A crate of 8 cm on a plate of 4 by 4 cm in a floor of 9 by 9 samples 2 cm
+// apart, as a mesh and as a height field. The floor is within a contact's
+// reach.
+static m3World* CrateOnPlate(bool mesh, float high, m3Vec3 gravity, bool sleep, m3BodyId* crate)
+{
+    static float heights[9 * 9];
+    for (int32_t i = 0; i < 9 * 9; ++i)
+    {
+        int32_t x = i % 9;
+        int32_t z = i / 9;
+        heights[i] = x >= 3 && x <= 5 && z >= 3 && z <= 5 ? high : 0.0f;
+    }
+    m3WorldDef def = m3DefaultWorldDef();
+    def.bodyCapacity = 2;
+    def.shapeCapacity = 2;
+    def.enableSleep = sleep;
+    def.gravity = gravity;
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3BodyId floor = NewBody(world, &bd);
+    m3ShapeId ground = mesh ? NewHeightFieldMeshShape(world, floor, &sd, heights, 9, 9, 0.02f)
+                            : NewHeightFieldShape(world, floor, &sd, heights, 9, 9, 0.02f);
+    CHECK(m3Shape_IsValid(world, ground), "the plate is made");
+    bd.type = m3_dynamicBody;
+    bd.position = (m3Pos3){0.081, (double)high + 0.041, 0.08};
+    *crate = NewBody(world, &bd);
+    NewBoxShape(world, *crate, &sd, (m3Vec3){0.04f, 0.04f, 0.04f});
+    return world;
+}
+
+// How fast the crate turns at most in the last half second of a second and a
+// half. It lies on the plate and is not held by the floor. The ground may
+// lean: gravity does.
+static float TurnOnPlate(bool mesh, float high, m3Vec3 gravity, int32_t hertz)
+{
+    m3BodyId crate;
+    m3World* world = CrateOnPlate(mesh, high, gravity, false, &crate);
+    float most = 0.0f;
+    for (int32_t i = 0; i < hertz * 3 / 2; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / (float)hertz, 4);
+        most = i < hertz ? 0.0f : m3MaxF(most, m3Length3(m3Body_GetAngularVelocity(world, crate)));
+    }
+    m3DestroyWorld(world);
+    return most;
+}
+
+static void TestCrateOnPlateLiesStill(void)
+{
+    const m3Vec3 down = {0.0f, -10.0f, 0.0f};
+    CHECK(TurnOnPlate(true, 0.005f, down, 60) < 0.1f, "still on a low plate of a mesh");
+    CHECK(TurnOnPlate(true, 0.015f, down, 60) < 0.1f, "still on a high one");
+    CHECK(TurnOnPlate(false, 0.01f, down, 60) < 0.1f, "still on one of a height field");
+    // 20 degrees: the center is over the plate still, though not along the
+    // normal of the ground.
+    CHECK(TurnOnPlate(true, 0.01f, (m3Vec3){3.64f, -10.0f, 0.0f}, 60) < 0.2f,
+          "and on a plate that leans");
+    // In a step gravity alone would close the 5 mm down to the floor.
+    CHECK(TurnOnPlate(true, 0.005f, down, 30) < 0.2f, "still at 30 steps a second");
+    CHECK(TurnOnPlate(true, 0.005f, (m3Vec3){0.0f, -40.0f, 0.0f}, 60) < 0.4f,
+          "still under four times the weight");
+}
+
+// A crate sleeps on a plate, then gravity or the length of the step changes,
+// which wakes nothing. A world restored from there builds the pair anew where
+// the first keeps it, and both go on alike.
+static void SleeperRestores(bool mesh, m3Vec3 gravity, float dt)
+{
+    m3BodyId crate;
+    m3World* world = CrateOnPlate(mesh, 0.005f, (m3Vec3){0.0f, -10.0f, 0.0f}, true, &crate);
+    for (int32_t i = 0; i < 180; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    }
+    CHECK(!m3Body_IsAwake(world, crate), "the crate sleeps on the plate");
+    m3World_SetGravity(world, gravity);
+    int64_t size = m3World_GetSnapshotSize(world);
+    void* snap = malloc((size_t)size);
+    m3BodyId other;
+    m3World* twin = CrateOnPlate(mesh, 0.005f, gravity, true, &other);
+    int64_t wrote = 0;
+    CHECK(snap != NULL && m3World_Snapshot(world, snap, size, &wrote) == m3_success &&
+              m3World_Restore(twin, snap, wrote) == m3_success,
+          "the world is taken over");
+    bool same = true;
+    for (int32_t i = 0; i < 10; ++i)
+    {
+        (void)m3World_Step(world, dt, 4);
+        (void)m3World_Step(twin, dt, 4);
+        same = same && m3World_Hash(world) == m3World_Hash(twin);
+    }
+    CHECK(same, "and goes on to the bit");
+    free(snap);
+    m3DestroyWorld(twin);
+    m3DestroyWorld(world);
+}
+
+static void TestSleeperOnPlateRestores(void)
+{
+    const m3Vec3 down = {0.0f, -10.0f, 0.0f};
+    for (int32_t mesh = 0; mesh < 2; ++mesh)
+    {
+        SleeperRestores(mesh != 0, (m3Vec3){0.0f, -40.0f, 0.0f}, 1.0f / 60.0f);
+        SleeperRestores(mesh != 0, down, 1.0f / 20.0f);
+        SleeperRestores(mesh != 0, down, 1.0f / 240.0f);
+    }
+}
+
 // Points that are not finite fail every comparison the reduction makes;
 // each pick must still index the patch.
 static void TestReducePicksNotFinite(void)
@@ -593,6 +738,9 @@ int main(void)
     TestWarmStartCarry();
     TestFallbackSolves();
     TestReducePicks();
+    TestGroundPicks();
+    TestCrateOnPlateLiesStill();
+    TestSleeperOnPlateRestores();
     TestReducePicksNotFinite();
     if (s_failures == 0)
     {

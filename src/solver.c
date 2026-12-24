@@ -426,6 +426,7 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
     memset(&prof, 0, sizeof(prof));
     double tStep = m3NowMs();
 
+    world->stepLength = dt;
     m3StackReset(&world->scratch);
     int32_t oldCount = StashPairs(world);
     const uint64_t* oldKeys = world->contacts.stashPairKeys;

@@ -43,11 +43,34 @@ static float TurnAlong(m3Vec3 a, m3Vec3 b, m3Vec3 c, m3Vec3 n)
     return m3Dot3(m3Cross3(m3Sub3(b, a), m3Sub3(c, a)), n);
 }
 
+// How much the places of a contact's points count, for points that are not
+// all at one height.
+typedef struct PointWeights
+{
+    const m3GroundMotion* motion; // NULL when all count in full
+    float carries;
+} PointWeights;
+
+// All of it for a point that carries at the end of the step. One that still
+// hovers then counts a thousandth: it is taken where those that carry leave a
+// place, as those on a line or all in one corner do.
+static float WeightOf(const PointWeights* weights, m3Vec3 point, m3Vec3 normal, float separation)
+{
+    if (weights->motion == NULL)
+    {
+        return 1.0f;
+    }
+    float then = m3SeparationThen(weights->motion, point, normal, separation);
+    return then <= weights->carries ? 1.0f : 1.0f / 1024.0f;
+}
+
 // Keeping the deepest four points of a large contact patch can leave
 // them all on one side, a support too narrow to rest on; spreading the
 // four out keeps the widest patch the points can span.
-int32_t m3ReduceContactPoints(const m3Vec3* points, const float* separations, int32_t count,
-                              m3Vec3 normal, int32_t out[M3_MANIFOLD_MAX_POINTS])
+// Every distance and area counts by the weight of its point.
+static int32_t ReducePoints(const m3Vec3* points, const float* separations, int32_t count,
+                            m3Vec3 normal, const PointWeights* weights,
+                            int32_t out[M3_MANIFOLD_MAX_POINTS])
 {
     if (count <= M3_MANIFOLD_MAX_POINTS)
     {
@@ -71,7 +94,8 @@ int32_t m3ReduceContactPoints(const m3Vec3* points, const float* separations, in
     {
         m3Vec3 d = m3Sub3(points[i], points[a]);
         float along = m3Dot3(d, normal);
-        float flat = m3Dot3(d, d) - along * along;
+        float flat =
+            (m3Dot3(d, d) - along * along) * WeightOf(weights, points[i], normal, separations[i]);
         if (flat > far)
         {
             far = flat;
@@ -83,7 +107,7 @@ int32_t m3ReduceContactPoints(const m3Vec3* points, const float* separations, in
     for (int32_t i = 0; i < count; ++i)
     {
         float turn = TurnAlong(points[a], points[b], points[i], normal);
-        turn = turn < 0.0f ? -turn : turn;
+        turn = (turn < 0.0f ? -turn : turn) * WeightOf(weights, points[i], normal, separations[i]);
         if (turn > area)
         {
             area = turn;
@@ -105,6 +129,7 @@ int32_t m3ReduceContactPoints(const m3Vec3* points, const float* separations, in
         float reach = TurnAlong(points[a], points[b], points[i], normal);
         reach = m3MinF(reach, TurnAlong(points[b], points[c], points[i], normal));
         reach = m3MinF(reach, TurnAlong(points[c], points[a], points[i], normal));
+        reach *= WeightOf(weights, points[i], normal, separations[i]);
         if (reach < outside)
         {
             outside = reach;
@@ -125,6 +150,40 @@ int32_t m3ReduceContactPoints(const m3Vec3* points, const float* separations, in
         }
     }
     return n;
+}
+
+int32_t m3ReduceContactPoints(const m3Vec3* points, const float* separations, int32_t count,
+                              m3Vec3 normal, int32_t out[M3_MANIFOLD_MAX_POINTS])
+{
+    PointWeights all = {NULL, 0.0f};
+    return ReducePoints(points, separations, count, normal, &all, out);
+}
+
+m3GroundMotion m3MotionOverGround(const m3World* world, const m3Transform* ground, int32_t body)
+{
+    const m3Bodies* bodies = &world->bodies;
+    m3Transform xf = bodies->transforms[body];
+    float dt = world->stepLength;
+    m3Vec3 at = m3RotateVec3(xf.q, bodies->localCenters[body]);
+    m3Vec3 center = {(float)(xf.p.x - ground->p.x) + at.x, (float)(xf.p.y - ground->p.y) + at.y,
+                     (float)(xf.p.z - ground->p.z) + at.z};
+    return (m3GroundMotion){
+        m3InvRotateVec3(ground->q, center),
+        m3InvRotateVec3(ground->q, m3MulSV3(dt, bodies->linearVelocities[body])),
+        m3InvRotateVec3(ground->q, m3MulSV3(dt, bodies->angularVelocities[body]))};
+}
+
+int32_t m3ReduceGroundPoints(const m3Vec3* points, const float* separations, int32_t count,
+                             m3Vec3 normal, const m3GroundMotion* motion,
+                             int32_t out[M3_MANIFOLD_MAX_POINTS])
+{
+    float deepest = FLT_MAX;
+    for (int32_t i = 0; i < count; ++i)
+    {
+        deepest = m3MinF(deepest, m3SeparationThen(motion, points[i], normal, separations[i]));
+    }
+    PointWeights weights = {motion, m3CarriesUpTo(deepest)};
+    return ReducePoints(points, separations, count, normal, &weights, out);
 }
 
 m3Manifold m3CollideSpheres(m3Vec3 d, float radiusA, float radiusB)

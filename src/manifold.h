@@ -38,6 +38,52 @@ void m3CollideVoxelConvex(m3World* world, m3Manifold* fresh, int32_t voxelShape,
 int32_t m3ReduceContactPoints(const m3Vec3* points, const float* separations, int32_t count,
                               m3Vec3 normal, int32_t out[M3_MANIFOLD_MAX_POINTS]);
 
+// Where the step now running takes a body, in the frame of the ground it is
+// on, as if no contact held it. Ground in many pieces is static, so this is
+// all the two move against each other.
+typedef struct m3GroundMotion
+{
+    m3Vec3 center; // of the body's mass, as the step begins
+    m3Vec3 way;    // of the center
+    m3Vec3 turn;   // about it, in radians
+} m3GroundMotion;
+
+// The motion by the speed and the spin the body begins the step with. What
+// the step adds is left out on purpose: gravity, forces, torque, damping and
+// joints. Under a body at rest the ground takes that up, so it closes no gap.
+// And a sleeping body's points must hang on nothing that can change while it
+// sleeps, or a restored world would pick others: its speed is nought, and so
+// is its way at every length of the step.
+m3GroundMotion m3MotionOverGround(const m3World* world, const m3Transform* ground, int32_t body);
+
+// The separation a point of a contact ends the step with, where the body
+// closes in on the ground there; the normal points to the body.
+static inline float m3SeparationThen(const m3GroundMotion* motion, m3Vec3 point, m3Vec3 normal,
+                                     float separation)
+{
+    m3Vec3 way = m3Add3(motion->way, m3Cross3(motion->turn, m3Sub3(point, motion->center)));
+    return separation + m3MinF(m3Dot3(way, normal), 0.0f);
+}
+
+// Up to where a point carries, by the separation the deepest one ends the
+// step with. One that ends in the ground carries however deep another is.
+static inline float m3CarriesUpTo(float deepestThen)
+{
+    return m3MaxF(deepestThen + 0.1f * M3_SPECULATIVE_DISTANCE, 0.0f);
+}
+
+// The same choice for a body on ground in many pieces, whose points lie at
+// any height: those of the floor below a step are within reach too. Such a
+// point pushes only when it would close within the step. Under a body at rest
+// it does not, and must not take the place of one that carries; under one
+// that lands it does, and counts in full. So each point counts by its
+// separation at the end of the step. Where the center of the body is, which
+// way it is held down, by what and how long the step is makes no difference
+// to a body at rest.
+int32_t m3ReduceGroundPoints(const m3Vec3* points, const float* separations, int32_t count,
+                             m3Vec3 normal, const m3GroundMotion* motion,
+                             int32_t out[M3_MANIFOLD_MAX_POINTS]);
+
 // Deterministic tangent basis: ONE fixed rule (the world axis with the
 // smallest absolute normal component, ties broken x before y before
 // z), because the friction rows are order-sensitive downstream.
