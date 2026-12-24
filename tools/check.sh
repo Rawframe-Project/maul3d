@@ -93,6 +93,7 @@ labels_for() {
     test/fuzz_*) ;; # the fuzz targets run beside the tests: see reaches_fuzz
     bench/* | test/test_bench.c) ;; # the bench scenes run in Release only: tools/check.sh full
     test/test_golden.c) echo "golden golden_hostile" ;;
+    test/test_edges.c) echo "edges edges_fast" ;;
     test/test_*.c) [ ! -f "$1" ] || basename "$1" .c | sed 's/^test_//' ;;
     *) echo all ;;
     esac
