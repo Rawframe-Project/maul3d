@@ -7,6 +7,125 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.11.0](https://github.com/Rawframe-Project/maul3d/compare/v1.10.0...v1.11.0) (2026-12-24)
+
+In this release a body in a groove, or on a small step of the ground, is held
+from every side and comes to rest, and one call lists every contact of a world.
+
+**Build your program again with these headers.** `m3CreateWorld` refuses a
+def made with those of another minor version. Snapshots, journal tapes and
+replay containers of 1.10.0 are refused as well, not read, all with
+`m3_errorVersion`. A snapshot's format is version 13 now.
+
+**Results change in two places:**
+
+- where a body touches a mesh, a height field or a voxel chunk in several
+  directions at once, or is about to;
+- where a pre-solve callback turns a contact down and accepts it again while
+  the two shapes still touch. It builds its push up from nothing then, where
+  it started from an old one.
+
+Everything else steps as in 1.10.0.
+
+**If you add up `normalImpulses`:** `m3Body_GetContactData` and
+`m3Shape_GetContactData` still give one entry for a pair of shapes. Where the
+pair touches in several directions it is the one that pushed most, and a sum
+leaves the others out. The new `m3Body_GetContactManifolds` and
+`m3Shape_GetContactManifolds` list them all.
+
+### Known
+
+- **A crate on a small step of the ground can still turn for good,** though
+  less often than in 1.10.0 and more slowly. A crate of 8 cm let go over plates
+  of 5 to 20 mm, at 30, 60 and 120 steps a second and with one and four times
+  the weight, 5,184 falls on each ground. Those that still turn faster than
+  0.5 rad/s:
+
+  | | 1.10.0 | 1.11.0 |
+  |---|---|---|
+  | Mesh | 4,156 | 3,143 |
+  | Height field | 4,135 | 3,082 |
+  | Voxel chunk | 373 | 79 |
+
+  On steps of 5 mm it is hardly rarer at all, and with samples of 1 cm it is
+  as frequent as before.
+  ([#594](https://github.com/Rawframe-Project/maul3d/issues/594),
+  [#605](https://github.com/Rawframe-Project/maul3d/issues/605))
+- **Seldom, a slow body goes up to 3 mm deeper into rough ground in a step**
+  than it did in 1.10.0. Far more often it goes less deep (below).
+- Balls and capsules roll to and fro in a half pipe for more than 10 seconds,
+  as in 1.10.0: nothing brakes a rolling body unless you set a rolling
+  resistance.
+- The other entries under Known of 1.9.0 and 1.9.1 still hold, but those on
+  bodies that rest on two sides of one shape and on what sleeps on a shape
+  that is destroyed.
+
+### Added
+
+- **`m3World_GetContactData`** lists every touching contact of a world in one
+  pass, those of sleeping bodies too and sensors left out. If you ask for the
+  contacts of many bodies, call it once a step instead of
+  `m3Body_GetContactData` for each: that one goes through all contacts of the
+  world every time.
+  ([#611](https://github.com/Rawframe-Project/maul3d/pull/611))
+- **`m3Body_GetContactManifolds` and `m3Shape_GetContactManifolds`** list a
+  contact for each direction a pair of shapes touches in.
+  ([#606](https://github.com/Rawframe-Project/maul3d/pull/606))
+- **`m3WorldDef.furtherCapacity`** is the room for all directions of a pair
+  after its first, 196 bytes each. Left at 0 it is a quarter of the pairs. The
+  world takes the room with its first mesh, height field or voxel chunk: 1.9 MB
+  beside 55 MB for 4,800 bodies. `m3Counters.furtherCount` says how much a
+  step used. Where it runs out, the later pairs are held in one direction, as
+  in 1.10.0, and `m3Counters.furtherDropped` counts what was left out.
+  ([#606](https://github.com/Rawframe-Project/maul3d/pull/606))
+
+### Changed
+
+- **A body is held in up to four directions by one mesh, height field or voxel
+  chunk.** It was held in one at a time, so in a groove it rocked from side to
+  side. You no longer have to make each side a shape of its own. Awake after
+  10 seconds, on meshes and height fields together:
+
+  | | 1.10.0 | 1.11.0 |
+  |---|---|---|
+  | Balls, capsules and boxes in a V groove, 288 | 285 | 0 |
+  | Boxes in a half pipe, 48 | 42 | 0 |
+
+  Of 1,000 crates in heaps on bumpy ground, awake after 6 seconds:
+
+  | | 1.10.0 | 1.11.0 |
+  |---|---|---|
+  | Mesh | 967 | 139 |
+  | Height field | 914 | 173 |
+
+  Slow bodies on rough ground also sink into it less often. Steps that took one
+  more than 2 mm deeper:
+
+  | | 1.10.0 | 1.11.0 |
+  |---|---|---|
+  | Balls and capsules, 38,400 | 4,153 | 405 |
+  | Boards, rods, capsules and compounds, 23,040 | 1,046 | 516 |
+
+  ([#606](https://github.com/Rawframe-Project/maul3d/pull/606),
+  [#539](https://github.com/Rawframe-Project/maul3d/issues/539),
+  [#608](https://github.com/Rawframe-Project/maul3d/issues/608))
+
+### Fixed
+
+- **A contact your pre-solve callback turns down tells impulses of 0.** It kept
+  those of the last step that solved it, so a crate that fell through a one-way
+  platform still counted as held.
+  ([#614](https://github.com/Rawframe-Project/maul3d/pull/614),
+  [#613](https://github.com/Rawframe-Project/maul3d/issues/613))
+
+### Cost
+
+**Mixed shapes that still fall onto a height field take 26 % more instructions
+a step.** A large mesh and a voxel fort take 6 % more, and heaps that sleep on
+flat ground 4 to 7 %, about 0.1 million for 1,000 crates. Stacks, joints,
+vehicles, ragdolls, a city and characters take up to 2 % more. The heaps on
+bumpy ground above take 55 to 58 % fewer, as most of them sleep.
+
 ## [1.10.0](https://github.com/Rawframe-Project/maul3d/compare/v1.9.1...v1.10.0) (2026-12-24)
 
 In this release what lies on ground that is destroyed wakes, and a game that
