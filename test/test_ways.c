@@ -539,6 +539,95 @@ static void TestKerbBeforeWall(void)
     m3DestroyWorld(twin);
 }
 
+// A ball that falls on three ridges 1 cm apart, all one mesh. As the step begins
+// it has a contact with the outer two, and it meets the middle one, whose
+// direction lies between theirs and within 8 degrees of both. Neither may leave
+// it to the other: the ball ended 13 mm deep.
+static void TestBetweenTwoDirections(void)
+{
+    const float x[7] = {-1.01f, -0.01f, -0.005f, 0.0f, 0.005f, 0.01f, 1.01f};
+    const float y[7] = {-1.0f, 0.0f, -0.005f, 0.0f, -0.005f, 0.0f, -1.0f};
+    m3Vec3 vertices[14];
+    uint16_t indices[36];
+    for (int32_t i = 0; i < 7; ++i)
+    {
+        vertices[2 * i] = (m3Vec3){x[i], y[i], -1.0f};
+        vertices[2 * i + 1] = (m3Vec3){x[i], y[i], 1.0f};
+    }
+    for (int32_t i = 0; i < 36; ++i)
+    {
+        const int32_t strip[6] = {0, 1, 2, 1, 3, 2};
+        indices[i] = (uint16_t)(2 * (i / 6) + strip[i % 6]);
+    }
+    float deepest = 0.0f;
+    for (int32_t i = 0; i < 41; ++i)
+    {
+        m3WorldDef def = m3DefaultWorldDef();
+        def.bodyCapacity = 2;
+        def.shapeCapacity = 2;
+        m3World* world = NewWorld(&def);
+        m3BodyDef bd = m3DefaultBodyDef();
+        m3ShapeDef sd = m3DefaultShapeDef();
+        NewMeshShape(world, NewBody(world, &bd), &sd, vertices, 14, indices, 12);
+        bd.type = m3_dynamicBody;
+        bd.position = (m3Pos3){0.0005 * (i - 20), 0.103, 0.0};
+        bd.linearVelocity = (m3Vec3){i <= 20 ? 0.22f : -0.22f, -0.9f, 0.0f};
+        if (i == 0)
+        {
+            bd.position.x = -0.0053;
+        }
+        m3BodyId ball = NewBody(world, &bd);
+        m3Sphere round = {{0.0f, 0.0f, 0.0f}, 0.1f};
+        NewSphereShape(world, ball, &sd, &round);
+        for (int32_t step = 0; step < 3; ++step)
+        {
+            StepN(world, 1);
+            m3Pos3 at = m3Body_GetPosition(world, ball);
+            for (int32_t k = 1; k < 6; k += 2)
+            {
+                float dx = (float)at.x - x[k];
+                float dy = (float)at.y - y[k];
+                deepest = m3MaxF(deepest, 0.1f - sqrtf(dx * dx + dy * dy));
+            }
+        }
+        m3DestroyWorld(world);
+    }
+    if (deepest >= 0.002f)
+    {
+        (void)printf("the ball is %.1f mm deep\n", (double)(1000.0f * deepest));
+    }
+    CHECK(deepest < 0.002f, "a ball that falls between two directions is held");
+}
+
+// A step's fall onto a floor that is further off than a wall beside the ball.
+// The floor is 6 mm below and the ball falls 13: the wall, which is nearer, must
+// not be all it has.
+static void TestFloorBesideWall(void)
+{
+    static uint8_t cells[4096];
+    for (int32_t i = 0; i < 4096; ++i)
+    {
+        cells[i] = i / 16 % 16 < (i % 16 < 8 ? 6 : 4) ? 1 : 0;
+    }
+    m3WorldDef def = m3DefaultWorldDef();
+    def.bodyCapacity = 2;
+    def.shapeCapacity = 2;
+    def.voxelCapacity = 1;
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    NewVoxelChunkShape(world, NewBody(world, &bd), &sd, cells, NULL, 0.03f);
+    bd.type = m3_dynamicBody;
+    bd.position = (m3Pos3){0.2612, 0.146, 0.24};
+    bd.linearVelocity = (m3Vec3){0.08f, -0.8f, 0.0f};
+    m3BodyId ball = NewBody(world, &bd);
+    m3Sphere round = {{0.0f, 0.0f, 0.0f}, 0.02f};
+    NewSphereShape(world, ball, &sd, &round);
+    StepN(world, 1);
+    CHECK(m3Body_GetPosition(world, ball).y > 0.138, "the floor holds the ball in the same step");
+    m3DestroyWorld(world);
+}
+
 int main(void)
 {
     TestHeldByBothSides();
@@ -548,6 +637,8 @@ int main(void)
     TestLeansOnAStep();
     TestPassesTheRim();
     TestKerbBeforeWall();
+    TestBetweenTwoDirections();
+    TestFloorBesideWall();
     if (s_failures == 0)
     {
         (void)printf("test_ways: all checks passed\n");

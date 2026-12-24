@@ -572,11 +572,13 @@ typedef struct m3Manifold
 _Static_assert(sizeof(m3Manifold) == 188, "manifold must be padding-free");
 
 // Where a collide puts what it finds beside a pair's first manifold: room
-// for M3_MAX_FURTHER (further.h), and how many there are.
+// for M3_MAX_FURTHER (further.h), how many there are, and how far apart one
+// may be (m3FurtherReach).
 typedef struct m3FurtherList
 {
     m3Manifold* manifolds;
     int32_t count;
+    float reach;
 } m3FurtherList;
 
 // Bodies: the id pool and parallel SoA state, hot fields first.

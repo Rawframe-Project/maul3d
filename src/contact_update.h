@@ -12,7 +12,7 @@
 // by feature id from the PREVIOUS step's stash (the caller copies keys and manifolds to step
 // scratch BEFORE m3UpdatePairs overwrites them; oldKeys are sorted).
 m3Result m3UpdateContacts(m3World* world, const uint64_t* oldKeys, const m3Manifold* oldManifolds,
-                          int32_t oldCount);
+                          int32_t oldCount, float dt);
 
 // The scratch m3UpdateContacts takes, for m3StepScratchBytes.
 int64_t m3ContactUpdateScratchBytes(int64_t pairs);

@@ -27,7 +27,7 @@ draw: broad_phase fpenv further manifold misuse shape_state world_internal
 dynamic_tree: allocator
 format_layout: heightfield_paint journal world_internal
 fpenv:
-further: allocator world_internal
+further: allocator manifold world_internal
 generic_joint_params: body_state fpenv joint journal misuse world_internal
 hash:
 heightfield_paint: broad_phase fpenv journal misuse shape_state world_internal

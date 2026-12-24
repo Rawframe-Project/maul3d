@@ -632,9 +632,9 @@ static m3Manifold ContactAlong(const Surface* s, const m3Manifold* lead)
 // Takes a contact as the lead of a further manifold where it is deeper and
 // pushes another way than those taken.
 static void OfferLead(m3Manifold* lead, const m3Manifold* m, const m3Vec3* taken,
-                      int32_t takenCount)
+                      int32_t takenCount, float reach)
 {
-    bool other = m->pointCount > 0 && m3DeepestSeparation(m) <= M3_FURTHER_REACH;
+    bool other = m->pointCount > 0 && m3DeepestSeparation(m) <= reach;
     for (int32_t i = 0; i < takenCount && other; ++i)
     {
         other = m3Dot3(m->normal, taken[i]) < M3_ONE_WAY;
@@ -668,12 +668,12 @@ static m3Manifold CollideSurface(const m3World* world, int32_t slot, const Voxel
         lead.pointCount = 0;
         for (int32_t i = 0; i < list.count; ++i)
         {
-            OfferLead(&lead, &list.listed[i], taken, way + 1);
+            OfferLead(&lead, &list.listed[i], taken, way + 1, further->reach);
         }
         for (int32_t box = list.past; box >= 0; box = m3MeshBvhNextHit(&gather, box))
         {
             m3Manifold m = CollideBox(world, slot, other, box, false);
-            OfferLead(&lead, &m, taken, way + 1);
+            OfferLead(&lead, &m, taken, way + 1, further->reach);
         }
         if (lead.pointCount == 0)
         {

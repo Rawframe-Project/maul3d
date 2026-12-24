@@ -422,7 +422,7 @@ int32_t m3PrepareContacts(m3World* world, m3ContactConstraint* constraints, floa
     {
         return -1;
     }
-    m3LookAhead(world, constraints, *listed, dt, h);
+    *listed = m3LookAhead(world, constraints, *listed, dt, h);
     int32_t count = PutAsideLast(world, constraints, *listed);
     for (int32_t i = 0; i < count; ++i)
     {

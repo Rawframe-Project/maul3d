@@ -400,7 +400,7 @@ static void EmitMeshManifolds(const m3World* world, m3Manifold* fresh, const m3M
     while (pair->further != NULL && pair->further->count < M3_MAX_FURTHER)
     {
         rep = DeepestUnused(accepted, used, count, &deepest);
-        if (rep < 0 || deepest > M3_FURTHER_REACH)
+        if (rep < 0 || deepest > pair->further->reach)
         {
             return;
         }
@@ -419,7 +419,7 @@ M3_NODISCARD static bool EmitDense(const m3World* world, m3Manifold* fresh, cons
     uint16_t material[M3_DENSE_WAYS + 1];
     int32_t n = m3DensePoints(dense, point, sep, id, material);
     bool first = dense->takenCount == 0;
-    if (n == 0 || (!first && dense->deepest > M3_FURTHER_REACH))
+    if (n == 0 || (!first && (pair->further == NULL || dense->deepest > dense->reach)))
     {
         return false;
     }
@@ -432,7 +432,7 @@ static void WeldDense(const m3World* world, m3Manifold* fresh, const MeshPair* p
                       const m3DenseSurface* surface)
 {
     m3DenseManifold dense;
-    m3DenseBegin(&dense);
+    m3DenseBegin(&dense, pair->further != NULL ? pair->further->reach : 0.0f);
     do
     {
         do
@@ -587,7 +587,7 @@ static void WeldWindows(const m3World* world, m3Manifold* fresh, const MeshPair*
     int32_t across = (range.x1 - range.x0) / step + 1;
     int32_t count = across * ((range.z1 - range.z0) / step + 1);
     m3DenseManifold dense;
-    m3DenseBegin(&dense);
+    m3DenseBegin(&dense, pair->further != NULL ? pair->further->reach : 0.0f);
     do
     {
         do

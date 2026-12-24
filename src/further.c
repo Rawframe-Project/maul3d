@@ -4,6 +4,7 @@
 #include "further.h"
 
 #include "allocator.h"
+#include "manifold.h"
 
 #include <string.h>
 
@@ -87,6 +88,17 @@ void m3FurtherForget(m3World* world, int32_t shape)
     }
     m3FurtherClear(world, kept, contacts->furtherCount);
     contacts->furtherCount = kept;
+}
+
+float m3FurtherReach(const m3World* world, int32_t shapeA, int32_t shapeB, float dt)
+{
+    const m3Bodies* bodies = &world->bodies;
+    int32_t a = world->shapes.shapeBody[shapeA];
+    int32_t b = world->shapes.shapeBody[shapeB];
+    float speed = m3Length3(m3Sub3(bodies->linearVelocities[b], bodies->linearVelocities[a])) +
+                  m3Length3(bodies->angularVelocities[a]) * bodies->maxExtents[a] +
+                  m3Length3(bodies->angularVelocities[b]) * bodies->maxExtents[b];
+    return m3MinF(M3_FURTHER_REACH + dt * speed, M3_SPECULATIVE_DISTANCE);
 }
 
 static m3Manifold ManifoldAt(const uint8_t* manifolds, int32_t index)

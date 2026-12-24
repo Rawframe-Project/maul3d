@@ -443,7 +443,7 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
     prof.broadphase = (float)(m3NowMs() - t0);
     t0 = m3NowMs();
     m3StackReset(&world->scratch); // the pair update's cache is spent
-    if (m3UpdateContacts(world, oldKeys, oldManifolds, oldCount) != m3_success)
+    if (m3UpdateContacts(world, oldKeys, oldManifolds, oldCount, dt) != m3_success)
     {
         return ScratchRanShort();
     }

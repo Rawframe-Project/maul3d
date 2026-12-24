@@ -59,9 +59,10 @@ static int32_t NextBit(const uint64_t* bits, int32_t words, int32_t k)
     return -1;
 }
 
-void m3DenseBegin(m3DenseManifold* dense)
+void m3DenseBegin(m3DenseManifold* dense, float reach)
 {
     memset(dense, 0, sizeof(*dense));
+    dense->reach = reach;
     memset(dense->key, 0xFF, sizeof(dense->key));
 }
 
@@ -142,7 +143,7 @@ static void OfferContact(m3DenseManifold* dense, const m3TriManifold* local, int
     }
     if (m3Dot3(local->normal, dense->seen) < M3_ONE_WAY)
     {
-        dense->beside = dense->beside || Deepest(local) <= M3_FURTHER_REACH;
+        dense->beside = dense->beside || Deepest(local) <= dense->reach;
         return;
     }
     for (int32_t p = 0; p < local->pointCount; ++p)
@@ -206,7 +207,7 @@ bool m3DenseNext(m3DenseManifold* dense)
         return false;
     }
     m3DenseManifold next;
-    m3DenseBegin(&next);
+    m3DenseBegin(&next, dense->reach);
     memcpy(next.taken, dense->taken, sizeof(next.taken));
     next.taken[dense->takenCount] = dense->normal;
     next.takenCount = dense->takenCount + 1;

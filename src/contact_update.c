@@ -61,6 +61,7 @@ typedef struct PairPass
     int32_t oldCount;
     m3Manifold* found; // NULL in a world without ground in many pieces
     uint8_t* foundCounts;
+    float dt;
 } PairPass;
 
 // What a pair had after the last step. None when it is new or touched
@@ -250,7 +251,8 @@ M3_NODISCARD static bool KeptAsRebuilt(m3World* world, int32_t shapeA, int32_t s
                                        const Ways* kept, bool many)
 {
     m3Manifold room[M3_MAX_FURTHER];
-    m3FurtherList further = {room, 0};
+    // Both are at rest, so the reach has nothing of the step in it.
+    m3FurtherList further = {room, 0, M3_FURTHER_REACH};
     m3Manifold rebuilt = Rebuild(world, shapeA, shapeB, kept, many ? &further : NULL);
     bool same =
         SameBytes(&rebuilt, kept->way[0], sizeof(rebuilt)) && further.count == kept->count - 1;
@@ -303,7 +305,8 @@ static void UpdatePair(const PairPass* pass, int32_t pair, uint64_t key)
         return;
     }
     Ways previous = OldWays(pass, key);
-    m3FurtherList further = {pass->found + (size_t)pair * M3_MAX_FURTHER, 0};
+    m3FurtherList further = {pass->found + (size_t)pair * M3_MAX_FURTHER, 0,
+                             m3FurtherReach(world, shapeA, shapeB, pass->dt)};
     if (PairStill(world, shapeA, shapeB, &previous))
     {
         ASSERT_KEPT(world, shapeA, shapeB, &previous, true);
@@ -396,11 +399,11 @@ int64_t m3ContactUpdateScratchBytes(int64_t pairs)
 }
 
 m3Result m3UpdateContacts(m3World* world, const uint64_t* oldKeys, const m3Manifold* oldManifolds,
-                          int32_t oldCount)
+                          int32_t oldCount, float dt)
 {
     UpdateStillness(world);
     int32_t pairs = world->contacts.pairCount;
-    PairPass pass = {world, oldKeys, oldManifolds, oldCount, NULL, NULL};
+    PairPass pass = {world, oldKeys, oldManifolds, oldCount, NULL, NULL, dt};
     if (world->contacts.furtherKeys != NULL)
     {
         pass.found =

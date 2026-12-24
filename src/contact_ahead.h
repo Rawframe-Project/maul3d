@@ -9,12 +9,13 @@
 #include "contact_constraint.h"
 #include "world_internal.h"
 
-// Gives the contacts of the step's list that are not aside, are with an edge or a corner,
-// are still apart, and would
-// push within dt, solved in substeps of h, the direction in which the two will
-// meet. Those whose shapes pass each other are set aside. Of the constraints
-// only manifoldIndex and aside are read, and aside written.
-void m3LookAhead(m3World* world, m3ContactConstraint* constraints, int32_t count, float dt,
-                 float h);
+// Follows the pairs of the step's list that have a contact with an edge or a
+// corner, still apart, that would push within dt, solved in substeps of h, and
+// gives them the contacts they will meet. Those that meet nothing are set
+// aside. A pair can end with fewer contacts: the further ones it has no use
+// for leave the world's table and the list, whose new length is returned. Of
+// the constraints only manifoldIndex and aside are read and written.
+int32_t m3LookAhead(m3World* world, m3ContactConstraint* constraints, int32_t count, float dt,
+                    float h);
 
 #endif

@@ -33,6 +33,12 @@
 //       and all five sliding at 1 to 32 m/s.
 //   pits      the same bodies in pits of 1 to 3 and of 4 to 20 cells.
 //   buried    the same up to 22 cells deep in whole ground.
+//   deep      balls and capsules of 4 mm to 1.4 m on rough meshes, height fields
+//             and voxels with cells of 1 to 30 cm, up to 18 mm above them. They
+//             are so slow that all they can meet in a step is within a
+//             contact's reach as it begins. A fault is a step that brings one
+//             more than 2 mm deeper than it was, a harm more than 10. The depth
+//             is computed from the ground's own triangles and columns.
 //   rough     balls, capsules and boxes at up to 20 m/s on meshes, height
 //             fields and voxels of ridges or random heights, half of them
 //             turned; the bodies meet each other too. Whether they go as they
@@ -944,7 +950,7 @@ static const Group s_groups[] = {
     {"resting", Resting, 100},   {"lines", OnLines, 100},        {"belts", Belts, 40},
     {"balls", FastBalls, 60},    {"borders", Borders, 150},      {"cavities", SearchCavities, 90},
     {"edges", SearchEdges, 180}, {"sliding", SearchSliding, 90}, {"pits", SearchPits, 90},
-    {"buried", SearchBuried, 5}, {"rough", SearchRough, 240},
+    {"buried", SearchBuried, 5}, {"rough", SearchRough, 240},    {"deep", SearchDeep, 240},
 };
 
 #define GROUPS ((int32_t)(sizeof(s_groups) / sizeof(s_groups[0])))

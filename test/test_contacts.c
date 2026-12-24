@@ -108,7 +108,7 @@ static void TestWarmStartCarry(void)
     NewSphereShape(world, ball, &sd, &sphere);
 
     m3UpdatePairs(w);
-    CHECK(m3UpdateContacts(w, NULL, NULL, 0) == m3_success, "first contact build");
+    CHECK(m3UpdateContacts(w, NULL, NULL, 0, 1.0f / 60.0f) == m3_success, "first contact build");
     CHECK(w->contacts.pairCount == 1 && w->contacts.manifolds[0].pointCount == 1,
           "one plane contact");
     CHECK((w->contacts.manifolds[0].points[0].flags & 1) == 0, "a fresh contact is not persisted");
@@ -122,7 +122,8 @@ static void TestWarmStartCarry(void)
     memcpy(stashKeys, w->contacts.pairKeys, (size_t)stashCount * sizeof(uint64_t));
     memcpy(stashManifolds, w->contacts.manifolds, (size_t)stashCount * sizeof(m3Manifold));
     m3UpdatePairs(w);
-    CHECK(m3UpdateContacts(w, stashKeys, stashManifolds, stashCount) == m3_success, "rebuild");
+    CHECK(m3UpdateContacts(w, stashKeys, stashManifolds, stashCount, 1.0f / 60.0f) == m3_success,
+          "rebuild");
     CHECK(NearF(w->contacts.manifolds[0].points[0].normalImpulse, 3.5f, 1.0e-6f),
           "the warm-start impulse carries by feature id");
     CHECK((w->contacts.manifolds[0].points[0].flags & 1) == 1,
@@ -135,7 +136,7 @@ static void TestWarmStartCarry(void)
     memcpy(stashKeys, w->contacts.pairKeys, (size_t)stashCount * sizeof(uint64_t));
     memcpy(stashManifolds, w->contacts.manifolds, (size_t)stashCount * sizeof(m3Manifold));
     m3UpdatePairs(w);
-    CHECK(m3UpdateContacts(w, stashKeys, stashManifolds, stashCount) == m3_success,
+    CHECK(m3UpdateContacts(w, stashKeys, stashManifolds, stashCount, 1.0f / 60.0f) == m3_success,
           "rebuild after separation");
     int32_t contacts = 0;
     for (int32_t i = 0; i < w->contacts.pairCount; ++i)

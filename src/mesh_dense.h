@@ -36,6 +36,7 @@ typedef struct m3DenseManifold
     bool found;
     bool settled;                 // the normal is final: contacts only give points
     bool beside;                  // a near contact pushes neither this way nor one taken
+    float reach;                  // how far apart such a one may be
     m3Vec3 taken[M3_MAX_FURTHER]; // the ways of the manifolds before this one
     int32_t takenCount;
     m3Vec3 normal;
@@ -65,7 +66,7 @@ typedef struct m3DenseSurface
     m3HfCells own;
 } m3DenseSurface;
 
-void m3DenseBegin(m3DenseManifold* dense);
+void m3DenseBegin(m3DenseManifold* dense, float reach);
 // Takes in a mesh's contacts, or a window's. The mesh's takes 24 KiB of
 // stack for its lists, the window's a few hundred bytes.
 void m3DenseAddMesh(m3DenseManifold* dense, const m3DenseSurface* surface);

@@ -73,6 +73,7 @@ SearchScene SearchEdges;    // bodies on an edge or a corner over the borders of
 SearchScene SearchSliding;  // bodies that slide over such floors
 SearchScene SearchPits;     // bodies dropped into pits they fit in
 SearchScene SearchBuried;   // bodies set deep into whole voxel ground
+SearchScene SearchDeep;     // slow bodies that no step may bring deeper into rough ground
 SearchScene SearchRough;    // fast bodies on rough ground, every step through a snapshot
 
 #endif

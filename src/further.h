@@ -26,8 +26,14 @@ enum
 #define M3_ONE_WAY_IN_WORLD 0.9901f
 
 // A further manifold is made where its deepest point is no more apart than
-// this. The first one may be apart by the whole of a contact's reach.
+// this and the way of the two bodies in the step. The first one may be apart
+// by the whole of a contact's reach.
 #define M3_FURTHER_REACH 0.005f
+
+// That distance for a pair. It hangs on nothing that can change while both
+// bodies sleep: they have no speed, and what gravity adds in a step is in the
+// constant.
+float m3FurtherReach(const m3World* world, int32_t shapeA, int32_t shapeB, float dt);
 
 // Set in the flags of a pair's first point when the table had no room for
 // one of its further manifolds. Such a pair is rebuilt in every step, asleep
