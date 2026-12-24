@@ -1665,6 +1665,70 @@ static void TestPitWhereFourChunksMeet(void)
     }
 }
 
+// What a cut takes away with it, a pillar's top, wakes the body on it too.
+static void TestCutPillarWakesWhatItHeld(void)
+{
+    static uint8_t voxels[4096];
+    for (int32_t i = 0; i < 4096; ++i)
+    {
+        int32_t y = i / 16 % 16;
+        bool pillar = i % 16 / 2 == 3 && i / 256 / 2 == 3;
+        voxels[i] = y < 1 || (pillar && y < 12) ? 1 : 0;
+    }
+    for (int32_t cut = 0; cut < 3; ++cut)
+    {
+        m3World* world = SmallWorld();
+        m3BodyDef bodyDef = m3DefaultBodyDef();
+        m3BodyId ground = NewBody(world, &bodyDef);
+        m3ShapeDef shapeDef = m3DefaultShapeDef();
+        m3ShapeId chunk = NewVoxelChunkShape(world, ground, &shapeDef, voxels, NULL, 0.25f);
+        bodyDef.type = m3_dynamicBody;
+        bodyDef.position = (m3Pos3){1.75, 3.2, 1.75};
+        m3BodyId crate = NewBody(world, &bodyDef);
+        NewBoxShape(world, crate, &shapeDef, (m3Vec3){0.2f, 0.2f, 0.2f});
+        bodyDef.position = (m3Pos3){3.2, 0.45, 3.2};
+        m3BodyId apart = NewBody(world, &bodyDef);
+        NewBoxShape(world, apart, &shapeDef, (m3Vec3){0.2f, 0.2f, 0.2f});
+        for (int32_t i = 0; i < 120; ++i)
+        {
+            (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        }
+        CHECK(!m3Body_IsAwake(world, crate), "the crate sleeps on the pillar");
+        const int32_t lo[3] = {6, 1, 6};
+        const int32_t hi[3] = {7, 1, 7};
+        if (cut == 0)
+        {
+            for (int32_t i = 0; i < 4; ++i)
+            {
+                CHECK(m3VoxelChunkShape_ClearVoxel(world, chunk, 6 + i % 2, 1, 6 + i / 2) ==
+                          m3_success,
+                      "cell by cell");
+            }
+        }
+        else if (cut == 1)
+        {
+            int32_t cleared = 0;
+            CHECK(m3VoxelChunkShape_ClearBox(world, chunk, lo, hi, &cleared) == m3_success &&
+                      cleared == 4,
+                  "as a box");
+        }
+        else
+        {
+            m3Vec3 foot = {1.75f, 0.375f, 1.75f};
+            CHECK(m3VoxelCarveSphereInternal(world, chunk.index1 - 1, foot, 0.2f) == 4,
+                  "as a bite");
+        }
+        CHECK(m3Body_IsAwake(world, crate), "a pillar cut at its foot wakes what lies on its top");
+        CHECK(!m3Body_IsAwake(world, apart), "and not what lies apart from it");
+        for (int32_t i = 0; i < 90; ++i)
+        {
+            (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        }
+        CHECK(m3Body_GetPosition(world, crate).y < 0.5, "which falls to the ground");
+        m3DestroyWorld(world);
+    }
+}
+
 // A long plank that leans over the end of two welded chunks touches a box
 // of the far one, which goes on through the near one to its end. What is in
 // front of the contact lies two chunks away, in no chunk at all.
@@ -2717,6 +2781,7 @@ int main(void)
     TestBuriedBodiesComeOut();
     TestPitWhereFourChunksMeet();
     TestPlankLeansOverTheEnd();
+    TestCutPillarWakesWhatItHeld();
     TestRollingAcrossSeams();
     TestVoxelMeetsHeightfield();
     TestBulletVsVoxelWall();

@@ -15,7 +15,7 @@
 // Deterministic flood fill: seeds scan in canonical linear order,
 // the frontier grows with a fixed six-neighbor order, so island
 // labels and event order are pure functions of the grid.
-void m3VoxelFractureSweep(m3World* world, int32_t shape)
+void m3VoxelFractureSweep(m3World* world, int32_t shape, int32_t editLo[3], int32_t editHi[3])
 {
     int32_t slot = world->shapes.shapeVoxelIndex[shape];
     m3VoxelChunkData* chunk = &world->voxels.voxelData[slot];
@@ -110,6 +110,11 @@ void m3VoxelFractureSweep(m3World* world, int32_t shape)
         }
         chunk->filledCount -= count;
         removedAny = true;
+        for (int32_t k = 0; k < 3; ++k)
+        {
+            editLo[k] = lo[k] < editLo[k] ? lo[k] : editLo[k];
+            editHi[k] = hi[k] > editHi[k] ? hi[k] : editHi[k];
+        }
         // Every occupied cell has a fill of 1 or more: restore and replay
         // refuse a chunk whose cells disagree (m3VoxelCellsAgree).
         M3_ASSERT(fillSum > 0);
