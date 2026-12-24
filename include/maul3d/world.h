@@ -813,8 +813,9 @@ extern "C"
     /// Pre-solve veto: called during contact preparation, in
     /// canonical pair order, for pairs where either shape opted in
     /// (m3Shape_EnablePreSolveEvents). Return false to disable the contact
-    /// for THIS step (the one-way platform tool). point is the
-    /// deepest contact point, normal points from shape A to shape B.
+    /// for THIS step (the one-way platform tool): it stays listed as
+    /// touching, with impulses of 0. point is the deepest contact point,
+    /// normal points from shape A to shape B.
     ///
     /// THE DETERMINISM CONTRACT, LOUD: the callback MUST be a pure
     /// function of its arguments (and of host state that is itself
