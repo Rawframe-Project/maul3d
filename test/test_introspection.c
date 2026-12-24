@@ -115,6 +115,8 @@ static void TestReadingIsPure(void)
             {
                 m3Counters c = m3World_GetCounters(world);
                 m3Profile p = m3World_GetProfile(world);
+                m3ContactData contacts[4];
+                (void)m3World_GetContactData(world, contacts, 4);
                 (void)c;
                 (void)p;
             }
@@ -366,6 +368,85 @@ static void TestContactReadback(void)
     m3DestroyWorld(world);
 }
 
+// The world's list holds what the bodies' lists hold: every contact once, in
+// the order of the first shape and then of the second, asleep too, and no
+// sensor's.
+static void TestWorldContacts(void)
+{
+    enum
+    {
+        CRATES = 12,
+        ROOM = 64
+    };
+    m3World* world = BuildYard();
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    bd.position = (m3Pos3){20.0, 0.0, 0.0};
+    m3BodyId floor = NewBody(world, &bd);
+    NewBoxShape(world, floor, &sd, (m3Vec3){4.0f, 0.5f, 4.0f});
+    sd.isSensor = true;
+    bd.position = (m3Pos3){20.0, 1.0, 0.0};
+    m3ShapeId sensor = NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){4.0f, 1.0f, 4.0f});
+    sd.isSensor = false;
+    bd.type = m3_dynamicBody;
+    m3BodyId crates[CRATES];
+    for (int32_t i = 0; i < CRATES; ++i)
+    {
+        bd.position = (m3Pos3){18.5 + (double)(i % 4), 0.76 + 0.51 * (i / 4), 0.0};
+        crates[i] = NewBody(world, &bd);
+        NewBoxShape(world, crates[i], &sd, (m3Vec3){0.25f, 0.25f, 0.25f});
+    }
+    for (int32_t round = 0; round < 2; ++round)
+    {
+        for (int32_t i = 0; i < (round == 0 ? 5 : 300); ++i)
+        {
+            (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        }
+        static m3ContactData all[ROOM];
+        int32_t total = m3World_GetContactData(world, all, ROOM);
+        CHECK(total >= CRATES && total <= ROOM, "every crate lies on something");
+        bool ordered = true;
+        bool solid = true;
+        for (int32_t i = 0; i < total; ++i)
+        {
+            solid = solid && all[i].pointCount > 0 && all[i].shapeIdA.index1 != sensor.index1 &&
+                    all[i].shapeIdB.index1 != sensor.index1;
+            ordered = ordered && (i == 0 || all[i - 1].shapeIdA.index1 < all[i].shapeIdA.index1 ||
+                                  (all[i - 1].shapeIdA.index1 == all[i].shapeIdA.index1 &&
+                                   all[i - 1].shapeIdB.index1 < all[i].shapeIdB.index1));
+        }
+        CHECK(ordered, "each contact once, in pair order");
+        CHECK(solid, "and none of a sensor");
+        // Each crate's own list is the part of the world's that names it.
+        for (int32_t c = 0; c < CRATES; ++c)
+        {
+            m3ContactData own[8];
+            int32_t count = m3Body_GetContactData(world, crates[c], own, 8);
+            int32_t next = 0;
+            for (int32_t i = 0; i < total; ++i)
+            {
+                m3BodyId a = m3Shape_GetBody(world, all[i].shapeIdA);
+                m3BodyId b = m3Shape_GetBody(world, all[i].shapeIdB);
+                if (a.index1 != crates[c].index1 && b.index1 != crates[c].index1)
+                {
+                    continue;
+                }
+                while (next < count && (own[next].shapeIdA.index1 == sensor.index1 ||
+                                        own[next].shapeIdB.index1 == sensor.index1))
+                {
+                    next += 1;
+                }
+                CHECK(next < count && memcmp(&own[next], &all[i], sizeof(all[i])) == 0,
+                      "the world's list tells of a crate what the crate's own does");
+                next += 1;
+            }
+            CHECK(next > 0, "and it tells of every crate");
+        }
+        CHECK(m3Body_IsAwake(world, crates[0]) == (round == 0), "awake first, then asleep");
+    }
+    m3DestroyWorld(world);
+}
+
 static bool Near(double a, double b, double tolerance)
 {
     return a - b <= tolerance && b - a <= tolerance;
@@ -555,6 +636,7 @@ int main(void)
     TestNamesAndHooks();
     TestRestoreRefusesBrokenNameSlots();
     TestContactReadback();
+    TestWorldContacts();
     TestReadback();
     TestJointGeometryReadback();
     if (s_failures == 0)

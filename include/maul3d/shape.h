@@ -1084,7 +1084,9 @@ extern "C"
     /// returns the total, which may exceed capacity; a NULL array with
     /// capacity 0 measures. A stale shape is a refusal. A refusal zeroes the array over its whole
     /// capacity; a success, an empty one included, writes only its entries; a list call only reads,
-    /// so none is refused as busy. See m3ContactData.
+    /// so none is refused as busy. See m3ContactData. Each call goes
+    /// through all pairs of the world; m3World_GetContactData gives every
+    /// contact in one pass.
     ///
     /// @param world     The world.
     /// @param shape     The shape.
