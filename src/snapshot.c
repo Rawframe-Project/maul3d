@@ -499,7 +499,7 @@ static int64_t FurtherTailEnd(const m3World* world, const uint8_t* raw, int64_t 
     table.firsts = prefix + m3StateFieldAt(world, offsetof(m3World, contacts.manifolds));
     table.types = prefix + m3StateFieldAt(world, offsetof(m3World, shapes.shapeType));
     table.sensors = prefix + m3StateFieldAt(world, offsetof(m3World, shapes.shapeSensor));
-    return m3FurtherValid(world, &table) ? cursor + bytes : -1;
+    return m3FurtherValid(world, &table) && m3FurtherRestZero(world, &table) ? cursor + bytes : -1;
 }
 
 M3_NODISCARD static bool TailFits(const m3World* world, const uint8_t* raw, int64_t size,

@@ -155,8 +155,8 @@ M3_NODISCARD static bool AllZero(const uint8_t* bytes, size_t count)
     return zero;
 }
 
-// The entries by themselves, and nothing behind them.
-M3_NODISCARD static bool EntriesValid(const m3FurtherTable* table, int32_t capacity)
+// The entries by themselves.
+M3_NODISCARD static bool EntriesValid(const m3FurtherTable* table)
 {
     int32_t run = 0; // entries of this pair before this one
     for (int32_t i = 0; i < table->count; ++i)
@@ -178,8 +178,13 @@ M3_NODISCARD static bool EntriesValid(const m3FurtherTable* table, int32_t capac
             }
         }
     }
+    return true;
+}
+
+bool m3FurtherRestZero(const m3World* world, const m3FurtherTable* table)
+{
     size_t count = (size_t)table->count;
-    size_t rest = (size_t)capacity - count;
+    size_t rest = (size_t)world->contacts.furtherCapacity - count;
     return AllZero(table->keys + count * sizeof(uint64_t), rest * sizeof(uint64_t)) &&
            AllZero(table->manifolds + count * sizeof(m3Manifold), rest * sizeof(m3Manifold));
 }
@@ -187,7 +192,7 @@ M3_NODISCARD static bool EntriesValid(const m3FurtherTable* table, int32_t capac
 bool m3FurtherValid(const m3World* world, const m3FurtherTable* table)
 {
     if (table->count < 0 || table->count > m3FurtherRoom(&world->contacts, table->pairCount) ||
-        !EntriesValid(table, world->contacts.furtherCapacity))
+        !EntriesValid(table))
     {
         return false;
     }

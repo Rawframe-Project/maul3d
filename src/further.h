@@ -114,10 +114,15 @@ typedef struct m3FurtherTable
 // capacities: entries in the order of their pairs, at most M3_MAX_FURTHER of
 // one, each a finite touching manifold of a pair that touches ground in many
 // pieces, solid on both sides, and pushes another way than the pair's
-// others; and nothing behind them. The pairs' keys are in range and ascend.
+// others. The pairs' keys are in range and ascend.
 M3_NODISCARD bool m3FurtherValid(const m3World* world, const m3FurtherTable* table);
 
-// The same of the world's own table: a step leaves what a restore takes.
+// Whether nothing is behind the entries of a table that is valid. It reads
+// the whole room, so a step does not ask it of its own table.
+M3_NODISCARD bool m3FurtherRestZero(const m3World* world, const m3FurtherTable* table);
+
+// Whether the world's own table is valid, at a cost by its entries: a step
+// asserts it, so it leaves what a restore takes.
 M3_NODISCARD bool m3FurtherIntact(const m3World* world);
 
 #endif // MAUL3D_SRC_FURTHER_H
