@@ -3,7 +3,7 @@
 //
 // A voxel chunk against a ball, a capsule or a hull: the boxes its cells
 // are merged into, each seen as far as the solid behind its covered faces
-// goes, and the deepest of them wins.
+// goes, and one contact from all that push as the deepest of them does.
 
 #include "manifold.h"
 #include "shape_state.h"
@@ -554,20 +554,287 @@ static float ReachBehind(const VoxelOther* other, m3Vec3 center, m3Vec3 n)
     return reach;
 }
 
+enum
+{
+    MAX_LISTED = 16, // contacts of boxes held; what is past them is asked twice
+    WAYS = 8,        // an eighth of a turn apart: they find every corner of a patch
+    MAX_PATCH = WAYS + M3_MANIFOLD_MAX_POINTS
+};
+
+// The points furthest out in fixed ways across a normal, which are the
+// corners of the patch they span.
+typedef struct Corners
+{
+    m3ManifoldPoint point[WAYS];
+    float out[WAYS];
+    bool found[WAYS];
+} Corners;
+
+// What holds a body on the boxes that push the way the deepest contact does.
+// A point that is about as deep as the deepest carries. One above that hovers
+// and only stops a body that tilts, so it never takes the place of one that
+// carries.
+typedef struct Patch
+{
+    m3Manifold lead; // the deepest contact
+    m3Vec3 t1;
+    m3Vec3 t2;
+    float carries; // up to this separation
+    float same;    // two points no further apart are one
+    bool more;     // than the lead has
+    Corners carrying;
+    Corners hovering;
+} Patch;
+
+static void BeginPatch(Patch* patch, const m3Manifold* lead, float cell)
+{
+    memset(patch, 0, sizeof(*patch));
+    patch->lead = *lead;
+    m3MakeTangentBasis(lead->normal, &patch->t1, &patch->t2);
+    // A step of the ground is a cell high: the floor below one never carries.
+    patch->carries = DeepestOf(lead) + m3MinF(0.25f * M3_SPECULATIVE_DISTANCE, 0.25f * cell);
+    patch->same = 0.02f * cell;
+}
+
+M3_NODISCARD static bool HasPlace(const m3ManifoldPoint* points, int32_t count,
+                                  const m3ManifoldPoint* p, float same)
+{
+    bool has = false;
+    for (int32_t i = 0; i < count && !has; ++i)
+    {
+        m3Vec3 d = m3Sub3(points[i].anchorA, p->anchorA);
+        has = m3Dot3(d, d) < same * same;
+    }
+    return has;
+}
+
+// Takes a point in where it is further out than the one there, by more than
+// two that are one can be: the first of those stays, and its push with it.
+static void OfferCorner(Patch* patch, const m3ManifoldPoint* p)
+{
+    Corners* corners = p->separation <= patch->carries ? &patch->carrying : &patch->hovering;
+    float x = m3Dot3(p->anchorA, patch->t1);
+    float y = m3Dot3(p->anchorA, patch->t2);
+    float a = 0.707106781f * (x + y);
+    float b = 0.707106781f * (x - y);
+    const float out[WAYS] = {x, a, y, -b, -x, -a, -y, b};
+    for (int32_t k = 0; k < WAYS; ++k)
+    {
+        if (!corners->found[k] || out[k] > corners->out[k] + patch->same)
+        {
+            corners->found[k] = true;
+            corners->out[k] = out[k];
+            corners->point[k] = *p;
+        }
+    }
+}
+
+// Adds a contact that pushes the way the lead does, but for its points where
+// the lead has one: boxes that go on below the same floor each answer with
+// the whole of it.
+static void AddToPatch(Patch* patch, const m3Manifold* m)
+{
+    if (m->pointCount == 0 || m3Dot3(m->normal, patch->lead.normal) < 0.99f)
+    {
+        return;
+    }
+    for (int32_t k = 0; k < m->pointCount; ++k)
+    {
+        if (!HasPlace(patch->lead.points, patch->lead.pointCount, &m->points[k], patch->same))
+        {
+            patch->more = true;
+            OfferCorner(patch, &m->points[k]);
+        }
+    }
+}
+
+// The corners of the patch and the lead's own points, each place once: those
+// that carry or those that hover.
+static int32_t ListPoints(const Patch* patch, bool carrying, m3ManifoldPoint out[MAX_PATCH])
+{
+    int32_t count = 0;
+    for (int32_t k = 0; k < patch->lead.pointCount; ++k)
+    {
+        if ((patch->lead.points[k].separation <= patch->carries) == carrying)
+        {
+            out[count++] = patch->lead.points[k];
+        }
+    }
+    const Corners* corners = carrying ? &patch->carrying : &patch->hovering;
+    for (int32_t k = 0; k < WAYS; ++k)
+    {
+        if (corners->found[k] && !HasPlace(out, count, &corners->point[k], patch->same))
+        {
+            out[count++] = corners->point[k];
+        }
+    }
+    return count;
+}
+
+// The listed point that is furthest from all a contact has, or -1.
+static int32_t FurthestFrom(const m3Manifold* m, const m3ManifoldPoint* points, int32_t count)
+{
+    int32_t furthest = -1;
+    float way = 0.0f;
+    for (int32_t i = 0; i < count; ++i)
+    {
+        float nearest = 3.4e38f;
+        for (int32_t k = 0; k < m->pointCount; ++k)
+        {
+            m3Vec3 d = m3Sub3(points[i].anchorA, m->points[k].anchorA);
+            nearest = m3MinF(nearest, m3Dot3(d, d));
+        }
+        furthest = nearest > way ? i : furthest;
+        way = m3MaxF(way, nearest);
+    }
+    return furthest;
+}
+
+// Two points of one contact never share an id, or both would start from the
+// push of one.
+static void TellApart(m3Manifold* m)
+{
+    for (int32_t k = 1; k < m->pointCount; ++k)
+    {
+        for (int32_t i = 0; i < k; ++i)
+        {
+            if (m->points[i].id == m->points[k].id)
+            {
+                m->points[k].id = (uint16_t)(m->points[k].id + 1u);
+                i = -1;
+            }
+        }
+    }
+}
+
+// One contact of a patch: four of the points that carry, spread out, and
+// where there are fewer, those that hover furthest from them. A body that
+// lies on several boxes is held on all of them at once and does not rock
+// from one to the next.
+static m3Manifold ContactOf(const Patch* patch)
+{
+    m3Manifold m = patch->lead;
+    if (!patch->more)
+    {
+        return m;
+    }
+    m3ManifoldPoint points[MAX_PATCH];
+    m3Vec3 at[MAX_PATCH];
+    float separation[MAX_PATCH];
+    int32_t count = ListPoints(patch, true, points);
+    for (int32_t i = 0; i < count; ++i)
+    {
+        at[i] = points[i].anchorA;
+        separation[i] = points[i].separation;
+    }
+    int32_t kept[M3_MANIFOLD_MAX_POINTS];
+    m.pointCount = m3ReduceContactPoints(at, separation, count, m.normal, kept);
+    for (int32_t k = 0; k < m.pointCount; ++k)
+    {
+        m.points[k] = points[kept[k]];
+    }
+    count = ListPoints(patch, false, points);
+    int32_t next = FurthestFrom(&m, points, count);
+    while (m.pointCount < M3_MANIFOLD_MAX_POINTS && next >= 0)
+    {
+        m.points[m.pointCount++] = points[next];
+        next = FurthestFrom(&m, points, count);
+    }
+    TellApart(&m);
+    return m;
+}
+
+static m3Manifold CollideBox(const m3World* world, int32_t slot, const VoxelOther* other,
+                             int32_t box, bool sensor)
+{
+    m3Manifold m =
+        sensor ? TouchVoxelBox(world, slot, other, box) : CollideVoxelBox(world, slot, other, box);
+    // Mix the box index into the feature ids so a warm start follows its
+    // box, never a neighbor's.
+    for (int32_t k = 0; k < m.pointCount; ++k)
+    {
+        m.points[k].id = (uint16_t)(m.points[k].id ^ (uint16_t)(box * 0x9E3u));
+    }
+    return m;
+}
+
+// The contacts of a chunk's boxes with one shape.
+typedef struct BoxContacts
+{
+    m3Manifold lead;               // the deepest, the lowest box's on ties
+    m3Manifold listed[MAX_LISTED]; // the first ones, in ascending box order
+    int32_t count;
+    int32_t past; // the first box that found the list full, or -1
+} BoxContacts;
+
+static void ListContacts(const m3World* world, int32_t slot, const VoxelOther* other,
+                         const m3MeshBvhHits* gather, bool sensor, BoxContacts* list)
+{
+    memset(&list->lead, 0, sizeof(list->lead));
+    list->count = 0;
+    list->past = -1;
+    for (int32_t box = m3MeshBvhFirstHit(gather); box >= 0; box = m3MeshBvhNextHit(gather, box))
+    {
+        m3Manifold m = CollideBox(world, slot, other, box, sensor);
+        if (m.pointCount == 0)
+        {
+            continue;
+        }
+        if (DeepestOf(&m) < DeepestOf(&list->lead))
+        {
+            list->lead = m;
+        }
+        if (list->count < MAX_LISTED)
+        {
+            list->listed[list->count++] = m;
+        }
+        else if (list->past < 0)
+        {
+            list->past = box;
+        }
+    }
+}
+
+// The contact of a chunk's surface with a shape: the deepest of all boxes
+// says which way it pushes, and then every box that pushes that way gives its
+// points. So no number of boxes and no order of them decides who holds.
+static m3Manifold CollideSurface(const m3World* world, int32_t slot, const VoxelOther* other,
+                                 bool sensor)
+{
+    m3MeshBvhHits gather;
+    m3MeshBvhGather(&world->voxels.voxelSurface[slot].bvh, other->lo, other->hi, &gather);
+    BoxContacts list;
+    ListContacts(world, slot, other, &gather, sensor, &list);
+    if (list.count < 2 || sensor)
+    {
+        return list.lead;
+    }
+    Patch patch;
+    BeginPatch(&patch, &list.lead, world->voxels.voxelData[slot].cellSize);
+    for (int32_t i = 0; i < list.count; ++i)
+    {
+        AddToPatch(&patch, &list.listed[i]);
+    }
+    for (int32_t box = list.past; box >= 0; box = m3MeshBvhNextHit(&gather, box))
+    {
+        m3Manifold m = CollideBox(world, slot, other, box, false);
+        AddToPatch(&patch, &m);
+    }
+    return ContactOf(&patch);
+}
+
 // Voxel chunk versus convex: the surface BVH gathers merged boxes in
 // ascending order; each candidate runs the family's exact kernel in the
 // CHUNK frame (boxes are axis-aligned there by construction, so the sphere
-// case is an exact clamp); the deepest candidate wins the manifold (ties to
-// the lower box index via the ascending scan). Points of several boxes are
-// not merged; a flat floor is one box as its contacts see it, so resting
-// contacts get full manifolds. Feature ids mix the box index so warm starts
-// follow their box across rebuilds.
+// case is an exact clamp); the deepest candidate names the direction (ties to
+// the lower box index via the ascending scan), and the points of all that
+// push that way make the manifold. Feature ids mix the box index so warm
+// starts follow their box across rebuilds.
 void m3CollideVoxelConvex(m3World* world, m3Manifold* fresh, int32_t voxelShape, int32_t otherShape,
                           int voxelIsA)
 {
     int32_t slot = world->shapes.shapeVoxelIndex[voxelShape];
     const m3VoxelChunkData* chunk = &world->voxels.voxelData[slot];
-    const m3VoxelSurface* surface = &world->voxels.voxelSurface[slot];
     float cell = chunk->cellSize;
     int32_t voxelBody = world->shapes.shapeBody[voxelShape];
     int32_t otherBody = world->shapes.shapeBody[otherShape];
@@ -699,27 +966,7 @@ void m3CollideVoxelConvex(m3World* world, m3Manifold* fresh, int32_t voxelShape,
         }
     }
 
-    m3MeshBvhHits gather;
-    m3MeshBvhGather(&surface->bvh, qlo, qhi, &gather);
-
-    m3Manifold best;
-    memset(&best, 0, sizeof(best));
-    for (int32_t box = m3MeshBvhFirstHit(&gather); box >= 0; box = m3MeshBvhNextHit(&gather, box))
-    {
-        m3Manifold local = sensor ? TouchVoxelBox(world, slot, &other, box)
-                                  : CollideVoxelBox(world, slot, &other, box);
-        if (local.pointCount == 0 || DeepestOf(&local) >= DeepestOf(&best))
-        {
-            continue;
-        }
-        // Mix the box index into the feature ids so a warm start follows
-        // its box, never a neighbor's.
-        for (int32_t k = 0; k < local.pointCount; ++k)
-        {
-            local.points[k].id = (uint16_t)(local.points[k].id ^ (uint16_t)(box * 0x9E3u));
-        }
-        best = local;
-    }
+    m3Manifold best = CollideSurface(world, slot, &other, sensor);
     if (best.pointCount == 0)
     {
         return;
