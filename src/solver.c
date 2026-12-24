@@ -19,6 +19,7 @@
 #include "contact_update.h"
 #include "continuous.h"
 #include "fpenv.h"
+#include "further.h"
 #include "integrate.h"
 #include "island.h"
 #include "joint.h"
@@ -202,7 +203,8 @@ M3_NODISCARD static bool BeginStep(m3World* world, m3StepScratch* s)
         return false;
     }
     s->contacts.constraints = (m3ContactConstraint*)ScratchArray(
-        world, world->contacts.pairCount + world->contacts.furtherCount,
+        world,
+        world->contacts.pairCount + m3FurtherRoom(&world->contacts, world->contacts.pairCount),
         (int32_t)sizeof(m3ContactConstraint));
     s->deltaPos = (m3Vec3*)ScratchArray(world, maxBody, (int32_t)sizeof(m3Vec3));
     s->deltaRot = (m3Quat*)ScratchArray(world, maxBody, (int32_t)sizeof(m3Quat));

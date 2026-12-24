@@ -146,7 +146,7 @@ change; nothing runs it there.
 
 ## The ground search
 
-`tools/ground_search` puts some 92,000 random bodies on ground of many
+`tools/ground_search` puts some 98,000 random bodies on ground of many
 makes and asks of each whether it lies where it has to and goes as it
 should: over the seams of tiles, beside belts, and on voxel floors, in
 pits and in whole ground. On rough ground it asks whether every step's

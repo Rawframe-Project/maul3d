@@ -39,6 +39,9 @@
 //             contact's reach as it begins. A fault is a step that brings one
 //             more than 2 mm deeper than it was, a harm more than 10. The depth
 //             is computed from the ground's own triangles and columns.
+//   long      the same of long and flat bodies: capsules, boards, six-sided rods
+//             and bodies of two or three of them, level or leaning, half of
+//             them spinning.
 //   rough     balls, capsules and boxes at up to 20 m/s on meshes, height
 //             fields and voxels of ridges or random heights, half of them
 //             turned; the bodies meet each other too. Whether they go as they
@@ -951,6 +954,7 @@ static const Group s_groups[] = {
     {"balls", FastBalls, 60},    {"borders", Borders, 150},      {"cavities", SearchCavities, 90},
     {"edges", SearchEdges, 180}, {"sliding", SearchSliding, 90}, {"pits", SearchPits, 90},
     {"buried", SearchBuried, 5}, {"rough", SearchRough, 240},    {"deep", SearchDeep, 240},
+    {"long", SearchLong, 240},
 };
 
 #define GROUPS ((int32_t)(sizeof(s_groups) / sizeof(s_groups[0])))

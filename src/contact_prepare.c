@@ -325,6 +325,7 @@ static int32_t ListFurther(const m3World* world, m3ContactConstraint* constraint
         {
             constraints[count].manifoldIndex = contacts->pairCount + i;
             constraints[count].aside = false;
+            constraints[count].ownFace = false;
             count += 1;
         }
     }
@@ -357,6 +358,7 @@ static int32_t ListContacts(m3World* world, m3ContactConstraint* constraints)
         }
         constraints[count].manifoldIndex = i;
         constraints[count].aside = false;
+        constraints[count].ownFace = false;
         count += 1;
     }
     // Recorded vetoes cover exactly this step.
@@ -423,6 +425,10 @@ int32_t m3PrepareContacts(m3World* world, m3ContactConstraint* constraints, floa
         return -1;
     }
     *listed = m3LookAhead(world, constraints, *listed, dt, h);
+    if (*listed < 0)
+    {
+        return -1;
+    }
     int32_t count = PutAsideLast(world, constraints, *listed);
     for (int32_t i = 0; i < count; ++i)
     {

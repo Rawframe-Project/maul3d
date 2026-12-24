@@ -302,17 +302,22 @@ M3_NODISCARD static bool Carried(const m3World* world, const SeamContacts* seams
 // the shape touches, while the ground carries the shape's middle. A contact
 // with a face of its own ground never is, so of two grounds at least one
 // stays, and it holds: only an edge is looked for ahead (contact_ahead.c).
-M3_NODISCARD static bool IsLevelEdge(const m3World* world, const SeamContacts* seams, int32_t pair)
+// own says that no other ground has such a face, only the edge's own.
+M3_NODISCARD static bool IsLevelEdge(const m3World* world, const SeamContacts* seams, int32_t pair,
+                                     bool* own)
 {
     GroundContact edge;
+    *own = false;
     if (!ReadGroundContact(world, pair, &edge))
     {
         return false;
     }
+    bool level = false;
     for (int32_t i = seams->first[edge.shape]; i != -1; i = seams->next[i])
     {
         GroundContact face;
-        if (seams->pairs[i] == pair || !ReadGroundContact(world, seams->pairs[i], &face))
+        if (seams->pairs[i] == pair || !ReadGroundContact(world, seams->pairs[i], &face) ||
+            (level && face.ground == edge.ground))
         {
             continue;
         }
@@ -322,10 +327,19 @@ M3_NODISCARD static bool IsLevelEdge(const m3World* world, const SeamContacts* s
             HasFace(world, &face, MiddleOnGround(world, &face), face.normal) &&
             Carried(world, seams, edge.shape, &core, face.normal))
         {
-            return !HasFace(world, &edge, MiddleOnGround(world, &edge), edge.normal);
+            if (HasFace(world, &edge, MiddleOnGround(world, &edge), edge.normal))
+            {
+                return false;
+            }
+            level = true;
+            *own = face.ground == edge.ground;
+            if (!*own)
+            {
+                return true;
+            }
         }
     }
-    return false;
+    return level;
 }
 
 bool m3MarkLevelSeams(m3World* world, m3ContactConstraint* constraints, int32_t count)
@@ -337,7 +351,7 @@ bool m3MarkLevelSeams(m3World* world, m3ContactConstraint* constraints, int32_t 
     }
     for (int32_t i = 0; i < count; ++i)
     {
-        if (IsLevelEdge(world, &seams, seams.pairs[i]))
+        if (IsLevelEdge(world, &seams, seams.pairs[i], &constraints[i].ownFace))
         {
             constraints[i].aside = true;
         }
