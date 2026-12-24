@@ -154,8 +154,8 @@ maul_add_test(generations WHITEBOX)
 maul_add_test(key_sort WHITEBOX)
 maul_add_test(hf_seam WHITEBOX)
 maul_add_test(concurrency POSIX)
-# The narrow phase on threads with the 64 KiB of stack the task hook docs
-# ask for. Sanitizers grow every frame, and the web build lays its stack
+# How much of the 64 KiB of stack that the task hook docs ask for the narrow
+# phase takes. Sanitizers grow every frame, and the web build lays its stack
 # out apart from the native one and gives its threads 8 MiB, so those
 # builds leave it out.
 if(NOT ${MAUL_PREFIX}_SANITIZE AND NOT ${MAUL_PREFIX}_TSAN AND NOT EMSCRIPTEN)

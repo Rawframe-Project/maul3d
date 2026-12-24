@@ -23,7 +23,7 @@
 // to three meet a grid's corner in a level; the rest is room for overlaps.
 #define M3_HF_SEAM_FIELDS 8
 
-// The arrays of the largest window, about 31 KB. Each call keeps its own
+// The arrays of the largest window, about 19 KB. Each call keeps its own
 // on its stack: height field pairs run in the narrow phase's parallel
 // task ranges, so a buffer they shared, the step scratch included, would
 // be written from several threads at once.
@@ -33,7 +33,6 @@ typedef struct m3HfWindowBuffer
     uint16_t tris[3 * M3_HF_BUFFER_TRIANGLES];
     uint8_t flags[M3_HF_BUFFER_TRIANGLES];
     uint8_t groups[M3_HF_BUFFER_TRIANGLES]; // each triangle's cell's material group
-    int32_t bake[2 * M3_HF_BUFFER_CORNERS + 1 + 3 * M3_HF_BUFFER_TRIANGLES];
     // The ghosts as their own field's pair has them: each triangle in that
     // field's frame, and each cell's field by its place in ghostXf.
     m3Vec3 ghostTris[2 * M3_HF_GHOST_CELLS][3];
