@@ -14,8 +14,9 @@ int32_t m3VoxelCarveSphereInternal(m3World* world, int32_t shape, m3Vec3 center,
 // canonical order; islands with no voxel in the y = 0 base layer
 // are removed from the grid (part of the SAME state transition, so
 // replay and rollback re-derive identical grids) and emitted as
-// fragment events with their recipes.
-void m3VoxelFractureSweep(m3World* world, int32_t shape);
+// fragment events with their recipes. The edit's cells lo to hi grow to
+// take in what came loose: the bodies on it have lost their hold too.
+void m3VoxelFractureSweep(m3World* world, int32_t shape, int32_t editLo[3], int32_t editHi[3]);
 
 void m3VoxelBoundsHull(m3Vec3 lo, m3Vec3 hi, m3HullData* out);
 
