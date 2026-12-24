@@ -1456,6 +1456,11 @@ static int32_t ListShapeContacts(const ListScene* sc, void* out, int32_t capacit
     return m3Shape_GetContactData(sc->world, sc->floor, (m3ContactData*)out, capacity);
 }
 
+static int32_t ListWorldContacts(const ListScene* sc, void* out, int32_t capacity)
+{
+    return m3World_GetContactData(sc->world, (m3ContactData*)out, capacity);
+}
+
 static int32_t ListBodies(const ListScene* sc, void* out, int32_t capacity)
 {
     return m3World_GetBodies(sc->world, (m3BodyId*)out, capacity);
@@ -1527,6 +1532,7 @@ static void TestListOutputs(void)
         {ListMover, "CollideMover", sizeof(m3MoverPlane)},
         {ListBodyContacts, "Body_GetContactData", sizeof(m3ContactData)},
         {ListShapeContacts, "Shape_GetContactData", sizeof(m3ContactData)},
+        {ListWorldContacts, "World_GetContactData", sizeof(m3ContactData)},
         {ListBodies, "World_GetBodies", sizeof(m3BodyId)},
         {ListJoints, "World_GetJoints", sizeof(m3JointId)},
         {ListBodyShapes, "Body_GetShapes", sizeof(m3ShapeId)},

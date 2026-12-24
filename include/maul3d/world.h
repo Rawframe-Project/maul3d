@@ -828,8 +828,9 @@ extern "C"
     /// Pre-solve veto: called during contact preparation, in
     /// canonical pair order, for pairs where either shape opted in
     /// (m3Shape_EnablePreSolveEvents). Return false to disable the contact
-    /// for THIS step (the one-way platform tool). point is the
-    /// deepest contact point, normal points from shape A to shape B.
+    /// for THIS step (the one-way platform tool): it stays listed as
+    /// touching, with impulses of 0. point is the deepest contact point,
+    /// normal points from shape A to shape B.
     ///
     /// THE DETERMINISM CONTRACT, LOUD: the callback MUST be a pure
     /// function of its arguments (and of host state that is itself
@@ -1403,6 +1404,26 @@ extern "C"
         float separations[4];    // negative = penetration
         float normalImpulses[4]; // last step's warm-start payload
     } m3ContactData;
+
+    /// Lists the solid contacts touching now, in canonical pair order, those
+    /// of sleeping bodies too. A pair that touches in several directions has
+    /// one entry, its strongest manifold. It goes through the world's pairs once, so
+    /// ask it once a step for what every body touches: m3Body_GetContactData
+    /// and m3Shape_GetContactData go through all of them for one. Sensor
+    /// overlaps are not contacts and are left out.
+    ///
+    /// @param world     The world.
+    /// @param dataOut   Receives up to capacity contacts; zeros over the
+    ///                  whole capacity on a refusal. May be null with a
+    ///                  capacity of 0 to measure.
+    /// @param capacity  dataOut's length, at least 0.
+    /// @return The number of touching contacts, which may exceed capacity; 0
+    ///         on a refusal.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time, or by
+    /// several readers at once.
+    M3_API int32_t m3World_GetContactData(const m3World* world, m3ContactData* dataOut,
+                                          int32_t capacity);
 
     /// Live-world counters: pure observer data. Reading them
     /// never touches the simulation, the snapshot, or the hash. The

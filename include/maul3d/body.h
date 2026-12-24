@@ -707,7 +707,9 @@ extern "C"
     /// the total, which may exceed capacity; a NULL array with
     /// capacity 0 measures. A stale body is a refusal. A refusal zeroes the array over its whole
     /// capacity; a success, an empty one included, writes only its entries; a list call only reads,
-    /// so none is refused as busy. See m3ContactData in world.h.
+    /// so none is refused as busy. See m3ContactData in world.h. Each call goes
+    /// through all pairs of the world; m3World_GetContactData gives every
+    /// contact in one pass.
     /// A pair that touches in several directions has one entry, its
     /// strongest manifold: m3Body_GetContactManifolds lists all of them.
     ///

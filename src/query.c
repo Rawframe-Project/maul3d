@@ -610,21 +610,6 @@ static float PushOf(const m3Manifold* manifold)
     return push;
 }
 
-// The first of a pair's further manifolds in their table, or the place it
-// would have.
-static int32_t FirstFurther(const m3Contacts* contacts, uint64_t key)
-{
-    int32_t from = 0;
-    for (int32_t to = contacts->furtherCount; from < to;)
-    {
-        int32_t middle = from + (to - from) / 2;
-        bool below = contacts->furtherKeys[middle] < key;
-        from = below ? middle + 1 : from;
-        to = below ? to : middle;
-    }
-    return from;
-}
-
 // Of a pair's manifolds the one that pushed most, its own on ties.
 static int32_t StrongestOf(const m3World* world, int32_t pair)
 {
@@ -632,7 +617,7 @@ static int32_t StrongestOf(const m3World* world, int32_t pair)
     uint64_t key = contacts->pairKeys[pair];
     int32_t strongest = pair;
     float most = PushOf(&contacts->manifolds[pair]);
-    for (int32_t k = FirstFurther(contacts, key);
+    for (int32_t k = m3FirstFurther(contacts, key);
          k < contacts->furtherCount && contacts->furtherKeys[k] == key; ++k)
     {
         float push = PushOf(&contacts->furtherManifolds[k]);
@@ -706,11 +691,41 @@ static void AddPair(const m3World* world, ContactList* list, int32_t pair, bool 
     }
     AddContact(world, list, pair);
     uint64_t key = contacts->pairKeys[pair];
-    for (int32_t k = FirstFurther(contacts, key);
+    for (int32_t k = m3FirstFurther(contacts, key);
          k < contacts->furtherCount && contacts->furtherKeys[k] == key; ++k)
     {
         AddContact(world, list, contacts->pairCount + k);
     }
+}
+
+static M3_NOINLINE int32_t WorldGetContactDataWorker(const m3World* world, m3ContactData* dataOut,
+                                                     int32_t capacity)
+{
+    if (world == NULL || !m3ListOutputValid(dataOut, capacity))
+    {
+        return m3RefuseList(world, dataOut, capacity, sizeof(*dataOut));
+    }
+    const uint8_t* sensor = world->shapes.shapeSensor;
+    ContactList list = {dataOut, capacity, 0};
+    for (int32_t i = 0; i < world->contacts.pairCount; ++i)
+    {
+        uint64_t key = world->contacts.pairKeys[i];
+        if (world->contacts.manifolds[i].pointCount == 0 || sensor[(int32_t)(key >> 32)] != 0 ||
+            sensor[(int32_t)(key & 0xFFFFFFFFu)] != 0)
+        {
+            continue;
+        }
+        AddPair(world, &list, i, false);
+    }
+    return list.total;
+}
+
+int32_t m3World_GetContactData(const m3World* world, m3ContactData* dataOut, int32_t capacity)
+{
+    uint64_t env = m3FloatEnvEnter();
+    int32_t result = WorldGetContactDataWorker(world, dataOut, capacity);
+    m3FloatEnvLeave(env);
+    return result;
 }
 
 static M3_NOINLINE int32_t ShapeContactsWorker(const m3World* world, m3ShapeId shape,

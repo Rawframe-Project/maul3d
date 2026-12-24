@@ -77,16 +77,9 @@ static Ways OldWays(const PairPass* pass, uint64_t key)
     }
     ways.way[ways.count++] = (m3Manifold*)&pass->oldManifolds[old];
     const m3Contacts* contacts = &pass->world->contacts;
-    int32_t from = 0;
-    for (int32_t to = contacts->furtherCount; from < to;)
-    {
-        int32_t middle = from + (to - from) / 2;
-        bool below = contacts->furtherKeys[middle] < key;
-        from = below ? middle + 1 : from;
-        to = below ? to : middle;
-    }
-    for (; from < contacts->furtherCount && contacts->furtherKeys[from] == key &&
-           ways.count <= M3_MAX_FURTHER;
+    for (int32_t from = m3FirstFurther(contacts, key);
+         from < contacts->furtherCount && contacts->furtherKeys[from] == key &&
+         ways.count <= M3_MAX_FURTHER;
          ++from)
     {
         ways.way[ways.count++] = &contacts->furtherManifolds[from];

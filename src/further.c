@@ -90,6 +90,19 @@ void m3FurtherForget(m3World* world, int32_t shape)
     contacts->furtherCount = kept;
 }
 
+int32_t m3FirstFurther(const m3Contacts* contacts, uint64_t key)
+{
+    int32_t from = 0;
+    for (int32_t to = contacts->furtherCount; from < to;)
+    {
+        int32_t middle = from + (to - from) / 2;
+        bool below = contacts->furtherKeys[middle] < key;
+        from = below ? middle + 1 : from;
+        to = below ? to : middle;
+    }
+    return from;
+}
+
 float m3FurtherReach(const m3World* world, int32_t shapeA, int32_t shapeB, float dt)
 {
     const m3Bodies* bodies = &world->bodies;

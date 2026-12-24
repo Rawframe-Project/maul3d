@@ -72,6 +72,9 @@ static inline int32_t m3FurtherRoom(const m3Contacts* contacts, int32_t pairCoun
     return left < contacts->furtherCapacity ? left : contacts->furtherCapacity;
 }
 
+// The first further manifold of a pair, or where it would be.
+int32_t m3FirstFurther(const m3Contacts* contacts, uint64_t key);
+
 // Bytes of a whole table of this world.
 int64_t m3FurtherBytes(const m3World* world);
 

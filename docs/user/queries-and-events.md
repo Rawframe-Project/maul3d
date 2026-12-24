@@ -117,9 +117,10 @@ Events observe; they are not state. A restore clears every stream.
 each contact about to be solved whose shapes enabled pre-solve events
 (`enablePreSolveEvents` or `m3Shape_EnablePreSolveEvents`). Returning
 false disables that contact for that step only: a one-way platform
-lets a body through from below this way. The callback is called from
-one thread, in a fixed pair order, with the deepest point and the
-normal from shape A to shape B.
+lets a body through from below this way. The contact stays listed as
+touching, with impulses of 0. The callback is called from one thread, in
+a fixed pair order, with the deepest point and the normal from shape A to
+shape B.
 
 Each step's vetoes are recorded by the journal, so a replay applies
 them without the callback, and lands on the recorded bits. Rollback is
@@ -166,6 +167,10 @@ A draw changes nothing in the world.
   then the entry is the direction that pushed most.
   `m3Body_GetContactManifolds` and `m3Shape_GetContactManifolds` list
   every direction, up to four for a pair.
+- `m3World_GetContactData` gives the same for the whole world, each
+  contact once and without sensors. Each of the two calls above goes
+  through all pairs of the world, so if you want what every body touches,
+  call this one once a step.
 - `m3World_GetBodies` and `m3World_GetJoints` list every live body and
   joint in slot order.
 
