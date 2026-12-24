@@ -7,6 +7,46 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.10.0](https://github.com/Rawframe-Project/maul3d/compare/v1.9.1...v1.10.0) (2026-12-24)
+
+In this release what lies on ground that is destroyed wakes, and a game that
+streams its ground can say that it should not.
+
+**Destroying a shape or a body wakes what sleeps on it.** Up to 1.9.1 it stayed
+asleep in the air. If your game streams its ground out and wants to find what
+lies on it where it was, call `m3DestroyBodyKeepAsleep` or
+`m3DestroyShapeKeepAsleep` instead: they wake nothing. What sleeps there falls
+once something wakes it, and wakes to lie as before when the ground is created
+again.
+
+**Build your program again with these headers.** `m3CreateWorld` refuses a
+def made with those of another minor version. Snapshots, journal tapes and
+replay containers of 1.9.x are refused as well, all with `m3_errorVersion`.
+
+**Results change only after a shape or a body is destroyed, and where a parked
+vehicle wakes** (below). Everything else steps as in 1.9.1.
+
+### Known
+
+- The entries under Known of 1.9.0 and 1.9.1 still hold, but the one on what
+  sleeps on a shape or a body that is destroyed.
+
+### Added
+
+- **`m3DestroyBodyKeepAsleep` and `m3DestroyShapeKeepAsleep`** destroy without
+  waking what sleeps on the body or the shape, or is joined to the body. The
+  C# binding has the first.
+  ([#601](https://github.com/Rawframe-Project/maul3d/pull/601))
+
+### Changed
+
+- **What sleeps on a destroyed shape or body wakes.** So does a parked vehicle,
+  and now also when static ground is moved, disabled, refiltered or created
+  under its wheels: it stands on the rays of its wheels, and these calls did
+  not see it.
+  ([#601](https://github.com/Rawframe-Project/maul3d/pull/601),
+  [#600](https://github.com/Rawframe-Project/maul3d/issues/600))
+
 ## [1.9.1](https://github.com/Rawframe-Project/maul3d/compare/v1.9.0...v1.9.1) (2026-12-24)
 
 In this release a host with small thread stacks can no longer crash in a
