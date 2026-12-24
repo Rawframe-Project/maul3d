@@ -7,6 +7,19 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.11.0](https://github.com/Rawframe-Project/maul3d/compare/v1.10.0...v1.11.0) (2026-12-24)
+
+
+### Added
+
+* **collision:** ground holds a body in every direction it touches ([#606](https://github.com/Rawframe-Project/maul3d/issues/606)) ([57c447c](https://github.com/Rawframe-Project/maul3d/commit/57c447cf418d9c85822554de5eb1b2b056129cd7))
+* **query:** every touching contact of a world in one pass ([#611](https://github.com/Rawframe-Project/maul3d/issues/611)) ([91738bd](https://github.com/Rawframe-Project/maul3d/commit/91738bd1a45c1bacd894996b760cf164aed36a6f))
+
+
+### Fixed
+
+* **solver:** a contact the pre-solve callback turns down pushes nothing ([#614](https://github.com/Rawframe-Project/maul3d/issues/614)) ([6c86892](https://github.com/Rawframe-Project/maul3d/commit/6c86892a3b8b16cd87eb95cb5ca94e81ca368d21))
+
 ## [1.10.0](https://github.com/Rawframe-Project/maul3d/compare/v1.9.1...v1.10.0) (2026-12-24)
 
 In this release what lies on ground that is destroyed wakes, and a game that
