@@ -9,23 +9,130 @@ API, and an entry says what each changed result changes.
 
 ## [1.13.0](https://github.com/Rawframe-Project/maul3d/compare/v1.12.1...v1.13.0) (2026-12-25)
 
+In this release a world pays for what is in it. The arrays of a wood of 100,000
+capsules take 70 MB in place of 650, a step beside it 184 µs in place of 1,156,
+and a snapshot is as long as what is in the world: 3 KB for one crate in a world
+made for 4,096 bodies, where it was 9 MB.
+
+**Which snapshots open.** One of 1.12.1 still opens, and goes on to the same
+bits. One of 1.12.0 or before is refused with `m3_errorVersion`, and so are the
+journal tapes and replay containers of every 1.12. 1.12 opens none of 1.13.
+
+**Build your program again with these headers.** `m3CreateWorld` refuses a def
+made with those of another minor version.
+
+**No result of a step changes.** A shape cast can answer otherwise than in
+1.12.1 (see Fixed), so a game whose rules rest on casts runs one version on all
+its machines.
+
+**What to change in your code:**
+
+- **Keep and send `*bytesOut` bytes of a snapshot.** `m3World_GetSnapshotSize` is
+  now the most one takes and no longer its length. A program that keeps the
+  larger number goes on working, since the rest is zeros and a restore passes
+  over it, but it stores far more than it needs. One that compares the two for
+  equality has to stop.
+- **A snapshot into a capacity of 0 gives a length now**, the exact one, though it
+  still returns `m3_errorCapacity`. It gave 0 before, as every other failure still
+  does. A program that looks at the length alone has to look at the result.
+- **A create of a box can be refused for memory.** The world takes the memory of
+  a hull with the first shape that needs it, so a box can now get
+  `m3_errorCapacity` from your allocator, as `shape.h` always said it may.
+  `m3WorldDef.hullReserve` takes it when the world is created.
+
+### Known
+
+- A character's own cast in the step can still miss a floor hundreds of metres
+  wide made of one box, as the public casts could until now. It changes with the
+  next release that changes results.
+  ([#628](https://github.com/Rawframe-Project/maul3d/issues/628))
+- A voxel edit, and a water volume that is made or destroyed, can wake a body
+  that sleeps up to 10 cm beside it.
+  ([#628](https://github.com/Rawframe-Project/maul3d/issues/628))
+- A cast at a floor of one box 1 km wide can be off by centimetres, and at 4 km
+  by most of a metre. Cut ground that wide into pieces, or use a height field or
+  a plane.
+- A cast shape more than about 600 km across can hit what it only passes.
+- The entries under Known of 1.12.1 still hold.
 
 ### Added
 
-* **query:** a hit names the triangle or the cell it struck ([#630](https://github.com/Rawframe-Project/maul3d/issues/630)) ([bd16502](https://github.com/Rawframe-Project/maul3d/commit/bd165028a8ed857c3a0c388938b688098d9b41a2))
-* **shape:** only a shape with a hull takes the memory of one ([#624](https://github.com/Rawframe-Project/maul3d/issues/624)) ([df6a442](https://github.com/Rawframe-Project/maul3d/commit/df6a44297ed9742ef25d2a638c913c40d68492a5))
-* **snapshot:** a snapshot holds what is in use of a world ([#629](https://github.com/Rawframe-Project/maul3d/issues/629)) ([ef9be0d](https://github.com/Rawframe-Project/maul3d/commit/ef9be0db38dd15e35c02028796b38546362ea5e0))
+- **A snapshot holds what is in use of the world**, not every place it was made
+  for. In a world made for 4,096 bodies, on a Mac:
 
+  | In the world | Length | Write | Restore |
+  |---|---|---|---|
+  | 1 crate | 9.0 MB to 3 KB | 170 to 12 µs | 636 to 146 µs |
+  | 1,000 crates in layers | 9.0 to 0.8 MB | 171 to 18 µs | 813 to 319 µs |
+  | 4,000 crates in layers | 9.0 to 3.5 MB | 170 to 51 µs | 1,330 to 1,081 µs |
+
+  It clears the rest of the buffer it is given, and any buffer that it fits in
+  will do. A capacity of 0 asks for the exact length.
+  ([#629](https://github.com/Rawframe-Project/maul3d/pull/629),
+  [#630](https://github.com/Rawframe-Project/maul3d/pull/630),
+  [#625](https://github.com/Rawframe-Project/maul3d/issues/625))
+- **A cast's hit says which triangle or cell it struck**: `m3CastHit.element`, the
+  triangle by its place among the indices the mesh was made from, or the cell of
+  a height field; -1 on other shapes. A game can look up data of its own there,
+  past the eight painted materials.
+  ([#630](https://github.com/Rawframe-Project/maul3d/pull/630))
+- `m3WorldDef.hullReserve`: how many different hulls take their memory when the
+  world is created.
+  ([#624](https://github.com/Rawframe-Project/maul3d/pull/624))
+
+### Faster and smaller
+
+- **A step does not look at shapes that stand.** 200 balls that roll beside
+  upright capsules on static bodies of 64, a step on one thread of a Mac:
+
+  | Capsules | 1.12.1 | 1.13.0 |
+  |---|---|---|
+  | 1,000 | 130 µs | 122 µs |
+  | 10,000 | 223 µs | 129 µs |
+  | 100,000 | 1,156 µs | 184 µs |
+
+  With a body for each, 100,000 take 1,835 µs in place of 3,008.
+  ([#626](https://github.com/Rawframe-Project/maul3d/pull/626),
+  [#621](https://github.com/Rawframe-Project/maul3d/issues/621))
+- **Only a shape with a hull takes the memory of one.** The arrays of a world with
+  room for 100,000 shapes and 16,384 pairs take 70 MB in place of 650, those of
+  a default world 11.8 MB in place of 23.3, and those of one for 10,000 bodies
+  58 MB in place of 114. Each different hull adds 5.8 KB when it is first used.
+  ([#624](https://github.com/Rawframe-Project/maul3d/pull/624),
+  [#621](https://github.com/Rawframe-Project/maul3d/issues/621))
+- **The search for pairs runs on your workers** and remembers what it found.
+  160 ragdolls take 5.2 ms a step on one thread of a Mac in place of 6.5, and 4.3
+  in place of 5.8 on eight. It takes 24 bytes a pair of `pairCapacity`: 0.4 MB in
+  a default world, 1.9 MB in one made for 10,000 bodies.
+  ([#622](https://github.com/Rawframe-Project/maul3d/pull/622))
 
 ### Fixed
 
-* **query:** casts of boxes and hulls no longer miss a wide floor ([#631](https://github.com/Rawframe-Project/maul3d/issues/631)) ([b178ad0](https://github.com/Rawframe-Project/maul3d/commit/b178ad00111f18e9ec3c15ba63137ca27a08682f))
+- **A cast of a box, a cylinder, a hull or a capsule no longer goes through a
+  wide floor.** Of 60,000 casts straight down at a box floor 200 m wide
+  these missed in 1.12.1: 968 turned boxes, 1,030 cylinders, 1,152 hulls and 373
+  capsules. Now none does. The same goes for `m3World_CastMover`.
+  ([#546](https://github.com/Rawframe-Project/maul3d/issues/546))
+- **A snapshot from outside cannot hide a shape.** One whose tree of boxes was
+  damaged on purpose could let bodies fall through a shape; a restore now mends or
+  refuses it.
+  ([#626](https://github.com/Rawframe-Project/maul3d/pull/626))
 
+### Cost
 
-### Changed
+Beside [Jolt](https://github.com/Rawframe-Project/maul3d/blob/main/docs/internals/performance.md),
+instructions of a step on one thread, x86:
 
-* **collision:** a step does not look at shapes that stand ([#626](https://github.com/Rawframe-Project/maul3d/issues/626)) ([6203f65](https://github.com/Rawframe-Project/maul3d/commit/6203f65e6639f2c8809b92dd4ed34d2b59eb3ddf))
-* **collision:** dense scenes keep their list of near shapes ([#622](https://github.com/Rawframe-Project/maul3d/issues/622)) ([0ae757b](https://github.com/Rawframe-Project/maul3d/commit/0ae757b1894eb83d1e2f04d71d6d71506fbdc719))
+| Scene | 1.12.1 | 1.13.0 | times Jolt's |
+|---|---|---|---|
+| pyramid of 1,240 boxes | 164.7 M | 164.9 M | 3.03 |
+| 160 ragdolls | 88.5 M | 79.3 M | 3.07 |
+| 10,000 boxes that fall asleep | 150.9 M | 150.8 M | 5.07 |
+| 100 vehicles | 2.50 M | 2.51 M | 0.83 |
+| a ray | 2,963 | 2,963 | 1.29 |
+| a sphere cast | 9,971 | 9,987 | 1.44 |
+
+In the benchmark's own scenes it is from 2.7 % less to 0.2 % more.
 
 ## [1.12.1](https://github.com/Rawframe-Project/maul3d/compare/v1.12.0...v1.12.1) (2026-12-25)
 
