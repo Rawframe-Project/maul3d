@@ -79,7 +79,7 @@ static M3_NOINLINE m3Result WorldSnapshotWorker(const m3World* world, void* buff
     {
         *bytesOut = 0; // cleared before any check, the world's included
     }
-    if (world == NULL || buffer == NULL || bytesOut == NULL)
+    if (world == NULL || (buffer == NULL && capacity != 0) || bytesOut == NULL)
     {
         ClearSnapshotBuffer(buffer, 0, capacity);
         return m3Refuse(world, m3_errorInvalid);
@@ -87,6 +87,14 @@ static M3_NOINLINE m3Result WorldSnapshotWorker(const m3World* world, void* buff
     m3StateLayout layout = m3StateLayoutOf(world);
     int64_t size =
         (int64_t)M3_SNAPSHOT_HEADER_BYTES + m3WalkOut(world, &layout, NULL, m3_walkMeasure);
+    if (capacity == 0)
+    {
+        // The question how much. A short buffer leaves 0 instead, as every
+        // failure did in 1.12: a host may look at the bytes alone and send so
+        // many of a buffer that has fewer.
+        *bytesOut = size;
+        return m3_errorCapacity;
+    }
     if (capacity < size)
     {
         // What is in the world decides how much a snapshot takes, so a short

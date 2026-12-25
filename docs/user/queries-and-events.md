@@ -53,7 +53,13 @@ if (found)
   material group of the triangle or cell hit, as
   `m3MeshShape_SetMaterials` or `m3HeightFieldShape_SetMaterials`
   painted it, so one terrain can tell grass from rock for a footstep or
-  an impact; it is 0 on every other shape.
+  an impact; it is 0 on every other shape. `element` says which triangle
+  or cell that was, so a game can look up data of its own, past the eight
+  painted materials: the triangle's place among the indices the mesh was
+  made from, or the cell, counted along x first; -1 on every other
+  shape. Of several met at the same fraction it names the lowest, the
+  same on every target. A shape cast that starts in overlap names the
+  lowest one it overlaps.
 - **Points.** `m3World_TestPoint` says whether a point is inside a
   shape. A plane is a solid half-space and a voxel chunk's cells are
   solid; a mesh is an open surface, with no inside.

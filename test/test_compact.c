@@ -251,9 +251,18 @@ static void TestAnyBuffer(void)
           "whose rest is cleared, and nothing past it");
     CHECK(m3World_Snapshot(world, buffer, own.size - 1, &bytes) == m3_errorCapacity && bytes == 0,
           "a byte less is too little");
+    CHECK(m3World_Snapshot(world, NULL, 0, &bytes) == m3_errorCapacity && bytes == own.size,
+          "no buffer at all asks how much it takes");
+    buffer[0] = 0xA5;
+    CHECK(m3World_Snapshot(world, buffer, 0, &bytes) == m3_errorCapacity && bytes == own.size &&
+              buffer[0] == 0xA5,
+          "and so does one of no length, which is left alone");
     CHECK(m3World_GetCounters(world).misuseCount == misuse, "which is no misuse");
-    CHECK(m3World_Snapshot(world, buffer, -1, &bytes) == m3_errorCapacity &&
+    CHECK(m3World_Snapshot(world, NULL, own.size, &bytes) == m3_errorInvalid && bytes == 0 &&
               m3World_GetCounters(world).misuseCount == misuse + 1,
+          "a null buffer with a length is one");
+    CHECK(m3World_Snapshot(world, buffer, -1, &bytes) == m3_errorCapacity &&
+              m3World_GetCounters(world).misuseCount == misuse + 2,
           "and less than nothing is one");
     free(buffer);
     free(own.data);
