@@ -122,7 +122,8 @@ terrain onto a mesh below. A ray exactly on a hole's edge meets the
 ground beside it. A height field needs no materials to have
 holes: with a count of 0, each cell is 0 or a hole. A cast hit on a
 painted mesh or height field reports the group it struck in
-`m3CastHit.material`.
+`m3CastHit.material`, and any mesh or height field the triangle or cell in
+`m3CastHit.element`, for a game with more kinds of ground than eight.
 
 A body may cover any number of triangles of a mesh or a height field: all
 of them count, and four points around the body carry it. Each costs time,

@@ -899,6 +899,16 @@ extern "C"
         /// so a hit can tell grass from rock on one terrain; 0 on any
         /// other shape.
         int32_t material;
+        /// Which triangle of a mesh was struck, counted as the create was
+        /// given them (its corners are indices[3 * element] and the two
+        /// after it), or which cell of a height field, x fastest, as
+        /// m3HeightFieldShape_SetMaterials counts them (cell x, z is
+        /// z * (nx - 1) + x); -1 on any other shape. Of several met at the
+        /// same fraction it is the lowest, on every target. Where a shape
+        /// cast begins in overlap it is the lowest one overlapped. A mesh that
+        /// m3CreateHeightFieldMeshShape made has two triangles for each
+        /// cell, 2 * cell and the next.
+        int32_t element;
     } m3CastHit;
 
     /// The mover toolkit: pure queries and a pure plane
