@@ -123,13 +123,15 @@ limits](limits.md#magnitude-limits) explain the ratio.
 
 ## Ropes and worker threads
 
-A body feels its joints in the order they were created, on any number of
-threads. So a rope whose links are created one after another is solved
-one after another, and a step gains nothing from worker threads for it.
-Create every other joint first and then the rest, and nearly all of
-them can be solved at once: a rope of 1,000 links then takes about 40 %
-less time on eight threads, and holds as well. The order is part of the
-results, so create the joints in the same order on every machine.
+A body feels its joints in the order they were created, on any number
+of threads, as long as none was destroyed: a new joint takes the place
+of a destroyed one. So a rope whose links are created one after another
+is solved one after another, and a step gains nothing from worker
+threads for it. Create every other joint first and then the rest, and
+nearly all of them can be solved at once: a rope of 1,000 links then
+takes about 40 % less time on eight threads, and holds as well. The
+order is part of the results, so create and destroy joints in the same
+order on every machine.
 
 ## The joint's life
 
