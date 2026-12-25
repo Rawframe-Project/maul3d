@@ -168,6 +168,15 @@ M3_NODISCARD static bool ApplyBodyVector(m3World* world, const m3ReplayRecord* r
         }
         m3ApplyForceInternal(world, index, record.v);
     }
+    else if (op == m3_opApplyForceKeepAsleep)
+    {
+        // A sleeping body takes none, so no such call is on a tape.
+        if (!m3ForceFits(world, index, record.v) || world->bodies.awake[index] == 0)
+        {
+            return false;
+        }
+        m3ApplyForceKeepAsleepInternal(world, index, record.v);
+    }
     else if (op == m3_opApplyTorque)
     {
         if (!m3TorqueFits(world, index, record.v))
@@ -668,6 +677,7 @@ static const ReplayCommand s_commands[m3_opCount] = {
     [m3_opSoftBodyAnchor] = {m3ReplaySoftBodyAnchor},
     [m3_opSoftBodyAnchorSoft] = {m3ReplaySoftBodyAnchorSoft},
     [m3_opApplyForce] = {ApplyBodyVector},
+    [m3_opApplyForceKeepAsleep] = {ApplyBodyVector},
     [m3_opApplyTorque] = {ApplyBodyVector},
     [m3_opApplyLinearImpulse] = {ApplyBodyVector},
     [m3_opApplyAngularImpulse] = {ApplyBodyVector},

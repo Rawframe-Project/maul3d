@@ -275,6 +275,113 @@ static void TestDisabledBodyTakesNoForce(void)
     m3DestroyWorld(world);
 }
 
+// A crate that friction holds against a steady push of a tenth of its weight
+// never sleeps under m3Body_ApplyForce, and sleeps as without the push under
+// the call that keeps nothing awake.
+static void TestSteadyForceLetsItSleep(void)
+{
+    for (int32_t keep = 0; keep < 2; ++keep)
+    {
+        m3WorldDef def = m3DefaultWorldDef();
+        m3World* world = NewWorld(&def);
+        m3BodyDef gd = m3DefaultBodyDef();
+        m3ShapeDef sd = m3DefaultShapeDef();
+        m3Plane floor = {{0.0f, 1.0f, 0.0f}, 0.0f};
+        NewPlaneShape(world, NewBody(world, &gd), &sd, &floor);
+        m3BodyId crate = UnitCube(world, (m3Pos3){0.0, 0.5, 0.0});
+        for (int32_t i = 0; i < 120; ++i)
+        {
+            m3Vec3 push = {1.0f, 0.0f, 0.0f};
+            if (keep != 0)
+            {
+                m3Body_ApplyForceKeepAsleep(world, crate, push);
+            }
+            else
+            {
+                m3Body_ApplyForce(world, crate, push);
+            }
+            (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        }
+        CHECK(m3Body_IsAwake(world, crate) == (keep == 0), "only the steady call lets it sleep");
+        CHECK(fabs(m3Body_GetPosition(world, crate).x) < 0.01, "friction holds the crate");
+        m3DestroyWorld(world);
+    }
+}
+
+// An awake body moves to the same bits under both calls.
+static void TestSteadyForceMovesTheSame(void)
+{
+    m3World* world = FreeSpace();
+    m3BodyId one = UnitCube(world, (m3Pos3){0.0, 0.0, 0.0});
+    m3World* twin = FreeSpace();
+    CHECK(UnitCube(twin, (m3Pos3){0.0, 0.0, 0.0}).index1 == one.index1, "the same slot");
+    for (int32_t i = 0; i < 60; ++i)
+    {
+        m3Vec3 push = {2.0f, 0.3f * (float)i, -1.0f};
+        m3Body_ApplyForce(world, one, push);
+        m3Body_ApplyForceKeepAsleep(twin, one, push);
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        (void)m3World_Step(twin, 1.0f / 60.0f, 4);
+    }
+    m3Pos3 p[2] = {m3Body_GetPosition(world, one), m3Body_GetPosition(twin, one)};
+    m3Vec3 v[2] = {m3Body_GetLinearVelocity(world, one), m3Body_GetLinearVelocity(twin, one)};
+    CHECK(memcmp(&p[0], &p[1], sizeof(p[0])) == 0 && memcmp(&v[0], &v[1], sizeof(v[0])) == 0,
+          "both calls move it to the same bits");
+    m3DestroyWorld(world);
+    m3DestroyWorld(twin);
+}
+
+// A sleeping body takes nothing, now or when it wakes, and the tape gets no
+// record. What the other call refuses is refused, asleep too. A tape that
+// gives such a force to a sleeping body is refused.
+static void TestSteadyForceOnASleeper(void)
+{
+    static uint8_t tape[4096];
+    static uint8_t forged[4096];
+    m3World* world = FreeSpace();
+    CHECK(StartJournal(world, tape, (int64_t)sizeof(tape)), "the tape opens");
+    m3BodyId asleep = UnitCube(world, (m3Pos3){0.0, 0.0, 0.0});
+    m3BodyId awake = UnitCube(world, (m3Pos3){3.0, 0.0, 0.0});
+    m3Body_SetAwake(world, asleep, false);
+    uint64_t misuse = m3World_GetCounters(world).misuseCount;
+    uint64_t hash = m3World_Hash(world);
+    m3Body_ApplyForceKeepAsleep(world, asleep, (m3Vec3){456.75f, 0.0f, 0.0f});
+    CHECK(m3World_GetCounters(world).misuseCount == misuse && m3World_Hash(world) == hash,
+          "a sleeper takes nothing, and that is no misuse");
+    m3Body_ApplyForceKeepAsleep(world, asleep, (m3Vec3){INFINITY, 0.0f, 0.0f});
+    m3Body_ApplyForceKeepAsleep(world, asleep, (m3Vec3){2.0e20f, 0.0f, 0.0f});
+    m3Body_ApplyForceKeepAsleep(world, (m3BodyId){0}, (m3Vec3){1.0f, 0.0f, 0.0f});
+    CHECK(m3World_GetCounters(world).misuseCount == misuse + 3 && m3World_Hash(world) == hash,
+          "a force that does not fit and a null id are refused");
+    const float mark = 123.25f;
+    m3Body_ApplyForceKeepAsleep(world, awake, (m3Vec3){mark, 0.0f, 0.0f});
+    int64_t bytes = StopJournal(world);
+    m3World* twin = FreeSpace();
+    CHECK(ReplayJournal(twin, tape, bytes) && m3World_Hash(twin) == m3World_Hash(world),
+          "the tape replays to the same bits");
+    m3DestroyWorld(twin);
+    int64_t at = -1;
+    const float unwritten = 456.75f;
+    for (int64_t i = 16; i + 4 <= bytes; ++i)
+    {
+        at = at < 0 && memcmp(tape + i, &mark, sizeof(mark)) == 0 ? i : at;
+        CHECK(memcmp(tape + i, &unwritten, sizeof(unwritten)) != 0, "no record for the sleeper");
+    }
+    CHECK(at > 0, "the call on the awake body is on the tape");
+    if (at > 0)
+    {
+        memcpy(forged, tape, (size_t)bytes);
+        memcpy(forged + at - (int64_t)sizeof(asleep), &asleep, sizeof(asleep));
+        twin = FreeSpace();
+        CHECK(!ReplayJournal(twin, forged, bytes), "a replayed one on a sleeper is refused");
+        m3DestroyWorld(twin);
+    }
+    m3Body_SetAwake(world, asleep, true);
+    (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    CHECK(m3Body_GetLinearVelocity(world, asleep).x == 0.0f, "nothing waited for it to wake");
+    m3DestroyWorld(world);
+}
+
 int main(void)
 {
     TestForceAndTorqueBooks();
@@ -282,6 +389,9 @@ int main(void)
     TestForceContracts();
     TestStoppedBodyDropsItsForce();
     TestDisabledBodyTakesNoForce();
+    TestSteadyForceLetsItSleep();
+    TestSteadyForceMovesTheSame();
+    TestSteadyForceOnASleeper();
     if (s_failures == 0)
     {
         printf("test_force: all green\n");

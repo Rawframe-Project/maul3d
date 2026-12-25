@@ -961,15 +961,15 @@ static void TestUntrustedDataCountsNoMisuse(void)
     CHECK(m3World_Restore(world, snap, size) == m3_errorVersion, "a format 12 snapshot is refused");
     format = 13u;
     memcpy(snap + 8, &format, 4);
-    // Format 12 had no destroys that wake nothing; its tapes are refused
+    // Format 13 had no force that keeps nothing awake; its tapes are refused
     // by version too.
     memcpy(&format, tape + 8, 4);
-    CHECK(format == 13u, "a tape is written in format 13");
-    format = 12u;
+    CHECK(format == 14u, "a tape is written in format 14");
+    format = 13u;
     memcpy(tape + 8, &format, 4);
     CHECK(m3World_ReplayJournal(world, tape, tapeBytes) == m3_errorVersion,
-          "a format 12 tape is refused");
-    format = 13u;
+          "a format 13 tape is refused");
+    format = 14u;
     memcpy(tape + 8, &format, 4);
     CHECK(m3World_ReplayJournal(world, tape, tapeBytes - 1) == m3_errorFormat,
           "a tape one byte short is refused");

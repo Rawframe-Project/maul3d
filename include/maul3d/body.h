@@ -827,8 +827,8 @@ extern "C"
     // a step stay within 1e20 on every axis, and an impulse may leave the
     // body at most 1e5 m/s or rad/s on every axis; a call past either is
     // refused whole, before anything changes. A nonzero application wakes
-    // the body. Points are world-space; an off-center application adds
-    // the matching angular part.
+    // the body, except m3Body_ApplyForceKeepAsleep's. Points are
+    // world-space; an off-center application adds the matching angular part.
 
     /// Adds a force at the center of mass for the next step. Journaled.
     /// Only an enabled dynamic body takes it: a static, kinematic or
@@ -846,6 +846,26 @@ extern "C"
     /// @par Thread safety
     /// Safe from any thread; a world is used by one thread at a time.
     M3_API void m3Body_ApplyForce(m3World* world, m3BodyId body, m3Vec3 force);
+
+    /// Adds a force at the center of mass for the next step, as
+    /// m3Body_ApplyForce does and to the same bits, but wakes nothing and
+    /// keeps nothing awake: for a wind, a conveyor or a magnet that acts in
+    /// every step. An awake body's sleep time runs on, so it falls asleep
+    /// once it has been slow for long enough, also where the force would
+    /// move it very slowly. A sleeping body takes nothing, now or when it
+    /// wakes; that is no misuse and is not journaled. Wake it with
+    /// m3Body_SetAwake when the force becomes strong enough to move it.
+    /// Journaled for an awake body.
+    /// What m3Body_ApplyForce refuses is refused here too, and for a
+    /// sleeping body as well: it changes nothing, is not journaled and
+    /// counts one misuse.
+    ///
+    /// @param world  The world.
+    /// @param body   The body.
+    /// @param force  The force, newtons.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time.
+    M3_API void m3Body_ApplyForceKeepAsleep(m3World* world, m3BodyId body, m3Vec3 force);
 
     /// Adds a torque for the next step. Journaled.
     /// Only an enabled dynamic body takes it: a static, kinematic or

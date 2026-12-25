@@ -991,6 +991,7 @@ static void TourPush(const Tour* t)
     m3Body_SetLinearVelocity(t->world, t->crate, (m3Vec3){0.5f, 0.0f, 0.0f});
     m3Body_SetAngularVelocity(t->world, t->crate, (m3Vec3){0.0f, 1.0f, 0.0f});
     m3Body_ApplyForce(t->world, t->crate, (m3Vec3){0.0f, 5.0f, 0.0f});
+    m3Body_ApplyForceKeepAsleep(t->world, t->crate, (m3Vec3){0.0f, 2.0f, 0.0f});
     m3Body_ApplyTorque(t->world, t->crate, (m3Vec3){0.0f, 0.0f, 0.5f});
     m3Body_ApplyLinearImpulse(t->world, t->crate, (m3Vec3){0.2f, 0.0f, 0.0f});
     m3Body_ApplyAngularImpulse(t->world, t->crate, (m3Vec3){0.1f, 0.0f, 0.0f});

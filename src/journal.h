@@ -160,6 +160,7 @@ typedef enum m3Op
     m3_opSetHeightFieldMaterials = 91,      // shape + paint table + a byte per cell
     m3_opDestroyBodyKeepAsleep = 92,        // body id
     m3_opDestroyShapeKeepAsleep = 93,       // shape id
+    m3_opApplyForceKeepAsleep = 94,         // awake body + force at center
     m3_opCount
 } m3Op;
 
