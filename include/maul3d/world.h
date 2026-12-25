@@ -590,8 +590,10 @@ extern "C"
     /// m3World_GetSnapshotSize is the most a snapshot takes with the
     /// world's meshes, hulls and height fields as they are, however many
     /// bodies, pairs and tree nodes come into use, so a buffer of that size
-    /// always fits. Any failure, a null
-    /// world's included, leaves *bytesOut zero and zeroes the buffer over
+    /// always fits. A capacity of 0, the buffer null or not, asks for the
+    /// exact length: it returns m3_errorCapacity and sets *bytesOut, the one
+    /// failure that does. Every other, a null world's included, leaves
+    /// *bytesOut zero and zeroes the buffer over
     /// its whole capacity, so no part of a refused snapshot reads as a
     /// valid one. Sizes are 64-bit and
     /// have no cap of their own: a world that fits memory snapshots. On a
@@ -608,13 +610,15 @@ extern "C"
     /// Writes the world's snapshot, as described above.
     ///
     /// @param world     The world.
-    /// @param buffer    Receives the snapshot, and zeros behind it.
+    /// @param buffer    Receives the snapshot, and zeros behind it. May be null
+    ///                  with a capacity of 0 to measure.
     /// @param capacity  buffer's length in bytes.
-    /// @param bytesOut  Receives the snapshot's length.
-    /// @return m3_success; m3_errorInvalid for a null world, buffer or
-    ///         bytesOut; m3_errorCapacity for a buffer the snapshot does not
-    ///         fit in, which counts no misuse but for a negative capacity.
-    ///         The invalid refusals count one misuse but a null world's.
+    /// @param bytesOut  Receives the snapshot's length, also with a capacity
+    ///                  of 0.
+    /// @return m3_success; m3_errorInvalid for a null world or bytesOut, or a
+    ///         null buffer with a capacity other than 0; m3_errorCapacity for a buffer the snapshot
+    ///         does not fit in, which counts no misuse but for a negative capacity. The invalid
+    ///         refusals count one misuse but a null world's.
     /// @par Thread safety
     /// Safe from any thread; a world is used by one thread at a time, or by
     /// several readers at once.
@@ -899,6 +903,16 @@ extern "C"
         /// so a hit can tell grass from rock on one terrain; 0 on any
         /// other shape.
         int32_t material;
+        /// Which triangle of a mesh was struck, counted as the create was
+        /// given them (its corners are indices[3 * element] and the two
+        /// after it), or which cell of a height field, x fastest, as
+        /// m3HeightFieldShape_SetMaterials counts them (cell x, z is
+        /// z * (nx - 1) + x); -1 on any other shape. Of several met at the
+        /// same fraction it is the lowest, on every target. Where a shape
+        /// cast begins in overlap it is the lowest one overlapped. A mesh that
+        /// m3CreateHeightFieldMeshShape made has two triangles for each
+        /// cell, 2 * cell and the next.
+        int32_t element;
     } m3CastHit;
 
     /// The mover toolkit: pure queries and a pure plane

@@ -440,7 +440,7 @@ static m3World* BallWorld(m3BodyId* ballOut)
     return world;
 }
 
-// snapshots-and-rollback.md: a frame's buffer grows until the world fits.
+// snapshots-and-rollback.md: a frame's buffer grows to what the world takes.
 static void TestSnapshotRoom(void)
 {
     m3WorldDef def = m3DefaultWorldDef();
@@ -451,19 +451,20 @@ static void TestSnapshotRoom(void)
         (void)NewBody(world, &bodyDef);
     }
 
-    int64_t room = 64 * 1024;
-    uint8_t* frame = malloc((size_t)room);
+    int64_t room = 0;
+    uint8_t* frame = NULL;
     int64_t length = 0;
     m3Result kept = m3World_Snapshot(world, frame, room, &length);
-    while (kept == m3_errorCapacity)
+    if (kept == m3_errorCapacity)
     {
-        room *= 2;
+        (void)m3World_Snapshot(world, NULL, 0, &length); // asks how much it takes
+        room = length + length / 4;                      // and some to grow into
         free(frame);
         frame = malloc((size_t)room);
         kept = m3World_Snapshot(world, frame, room, &length);
     }
 
-    CHECK(kept == m3_success && room == 256 * 1024, "the buffer grew twice, and no further");
+    CHECK(kept == m3_success && room == length + length / 4, "the room is made once");
     CHECK(Restore(world, frame, length), "and what it holds restores");
     CHECK(m3World_GetCounters(world).misuseCount == 0, "asking with too little is no misuse");
     free(frame);

@@ -182,7 +182,7 @@ static void TestCastHitContract(void)
         {
             m3Vec3 t = aim == 1 ? up : (aim == 3 ? (m3Vec3){0.0f, NAN, 0.0f} : down);
             // A stale hit the cast must not leave behind.
-            m3CastHit hit = {{77u, 5u}, {1.0, 2.0, 3.0}, {4.0f, 5.0f, 6.0f}, 0.25f, 9};
+            m3CastHit hit = {{77u, 5u}, {1.0, 2.0, 3.0}, {4.0f, 5.0f, 6.0f}, 0.25f, 9, 7};
             const m3CastHit zero = {0};
             m3CastHit* out = aim == 2 ? NULL : &hit;
             uint64_t misuse = m3World_GetCounters(world).misuseCount;
@@ -1780,6 +1780,147 @@ static void TestOverlapsSkipHiddenPlanes(void)
     m3DestroyWorld(world);
 }
 
+// A slab of triangles over [0, 6] x [0, 6] m, given in a scattered order:
+// the triangle at place p of the row by row grid is the one of place
+// (7 p) mod 72.
+enum
+{
+    TILES = 6,
+    TRIANGLES = 2 * TILES * TILES
+};
+
+static int32_t GivenAs(int32_t place)
+{
+    return 7 * place % TRIANGLES;
+}
+
+static m3ShapeId AddScatteredMesh(m3World* world, m3BodyId body)
+{
+    m3Vec3 vertices[(TILES + 1) * (TILES + 1)];
+    uint16_t indices[3 * TRIANGLES];
+    for (int32_t v = 0; v < (TILES + 1) * (TILES + 1); ++v)
+    {
+        vertices[v] = (m3Vec3){(float)(v % (TILES + 1)), 0.0f, (float)(v / (TILES + 1))};
+    }
+    for (int32_t place = 0; place < TRIANGLES; ++place)
+    {
+        int32_t cell = place / 2;
+        int32_t v = cell / TILES * (TILES + 1) + cell % TILES;
+        int32_t second = place % 2 == 0 ? v + TILES + 2 : v + TILES + 1;
+        int32_t third = place % 2 == 0 ? v + 1 : v + TILES + 2;
+        uint16_t* at = &indices[3 * GivenAs(place)];
+        at[0] = (uint16_t)v;
+        at[1] = (uint16_t)second;
+        at[2] = (uint16_t)third;
+    }
+    m3ShapeDef sd = m3DefaultShapeDef();
+    return NewMeshShape(world, body, &sd, vertices, (TILES + 1) * (TILES + 1), indices, TRIANGLES);
+}
+
+static const m3Vec3 s_down = {0.0f, -2.0f, 0.0f};
+
+// Every cast that gives an m3CastHit, straight down at a point: whether each
+// names this element.
+static bool AllName(const m3World* world, m3Pos3 at, int32_t element)
+{
+    m3QueryFilter all = m3DefaultQueryFilter();
+    m3Vec3 small = {0.01f, 0.01f, 0.01f};
+    m3Vec3 ends[2] = {{0.0f, -0.01f, 0.0f}, {0.0f, 0.01f, 0.0f}};
+    m3CastHit hits[7];
+    memset(hits, 0x7F, sizeof(hits));
+    bool found = m3World_CastRayClosest(world, at, s_down, all, &hits[0]);
+    found = m3World_CastRayAll(world, at, s_down, all, &hits[1], 1) == 1 && found;
+    found = m3World_CastSphereClosest(world, at, 0.01f, s_down, all, &hits[2]) && found;
+    found = m3World_CastCapsuleClosest(world, at, ends[0], ends[1], 0.01f, s_down, all, &hits[3]) &&
+            found;
+    found = m3World_CastBoxClosest(world, at, small, (m3Quat){0.0f, 0.0f, 0.0f, 1.0f}, s_down, all,
+                                   &hits[4]) &&
+            found;
+    found = m3World_CastHullClosest(world, at, ends, 2, s_down, all, &hits[5]) && found;
+    found = m3World_CastMover(world, at, 0.01f, 0.01f, s_down, &hits[6]) && found;
+    for (int32_t i = 0; i < 7; ++i)
+    {
+        if (hits[i].element != element)
+        {
+            (void)printf("cast %d at %.2f, %.2f names %d, not %d\n", i, at.x, at.z, hits[i].element,
+                         element);
+            found = false;
+        }
+    }
+    return found;
+}
+
+// A hit names the triangle of a mesh by its place among the indices the host
+// gave, and a height field's cell.
+static void TestHitsNameTheElement(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    CHECK(m3Shape_IsValid(world, AddScatteredMesh(world, NewBody(world, &bd))), "the mesh is made");
+    static const float heights[(TILES + 1) * (TILES + 3)];
+    bd.position.x = 10.0;
+    NewHeightFieldShape(world, NewBody(world, &bd), &sd, heights, TILES + 3, TILES + 1, 1.0f);
+    bool triangles = true;
+    bool cells = true;
+    for (int32_t place = 0; place < TRIANGLES; ++place)
+    {
+        double x = place / 2 % TILES + (place % 2 == 0 ? 0.7 : 0.3);
+        double z = place / 2 / TILES + (place % 2 == 0 ? 0.3 : 0.7);
+        triangles = AllName(world, (m3Pos3){x, 1.0, z}, GivenAs(place)) && triangles;
+        int32_t cell = place / 2 / TILES * (TILES + 2) + place / 2 % TILES;
+        cells = AllName(world, (m3Pos3){10.0 + x, 1.0, z}, cell) && cells;
+    }
+    CHECK(triangles, "every cast names the triangle as it was given");
+    CHECK(cells, "and the cell of a height field");
+
+    // Through a corner that six triangles share, and from an overlap with all.
+    m3CastHit hit;
+    int32_t lowest = TRIANGLES;
+    const int32_t around[6] = {0, 1, 3, 2 * TILES, 2 * TILES + 2, 2 * TILES + 3};
+    for (int32_t i = 0; i < 6; ++i)
+    {
+        lowest = GivenAs(around[i]) < lowest ? GivenAs(around[i]) : lowest;
+    }
+    CHECK(m3World_CastRayClosest(world, (m3Pos3){1.0, 1.0, 1.0}, s_down, m3DefaultQueryFilter(),
+                                 &hit) &&
+              hit.element == lowest,
+          "of the triangles at one corner the lowest answers");
+    CHECK(m3World_CastSphereClosest(world, (m3Pos3){3.0, 0.0, 3.0}, 5.0f, s_down,
+                                    m3DefaultQueryFilter(), &hit) &&
+              hit.fraction == 0.0f && hit.element == 0,
+          "and of those a cast starts in");
+    m3DestroyWorld(world);
+}
+
+// Shapes without triangles or cells to name say so, in every cast.
+static void TestOtherShapesNameNone(void)
+{
+    static const uint8_t cells[4096] = {1};
+    for (int32_t kind = 0; kind < 6; ++kind)
+    {
+        m3WorldDef def = m3DefaultWorldDef();
+        m3World* world = NewWorld(&def);
+        m3BodyDef bd = m3DefaultBodyDef();
+        m3BodyId body = NewBody(world, &bd);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        m3Sphere ball = {{0.5f, 0.0f, 0.5f}, 0.5f};
+        m3Capsule capsule = {{0.5f, 0.0f, 0.5f}, {0.5f, 0.2f, 0.5f}, 0.3f};
+        m3Cylinder drum = {{0.5f, 0.0f, 0.5f}, {0.5f, 0.4f, 0.5f}, 0.4f};
+        m3Plane floor = {{0.0f, 1.0f, 0.0f}, 0.0f};
+        m3ShapeId shape = kind == 0   ? NewSphereShape(world, body, &sd, &ball)
+                          : kind == 1 ? NewCapsuleShape(world, body, &sd, &capsule)
+                          : kind == 2 ? NewBoxShape(world, body, &sd, (m3Vec3){0.9f, 0.4f, 0.9f})
+                          : kind == 3 ? NewCylinderShape(world, body, &sd, &drum, 12)
+                          : kind == 4 ? NewPlaneShape(world, body, &sd, &floor)
+                                      : NewVoxelChunkShape(world, body, &sd, cells, NULL, 0.9f);
+        CHECK(m3Shape_IsValid(world, shape), "the shape is made");
+        CHECK(AllName(world, (m3Pos3){0.51, 1.5, 0.52}, -1), "it has no element to name");
+        m3DestroyWorld(world);
+    }
+}
+
 int main(void)
 {
     TestOverlapBeyondTwoHundredFiftySix();
@@ -1809,6 +1950,8 @@ int main(void)
     TestFarRaysKeepTheirNormal();
     TestDiagonalFarRaysKeepTheirNormal();
     TestOverlapAabbRefusesInvertedBox();
+    TestHitsNameTheElement();
+    TestOtherShapesNameNone();
     if (s_failures == 0)
     {
         printf("test_queries: all checks passed\n");

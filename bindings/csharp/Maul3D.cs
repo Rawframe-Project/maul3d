@@ -419,6 +419,7 @@ namespace Maul3D
         public Vec3 Normal;
         public float Fraction;
         public int Material;
+        public int Element; // the mesh triangle or height field cell, else -1
     }
 
     [StructLayout(LayoutKind.Sequential)]

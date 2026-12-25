@@ -17,6 +17,7 @@ typedef struct m3CastResult
     m3Vec3 normal;
     float fraction;
     int32_t material; // the mesh triangle's material group, 0 on other shapes
+    int32_t element;  // the mesh triangle or height field cell, -1 on other shapes
     bool hit;
 } m3CastResult;
 
@@ -35,8 +36,8 @@ M3_NODISCARD static inline bool m3TakeCastHit(m3CastResult result, m3CastHit* hi
     {
         return false;
     }
-    *hitOut =
-        (m3CastHit){result.shapeId, result.point, result.normal, result.fraction, result.material};
+    *hitOut = (m3CastHit){result.shapeId,  result.point,    result.normal,
+                          result.fraction, result.material, result.element};
     return true;
 }
 

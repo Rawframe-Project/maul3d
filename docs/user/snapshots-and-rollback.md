@@ -34,17 +34,19 @@ pairs and tree nodes come into use, so a buffer of that size always fits.
 It is far more than most snapshots take: 4.4 MB for a default world whose
 snapshot may be a few kilobytes. And a snapshot zeroes the rest of its
 buffer, up to the capacity you name or that size, so that nothing else of your memory
-goes out with it. A game that takes one each frame names a smaller
-capacity and grows it when the world does:
+goes out with it. A game that takes one each frame keeps a buffer of its own size, and makes
+it larger when the world outgrows it. A capacity of 0 asks for the exact
+length:
 
 ```c
-int64_t room = 64 * 1024;
-uint8_t* frame = malloc((size_t)room);
+int64_t room = 0;
+uint8_t* frame = NULL;
 int64_t length = 0;
 m3Result kept = m3World_Snapshot(world, frame, room, &length);
-while (kept == m3_errorCapacity)
+if (kept == m3_errorCapacity)
 {
-    room *= 2;
+    (void)m3World_Snapshot(world, NULL, 0, &length); // asks how much it takes
+    room = length + length / 4;                      // and some to grow into
     free(frame);
     frame = malloc((size_t)room);
     kept = m3World_Snapshot(world, frame, room, &length);
@@ -52,9 +54,9 @@ while (kept == m3_errorCapacity)
 ```
 
 A buffer the snapshot does not fit in is refused with
-`m3_errorCapacity`, which counts no misuse; any failed snapshot leaves
-the length at 0 and zeroes the buffer, so no part of it reads as a
-snapshot.
+`m3_errorCapacity`, which counts no misuse. Any failed snapshot leaves
+the length at 0, but for that question, and zeroes the buffer, so no part
+of it reads as a snapshot.
 
 Restore works in place, into a world with the same capacities as the
 one that wrote the snapshot. Worlds of different capacities are
