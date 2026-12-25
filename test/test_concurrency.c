@@ -354,6 +354,7 @@ typedef struct LazyTask
     int32_t count;
     int32_t grain;
     int inFinish;
+    int32_t tasks; // how many were handed over
 } LazyTask;
 
 static void RunLazy(const LazyTask* t)
@@ -368,6 +369,7 @@ static void* LazyEnqueue(m3TaskFunction* task, int32_t itemCount, int32_t minRan
                          void* taskContext, void* userContext)
 {
     LazyTask* t = (LazyTask*)userContext;
+    t->tasks += 1;
     t->task = task;
     t->context = taskContext;
     t->count = itemCount;
@@ -389,15 +391,71 @@ static void LazyFinish(void* userTask, void* userContext)
     }
 }
 
-// A stack of boxes and a hanging chain of spheres, so the substeps carry
-// contact colors and joints, stepped on the given hooks.
-static uint64_t SettleStackAndChain(m3EnqueueTaskFunction* enqueue, m3FinishTaskFunction* finish,
-                                    void* context)
+// A ball on the end of a spherical joint, half a meter from the body it hangs
+// on.
+static m3BodyId HangBall(m3World* world, m3BodyId from, m3Vec3 anchor, m3Pos3 at)
+{
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.type = m3_dynamicBody;
+    bd.position = at;
+    m3BodyId link = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3Sphere ball = {{0.0f, 0.0f, 0.0f}, 0.2f};
+    (void)NewSphereShape(world, link, &sd, &ball);
+    m3SphericalJointDef jd = m3DefaultSphericalJointDef();
+    jd.bodyIdA = from;
+    jd.bodyIdB = link;
+    jd.localAnchorA = anchor;
+    jd.localAnchorB = (m3Vec3){-0.25f, 0.0f, 0.0f};
+    (void)NewJoint(world, &jd);
+    return link;
+}
+
+// A net of balls, seven rows of seven, each tied to the one before it in its
+// row and in its column, the first of a row to a turning bar: joints whose
+// waves mix, and that share a body which is not dynamic.
+static void AddNet(m3World* world)
+{
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.type = m3_kinematicBody;
+    bd.position = (m3Pos3){-6.0, 9.0, 0.0};
+    bd.angularVelocity = (m3Vec3){0.0f, 0.0f, 1.0f};
+    m3BodyId bar = NewBody(world, &bd);
+    m3BodyId above[7];
+    for (int32_t row = 0; row < 7; ++row)
+    {
+        float z = 0.5f * (float)(row - 3);
+        m3BodyId previous = bar;
+        for (int32_t k = 0; k < 7; ++k)
+        {
+            m3Vec3 anchor = {0.25f, 0.0f, k == 0 ? z : 0.0f};
+            m3Pos3 at = {-5.5 + 0.5 * (double)k, 9.0, (double)z};
+            m3BodyId knot = HangBall(world, previous, anchor, at);
+            if (row > 0)
+            {
+                m3SphericalJointDef jd = m3DefaultSphericalJointDef();
+                jd.bodyIdA = above[k];
+                jd.bodyIdB = knot;
+                jd.localAnchorA = (m3Vec3){0.0f, 0.0f, 0.25f};
+                jd.localAnchorB = (m3Vec3){0.0f, 0.0f, -0.25f};
+                (void)NewJoint(world, &jd);
+            }
+            above[k] = knot;
+            previous = knot;
+        }
+    }
+}
+
+// Stacks of boxes, a net and a hanging chain of 40 balls, longer than the
+// joints have waves, so the substeps carry contact colors and every kind of
+// joint wave, stepped on the given hooks.
+static uint64_t SettleStacksAndChain(m3EnqueueTaskFunction* enqueue, m3FinishTaskFunction* finish,
+                                     void* context)
 {
     m3WorldDef def = m3DefaultWorldDef();
-    def.bodyCapacity = 64;
-    def.shapeCapacity = 64;
-    def.jointCapacity = 16;
+    def.bodyCapacity = 256;
+    def.shapeCapacity = 256;
+    def.jointCapacity = 160;
     def.enqueueTask = enqueue;
     def.finishTask = finish;
     def.userTaskContext = context;
@@ -406,31 +464,22 @@ static uint64_t SettleStackAndChain(m3EnqueueTaskFunction* enqueue, m3FinishTask
     m3BodyDef gd = m3DefaultBodyDef();
     gd.position = (m3Pos3){0.0, -1.0, 0.0};
     m3BodyId ground = NewBody(world, &gd);
-    (void)NewBoxShape(world, ground, &sd, (m3Vec3){20.0f, 1.0f, 20.0f});
-    for (int32_t i = 0; i < 30; ++i)
+    (void)NewBoxShape(world, ground, &sd, (m3Vec3){40.0f, 1.0f, 20.0f});
+    for (int32_t i = 0; i < 120; ++i)
     {
         m3BodyDef bd = m3DefaultBodyDef();
         bd.type = m3_dynamicBody;
-        bd.position = (m3Pos3){0.3 * (double)(i % 3), 0.5 + 1.0 * (double)(i / 3), 0.0};
+        bd.position = (m3Pos3){0.3 * (double)(i % 3), 0.5 + 1.0 * (double)(i / 3 % 10),
+                               3.0 + 2.0 * (double)(i / 30)};
         (void)NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
     }
     m3BodyId previous = ground;
-    m3Sphere ball = {{0.0f, 0.0f, 0.0f}, 0.2f};
-    for (int32_t i = 0; i < 8; ++i)
+    for (int32_t i = 0; i < 40; ++i)
     {
-        m3BodyDef bd = m3DefaultBodyDef();
-        bd.type = m3_dynamicBody;
-        bd.position = (m3Pos3){5.0 + 0.5 * (double)(i + 1), 6.0, 0.0};
-        m3BodyId link = NewBody(world, &bd);
-        (void)NewSphereShape(world, link, &sd, &ball);
-        m3SphericalJointDef jd = m3DefaultSphericalJointDef();
-        jd.bodyIdA = previous;
-        jd.bodyIdB = link;
-        jd.localAnchorA = i == 0 ? (m3Vec3){5.0f, 7.0f, 0.0f} : (m3Vec3){0.25f, 0.0f, 0.0f};
-        jd.localAnchorB = (m3Vec3){-0.25f, 0.0f, 0.0f};
-        (void)NewJoint(world, &jd);
-        previous = link;
+        m3Vec3 anchor = i == 0 ? (m3Vec3){5.0f, 7.0f, 0.0f} : (m3Vec3){0.25f, 0.0f, 0.0f};
+        previous = HangBall(world, previous, anchor, (m3Pos3){5.25 + 0.5 * (double)i, 6.0, 0.0});
     }
+    AddNet(world);
     for (int32_t i = 0; i < 60; ++i)
     {
         (void)m3World_Step(world, 1.0f / 60.0f, 4);
@@ -442,16 +491,45 @@ static uint64_t SettleStackAndChain(m3EnqueueTaskFunction* enqueue, m3FinishTask
 
 static void TestStagedSolveOnEveryHost(void)
 {
-    uint64_t serial = SettleStackAndChain(NULL, NULL, NULL);
-    LazyTask lazy = {NULL, NULL, 0, 1, 0};
-    CHECK(SettleStackAndChain(LazyEnqueue, LazyFinish, &lazy) == serial,
+    uint64_t serial = SettleStacksAndChain(NULL, NULL, NULL);
+    LazyTask lazy = {NULL, NULL, 0, 1, 0, 0};
+    CHECK(SettleStacksAndChain(LazyEnqueue, LazyFinish, &lazy) == serial,
           "ranges run inside enqueueTask, one after another, land on the serial twin");
+    CHECK(lazy.tasks >= 3 * 60, "contacts, their preparation and the substeps are tasks");
     lazy.inFinish = 1;
-    CHECK(SettleStackAndChain(LazyEnqueue, LazyFinish, &lazy) == serial,
+    CHECK(SettleStacksAndChain(LazyEnqueue, LazyFinish, &lazy) == serial,
           "ranges run inside finishTask, one after another, land on the serial twin");
     Pool pool;
-    CHECK(SettleStackAndChain(PoolEnqueue, PoolFinish, &pool) == serial,
+    CHECK(SettleStacksAndChain(PoolEnqueue, PoolFinish, &pool) == serial,
           "ranges run on threads land on the serial twin");
+}
+
+// A step of a few bodies is over before a worker wakes, so it hands over
+// nothing.
+static void TestSmallWorldsHandOverNothing(void)
+{
+    LazyTask lazy = {NULL, NULL, 0, 1, 0, 0};
+    m3WorldDef def = m3DefaultWorldDef();
+    def.enqueueTask = LazyEnqueue;
+    def.finishTask = LazyFinish;
+    def.userTaskContext = &lazy;
+    m3World* world = NewWorld(&def);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3BodyDef gd = m3DefaultBodyDef();
+    (void)NewBoxShape(world, NewBody(world, &gd), &sd, (m3Vec3){20.0f, 0.5f, 20.0f});
+    for (int32_t i = 0; i < 12; ++i)
+    {
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = m3_dynamicBody;
+        bd.position = (m3Pos3){2.0 * (double)i - 11.0, 1.0, 0.0};
+        (void)NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
+    }
+    for (int32_t i = 0; i < 30; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    }
+    CHECK(lazy.tasks == 0, "twelve boxes on a floor hand over no task");
+    m3DestroyWorld(world);
 }
 
 int main(void)
@@ -462,6 +540,7 @@ int main(void)
     TestHeightFieldPairsOnThreads();
     TestOverflowingPairsOnThreads();
     TestStagedSolveOnEveryHost();
+    TestSmallWorldsHandOverNothing();
     if (s_failures == 0)
     {
         printf("test_concurrency: all green\n");

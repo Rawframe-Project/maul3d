@@ -215,9 +215,10 @@ static void JoinRange(int32_t start, int32_t end, void* context)
     JoinRun((StageRun*)context);
 }
 
-void m3RunStages(m3World* world, int32_t count, m3DescribeStage* describe, void* context)
+void m3RunStages(m3World* world, int32_t count, m3DescribeStage* describe, void* context,
+                 int32_t items)
 {
-    if (world->enqueueTask == NULL)
+    if (world->enqueueTask == NULL || items < M3_STAGED_LEAST)
     {
         for (int32_t i = 0; i < count; ++i)
         {
