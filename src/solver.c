@@ -291,8 +291,7 @@ enum
 {
     k_jointStages = M3_JOINT_WAVES + 1,
     k_colorStages = M3_GRAPH_COLORS + 1,
-    k_passStages = 1 + k_jointStages + k_colorStages,
-    k_substepStages = k_passes * k_passStages
+    k_substepStages = k_passes * (1 + k_jointStages + k_colorStages)
 };
 
 typedef struct SubstepRun SubstepRun;
@@ -304,12 +303,16 @@ typedef struct PassTask
     int32_t wave;
 } PassTask;
 
+// The stages of a substep that have work, in the substep's order, and what
+// they work on. Each substep runs the same ones.
 struct SubstepRun
 {
     m3World* world;
     m3StepScratch* s;
     PassTask joints[k_passes][k_jointStages];
     m3ContactColorTask colors[k_passes][k_colorStages];
+    m3Stage stages[k_substepStages];
+    int32_t count;
 };
 
 static void MoverRange(int32_t begin, int32_t end, void* context)
@@ -348,51 +351,69 @@ static void JointRange(int32_t begin, int32_t end, void* context)
                   s->deltaRot, &pass);
 }
 
-// Stage k of a substep, in the substep's order. About sixteen claims a stage,
-// as for a color.
 static void DescribeSubstep(int32_t index, void* context, m3Stage* out)
 {
-    SubstepRun* run = (SubstepRun*)context;
-    int32_t k = index % k_substepStages;
-    int32_t pass = k / k_passStages;
-    int32_t at = k % k_passStages;
-    if (at > k_jointStages)
+    const SubstepRun* run = (const SubstepRun*)context;
+    *out = run->stages[index % run->count];
+}
+
+// Adds a stage of size items to a substep, if there are any. About sixteen
+// claims a stage, as for a color, but one for what runs in order.
+static void AddStage(SubstepRun* run, m3TaskFunction* fn, PassTask* task, int32_t size,
+                     int32_t least, bool inOrder)
+{
+    if (size > 0)
     {
-        m3DescribeContactColor(&run->colors[pass][at - 1 - k_jointStages], out);
-        return;
+        int32_t grain = size / 16 > least ? size / 16 : least;
+        run->stages[run->count] = (m3Stage){fn, task, size, inOrder ? size : grain};
+        run->count += 1;
     }
-    bool movers = at == 0;
-    PassTask* task = &run->joints[pass][movers ? 0 : at - 1];
+}
+
+static void AddPass(SubstepRun* run, int32_t pass)
+{
+    static const m3ContactStage contacts[k_passes] = {m3_contactWarmStart, m3_contactSolve,
+                                                      m3_contactRelax};
     const int32_t* starts = run->s->jointOrder.starts;
-    int32_t size = movers ? run->s->moverCount : starts[task->wave + 1] - starts[task->wave];
-    int32_t least = movers ? 32 : 4;
-    bool whole = !movers && task->wave == M3_JOINT_WAVES; // in order, on one thread
-    int32_t grain = size / 16 > least ? size / 16 : least;
-    *out = (m3Stage){movers ? MoverRange : JointRange, task, size, whole ? size : grain};
+    for (int32_t w = 0; w < k_jointStages; ++w)
+    {
+        run->joints[pass][w] = (PassTask){run, pass, w};
+    }
+    AddStage(run, MoverRange, &run->joints[pass][0], run->s->moverCount, 32, false);
+    for (int32_t w = 0; w < k_jointStages; ++w)
+    {
+        AddStage(run, JointRange, &run->joints[pass][w], starts[w + 1] - starts[w], 4,
+                 w == M3_JOINT_WAVES);
+    }
+    for (int32_t c = 0; c < k_colorStages; ++c)
+    {
+        m3ContactColorTask* task = &run->colors[pass][c];
+        *task = (m3ContactColorTask){run->world, &run->s->contacts, c, contacts[pass]};
+        m3DescribeContactColor(task, &run->stages[run->count]);
+        run->count += run->stages[run->count].itemCount > 0 ? 1 : 0;
+    }
 }
 
 // The substeps, as one staged run: one task for the host's workers
 // however many substeps and colors there are.
 static void SolveSubsteps(m3World* world, m3StepScratch* s, int32_t substeps)
 {
-    static const m3ContactStage passes[k_passes] = {m3_contactWarmStart, m3_contactSolve,
-                                                    m3_contactRelax};
     SubstepRun run;
     run.world = world;
     run.s = s;
+    run.count = 0;
     for (int32_t p = 0; p < k_passes; ++p)
     {
-        for (int32_t w = 0; w < k_jointStages; ++w)
-        {
-            run.joints[p][w] = (PassTask){&run, p, w};
-        }
-        for (int32_t c = 0; c < k_colorStages; ++c)
-        {
-            run.colors[p][c] = (m3ContactColorTask){world, &s->contacts, c, passes[p]};
-        }
+        AddPass(&run, p);
     }
-    int32_t items = s->moverCount + s->jointCount + s->contacts.count;
-    m3RunStages(world, substeps * k_substepStages, DescribeSubstep, &run, items);
+    // Joints that run in order gain nothing from workers, and cost more on
+    // them, as each stage may go to another thread. So the rest of the step has
+    // to be the larger part, with a joint taken for two bodies or contacts.
+    const int32_t* starts = s->jointOrder.starts;
+    int32_t inOrder = starts[M3_JOINT_WAVES + 1] - starts[M3_JOINT_WAVES];
+    int32_t apart = s->moverCount + s->jointCount - inOrder + s->contacts.count;
+    int32_t items = apart > 2 * inOrder ? apart : 0;
+    m3RunStages(world, substeps * run.count, DescribeSubstep, &run, items);
 }
 
 // After the substeps: host forces are consumed (a force lives for one

@@ -446,16 +446,52 @@ static void AddNet(m3World* world)
     }
 }
 
-// Stacks of boxes, a net and a hanging chain of 40 balls, longer than the
-// joints have waves, so the substeps carry contact colors and every kind of
-// joint wave, stepped on the given hooks.
+// 90 chains of four balls beside each other, waves wide enough for workers. The
+// last ball of each is the first body of its joint, so its place in the order
+// comes from the second.
+static void AddChains(m3World* world, m3BodyId ground)
+{
+    m3BodyId above[90];
+    for (int32_t i = 0; i < 360; ++i)
+    {
+        int32_t chain = i % 90;
+        int32_t row = i / 90;
+        double x = -30.0 + 2.0 * (double)(chain % 10);
+        double z = -9.0 + (double)(chain / 10);
+        m3Pos3 at = {x + 0.25 + 0.5 * (double)row, 4.0, z};
+        if (row < 3)
+        {
+            m3Vec3 anchor =
+                row == 0 ? (m3Vec3){(float)x, 5.0f, (float)z} : (m3Vec3){0.25f, 0.0f, 0.0f};
+            above[chain] = HangBall(world, row == 0 ? ground : above[chain], anchor, at);
+            continue;
+        }
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = m3_dynamicBody;
+        bd.position = at;
+        m3SphericalJointDef jd = m3DefaultSphericalJointDef();
+        jd.bodyIdA = NewBody(world, &bd);
+        jd.bodyIdB = above[chain];
+        jd.localAnchorA = (m3Vec3){-0.25f, 0.0f, 0.0f};
+        jd.localAnchorB = (m3Vec3){0.25f, 0.0f, 0.0f};
+        m3ShapeDef sd = m3DefaultShapeDef();
+        m3Sphere ball = {{0.0f, 0.0f, 0.0f}, 0.2f};
+        (void)NewSphereShape(world, jd.bodyIdA, &sd, &ball);
+        (void)NewJoint(world, &jd);
+    }
+}
+
+// Stacks of boxes, 90 chains of four balls beside each other, a net and a
+// hanging chain of 40 balls, longer than the joints have waves, so the substeps
+// carry contact colors, wide waves of joints and joints that run in order,
+// stepped on the given hooks.
 static uint64_t SettleStacksAndChain(m3EnqueueTaskFunction* enqueue, m3FinishTaskFunction* finish,
                                      void* context)
 {
     m3WorldDef def = m3DefaultWorldDef();
-    def.bodyCapacity = 256;
-    def.shapeCapacity = 256;
-    def.jointCapacity = 160;
+    def.bodyCapacity = 640;
+    def.shapeCapacity = 640;
+    def.jointCapacity = 512;
     def.enqueueTask = enqueue;
     def.finishTask = finish;
     def.userTaskContext = context;
@@ -473,6 +509,7 @@ static uint64_t SettleStacksAndChain(m3EnqueueTaskFunction* enqueue, m3FinishTas
                                3.0 + 2.0 * (double)(i / 30)};
         (void)NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
     }
+    AddChains(world, ground);
     m3BodyId previous = ground;
     for (int32_t i = 0; i < 40; ++i)
     {
@@ -502,6 +539,41 @@ static void TestStagedSolveOnEveryHost(void)
     Pool pool;
     CHECK(SettleStacksAndChain(PoolEnqueue, PoolFinish, &pool) == serial,
           "ranges run on threads land on the serial twin");
+}
+
+// A rope made link by link has to be solved in order, so workers would only
+// carry its bodies back and forth: the solver keeps it on the calling thread.
+static void TestALongRopeStaysOnItsThread(void)
+{
+    uint64_t hashes[2];
+    LazyTask lazy = {NULL, NULL, 0, 1, 0, 0};
+    for (int32_t run = 0; run < 2; ++run)
+    {
+        m3WorldDef def = m3DefaultWorldDef();
+        def.bodyCapacity = 512;
+        def.shapeCapacity = 512;
+        def.jointCapacity = 512;
+        def.enqueueTask = run == 1 ? LazyEnqueue : NULL;
+        def.finishTask = run == 1 ? LazyFinish : NULL;
+        def.userTaskContext = run == 1 ? &lazy : NULL;
+        m3World* world = NewWorld(&def);
+        m3BodyDef bd = m3DefaultBodyDef();
+        m3BodyId previous = NewBody(world, &bd);
+        for (int32_t i = 0; i < 400; ++i)
+        {
+            m3Vec3 anchor = {i == 0 ? 0.0f : 0.25f, 0.0f, 0.0f};
+            previous =
+                HangBall(world, previous, anchor, (m3Pos3){0.25 + 0.5 * (double)i, 0.0, 0.0});
+        }
+        for (int32_t i = 0; i < 20; ++i)
+        {
+            (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        }
+        hashes[run] = m3World_Hash(world);
+        m3DestroyWorld(world);
+    }
+    CHECK(lazy.tasks == 0, "a rope of 400 links hands over no task");
+    CHECK(hashes[0] == hashes[1], "and lands on its serial twin");
 }
 
 // A step of a few bodies is over before a worker wakes, so it hands over
@@ -541,6 +613,7 @@ int main(void)
     TestOverflowingPairsOnThreads();
     TestStagedSolveOnEveryHost();
     TestSmallWorldsHandOverNothing();
+    TestALongRopeStaysOnItsThread();
     if (s_failures == 0)
     {
         printf("test_concurrency: all green\n");

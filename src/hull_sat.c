@@ -325,8 +325,8 @@ static int32_t EdgesOver(const EdgeColumns* a, int32_t k, const Edge4* b, m3f4 m
     {
         return 0;
     }
-    // Parallel edges give no axis, but a number no lane is refused by: the
-    // one that takes the lane up refuses them.
+    // Parallel edges give no axis. A length of zero makes the lane NaN, which
+    // is over nothing; one all but zero is refused where the lane is taken up.
     V4 axis = Cross4(M3_LOAD4(a, along, k), b->along);
     m3f4 length = m3F4Sqrt(Dot4(axis, axis));
     axis = Scale4(m3F4Div(m3F4Set1(1.0f), length), axis);
