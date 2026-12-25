@@ -50,12 +50,15 @@ static void KeepHit(m3ShapeCastContext* ctx, int32_t shape, float fraction, m3Ve
 // cast's size the ray cast can circle in its rounding and end without an
 // answer; the slower search by distance then has one. The cast of a character
 // in a step (the only one that ignores a body) goes without it, so that the
-// step computes what it did: it takes it with the next solver revision.
+// step computes what it did: it takes it with the next solver revision. Nor
+// does a cast so large that the squares of its lengths overflow, twice its
+// size across: the search by distance would take an infinite gap for an
+// overlap.
 static m3TOIOutput PieceTime(const m3ShapeCastContext* ctx, const m3TOIInput* input, bool box)
 {
     m3TOIOutput out = m3CastTimeOfImpact(input, box);
-    bool query = ctx->ignoreBody < 0;
-    return out.state == m3_toiStateFailed && query ? m3TimeOfImpact(input) : out;
+    bool again = ctx->ignoreBody < 0 && m3FiniteF(16.0f * ctx->reach * ctx->reach);
+    return out.state == m3_toiStateFailed && again ? m3TimeOfImpact(input) : out;
 }
 
 // A cast against a static surface's pieces: its triangles, or a voxel

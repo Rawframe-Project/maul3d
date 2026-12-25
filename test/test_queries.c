@@ -1117,6 +1117,22 @@ static void TestGenericCasts(void)
         m3World_CastBoxClosest(world, (m3Pos3){0.0, 4.0, 0.0}, (m3Vec3){0.5f, 0.5f, 0.5f}, identity,
                                (m3Vec3){0.0f, -1.0e30f, 0.0f}, m3DefaultQueryFilter(), &hit);
     CHECK(!found, "a planetary box cast misses by contract");
+    // So does a finite cast shape whose squares overflow, over a box.
+    m3BodyDef slabBody = m3DefaultBodyDef();
+    m3ShapeDef slabDef = m3DefaultShapeDef();
+    NewBoxShape(world, NewBody(world, &slabBody), &slabDef, (m3Vec3){0.5f, 0.5f, 0.5f});
+    static const float sizes[4] = {1.0e18f, 1.5e19f, 1.0e25f, 3.0e38f};
+    for (int32_t i = 0; i < 4; ++i)
+    {
+        m3Vec3 ends[2] = {{0.0f, sizes[i], 0.0f}, {1.0f, sizes[i], 0.0f}};
+        found = m3World_CastHullClosest(world, (m3Pos3){0.0, 4.0, 0.0}, ends, 2,
+                                        (m3Vec3){0.0f, -4.0f, 0.0f}, m3DefaultQueryFilter(), &hit);
+        found =
+            m3World_CastCapsuleClosest(world, (m3Pos3){0.0, 4.0, 0.0}, ends[0], ends[1], 0.1f,
+                                       (m3Vec3){0.0f, -4.0f, 0.0f}, m3DefaultQueryFilter(), &hit) ||
+            found;
+        CHECK(!found, "a cast that lies that far off misses");
+    }
     found = m3World_CastRayClosest(world, (m3Pos3){0.0, 4.0, 0.0}, (m3Vec3){0.0f, -1.0e30f, 0.0f},
                                    m3DefaultQueryFilter(), &hit);
     CHECK(!found, "a planetary ray misses by contract");
