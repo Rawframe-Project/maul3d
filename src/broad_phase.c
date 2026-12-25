@@ -30,10 +30,9 @@
 
 int64_t m3PairUpdateScratchBytes(int32_t shapeCapacity, int32_t pairCapacity)
 {
-    return m3StackBytes(shapeCapacity, (int64_t)sizeof(m3Aabb3d)) + m3StackBytes(shapeCapacity, 1) +
-           m3TreeRebuildScratchBytes(shapeCapacity) +
+    return m3TreeRebuildScratchBytes(shapeCapacity) +
            m3StackBytes(pairCapacity, (int64_t)sizeof(uint64_t)) + // the sort's spare keys
-           m3PairSearchScratchBytes(pairCapacity);
+           m3PairSearchScratchBytes(shapeCapacity, pairCapacity);
 }
 
 uint32_t m3ProxyMask(const m3World* world, int32_t shape)
@@ -500,25 +499,19 @@ void m3RefreshBodyProxies(m3World* world, int32_t body)
     }
 }
 
-// Plane pass: infinite shapes pair with every allowed sphere.
-static void EmitPlanePairs(m3World* world)
+// Plane pass: a plane is infinite and stands for good, and pairs with every
+// allowed shape that moves. The rest is cold and rides the frozen buffer.
+static void EmitPlanePairs(m3World* world, const m3PairScan* scan)
 {
-    int32_t maxShape = world->shapes.shapePool.maxIndex;
     for (int32_t k = 0; k < world->shapes.planeCount; ++k)
     {
-        int32_t p = world->shapes.planeShapes[k];
-        for (int32_t s = 0; s < maxShape; ++s)
+        int32_t plane = world->shapes.planeShapes[k];
+        for (int32_t m = 0; m < scan->movingCount; ++m)
         {
-            if (world->shapes.shapePool.alive[s] == 0 ||
-                world->shapes.shapeType[s] == (uint8_t)m3_planeShape || !m3PairAllowed(world, p, s))
+            if (m3PairAllowed(world, plane, scan->moving[m]))
             {
-                continue;
+                m3EmitPair(world, plane, scan->moving[m]);
             }
-            if (!m3PairHot(world, p, s))
-            {
-                continue; // cold: rides the frozen buffer
-            }
-            m3EmitPair(world, p, s);
         }
     }
 }
@@ -547,7 +540,24 @@ static void EmitFrozenPairs(m3World* world)
     world->contacts.sleepingPairCount = w;
 }
 
-void m3UpdatePairs(m3World* world)
+bool m3StandingLeavesHold(const m3World* world)
+{
+    bool hold = true;
+    for (int32_t s = 0; s < world->shapes.shapePool.maxIndex; ++s)
+    {
+        if (world->shapes.shapePool.alive[s] != 0 &&
+            world->broadphase.proxyIds[s] != M3_TREE_NULL &&
+            world->bodies.types[world->shapes.shapeBody[s]] == (uint8_t)m3_staticBody)
+        {
+            m3Aabb3d now = m3ShapeBounds(world, s);
+            hold = hold && m3TreeContains(&world->broadphase.tree, world->broadphase.proxyIds[s],
+                                          now.lo, now.hi);
+        }
+    }
+    return hold;
+}
+
+bool m3UpdatePairs(m3World* world)
 {
     // Once a step, not after every move: a full walk per insert would
     // make large debug scenes quadratic.
@@ -577,54 +587,34 @@ void m3UpdatePairs(m3World* world)
     SortFrozenKeys(world, spare);
     world->contacts.pairCount = 0;
     world->contacts.pairsHeaped = 0;
-    int32_t maxShape = world->shapes.shapePool.maxIndex;
-
-    // Fresh bounds, once per shape per step: the refresh,
-    // the self query, and every hit re-test read this cache. Pure
-    // memoization: the values are what computing each bound per
-    // call gives, so the pair set cannot move by a bit. A short
-    // scratch falls back to the direct computes, same values.
-    m3Aabb3d* cache =
-        (m3Aabb3d*)m3StackAlloc(&world->scratch, maxShape > 0 ? maxShape * (int32_t)sizeof(m3Aabb3d)
-                                                              : (int32_t)sizeof(m3Aabb3d));
-    uint8_t* cacheValid = (uint8_t*)m3StackAlloc(&world->scratch, maxShape > 0 ? maxShape : 1);
-    if (cache == NULL || cacheValid == NULL)
+    m3PairScan scan;
+    if (spare == NULL || !m3BeginPairScan(world, &scan))
     {
-        cache = NULL; // both or neither: the fallback path stays whole
-        cacheValid = NULL;
+        return false;
     }
-    if (cache != NULL)
-    {
-        m3FillBounds(world, cache, cacheValid);
-    }
+    M3_ASSERT(m3StandingLeavesHold(world));
 
     // Refresh proxies in shape order: a leaf moves only when its tight
     // bounds escape the fat bounds, so the tree shape (and therefore
-    // everything downstream) is a pure function of the op history.
-    for (int32_t i = 0; i < maxShape; ++i)
+    // everything downstream) is a pure function of the op history. What
+    // stands or sleeps stays in its leaf: whatever moved it last brought
+    // the leaf along.
+    for (int32_t k = 0; k < scan.movingCount; ++k)
     {
-        if (world->shapes.shapePool.alive[i] == 0 ||
-            world->broadphase.proxyIds[i] == M3_TREE_NULL ||
-            world->bodies.awake[world->shapes.shapeBody[i]] == 0)
-        {
-            // A frozen body stays in its leaf: the step that froze it
-            // brought the leaf along.
-            continue;
-        }
-        m3Aabb3d tight = cache != NULL ? cache[i] : m3ShapeBounds(world, i);
-        RefreshProxy(world, i, &tight);
+        RefreshProxy(world, scan.moving[k], &scan.bounds[scan.moving[k]]);
     }
 
     m3RebuildWornTree(world);
 
-    EmitPlanePairs(world);
-    m3FindTreePairs(world, cache, cacheValid);
+    EmitPlanePairs(world, &scan);
+    m3FindTreePairs(world, &scan);
     EmitFrozenPairs(world);
 
     // One sort restores the canonical ascending order. Keys are
     // integers, so the order is the one any sort gives.
     m3SortKeys(world->contacts.pairKeys, spare, world->contacts.pairCount);
     world->contacts.pairIndexFresh = 0;
+    return true;
 }
 
 // The brute-force scan: the result the tree must match.

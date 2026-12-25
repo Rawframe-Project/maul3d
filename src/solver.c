@@ -421,6 +421,24 @@ static void FinishMoves(m3World* world, const m3StepScratch* s, m3Profile* prof)
     prof->broadphase += (float)(m3NowMs() - t0);
 }
 
+// The step's pairs and their manifolds, which take over the impulses of the
+// ones stashed. False on a short scratch.
+M3_NODISCARD static bool FindContacts(m3World* world, int32_t oldCount, float dt, m3Profile* prof)
+{
+    double t0 = m3NowMs();
+    if (!m3UpdatePairs(world)) // a full table keeps the lowest keys
+    {
+        return false;
+    }
+    prof->broadphase = (float)(m3NowMs() - t0);
+    t0 = m3NowMs();
+    m3StackReset(&world->scratch); // what the pair update took is spent
+    bool found = m3UpdateContacts(world, world->contacts.stashPairKeys,
+                                  world->contacts.stashManifolds, oldCount, dt) == m3_success;
+    prof->narrowphase = (float)(m3NowMs() - t0);
+    return found;
+}
+
 m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
 {
     // The profile is written to the world only when the step completes,
@@ -440,16 +458,10 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
     m3VehicleApplySuspension(world, dt);
     prof.vehicles = (float)(m3NowMs() - t0);
 
-    t0 = m3NowMs();
-    m3UpdatePairs(world); // a full table keeps the lowest keys
-    prof.broadphase = (float)(m3NowMs() - t0);
-    t0 = m3NowMs();
-    m3StackReset(&world->scratch); // the pair update's cache is spent
-    if (m3UpdateContacts(world, oldKeys, oldManifolds, oldCount, dt) != m3_success)
+    if (!FindContacts(world, oldCount, dt, &prof))
     {
         return ScratchRanShort();
     }
-    prof.narrowphase = (float)(m3NowMs() - t0);
 
     t0 = m3NowMs();
     StartEvents(world, oldKeys, oldManifolds, oldCount);

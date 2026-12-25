@@ -12,10 +12,15 @@
 // ascending key order from fat AABBs; the dynamic tree replaces the
 // scan in 2b behind this same contract. A table too small for every
 // pair keeps the lowest keys and counts the rest in pairsDropped.
-void m3UpdatePairs(m3World* world);
+// False on a short scratch, which the world's sizing rules out.
+M3_NODISCARD bool m3UpdatePairs(m3World* world);
 // The step scratch the pair update takes for a world of shapeCapacity
 // shapes.
 int64_t m3PairUpdateScratchBytes(int32_t shapeCapacity, int32_t pairCapacity);
+
+// Whether the leaf of every shape on a static body holds its fresh bounds, as
+// the calls that move or change one leave it. For an assertion.
+M3_NODISCARD bool m3StandingLeavesHold(const m3World* world);
 
 void m3FreezeDiscoverPairs(m3World* world, int32_t body);
 

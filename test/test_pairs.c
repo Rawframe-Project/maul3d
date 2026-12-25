@@ -48,7 +48,7 @@ static void CheckPairs(m3World* world, const char* what)
     int32_t count = world->contacts.pairCount;
     CHECK(count <= ROOM, "the scan fits the test");
     memcpy(keys, world->contacts.pairKeys, (size_t)count * sizeof(uint64_t));
-    m3UpdatePairs(world);
+    CHECK(m3UpdatePairs(world), "the pairs are found");
     CHECK(world->contacts.pairCount == count &&
               memcmp(world->contacts.pairKeys, keys, (size_t)count * sizeof(uint64_t)) == 0,
           what);
@@ -162,10 +162,96 @@ static void TestChangesAtRest(void)
     m3DestroyWorld(world);
 }
 
+static void StepOnce(m3World* world, const char* what)
+{
+    CHECK(m3World_Step(world, 1.0f / 60.0f, 4) == m3_success, "the world steps");
+    CheckPairs(world, what);
+}
+
+// Pillars on one body, which no step looks at while they stand: each change of
+// one, or of their body, is seen by the balls between them in the next step.
+static void TestStandingShapesChange(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    def.gravity = (m3Vec3){0.0f, 0.0f, 0.0f};
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3BodyId wood = NewBody(world, &bd);
+    m3ShapeId pillars[40];
+    m3Capsule pillar = {{0.0f, 0.0f, 0.0f}, {0.0f, 2.0f, 0.0f}, 0.2f};
+    for (int32_t i = 0; i < 40; ++i)
+    {
+        pillar.point1.x = pillar.point2.x = 2.0f * (float)i;
+        pillars[i] = NewCapsuleShape(world, wood, &sd, &pillar);
+    }
+    bd.type = m3_dynamicBody;
+    bd.enableSleep = false;
+    m3Sphere ball = {{0.0f, 0.0f, 0.0f}, 0.2f};
+    for (int32_t i = 0; i < 40; ++i)
+    {
+        bd.position = (m3Pos3){2.0 * i + 1.0, 1.0, 0.0};
+        NewSphereShape(world, NewBody(world, &bd), &sd, &ball);
+    }
+    StepOnce(world, "balls between the pillars");
+    CHECK(world->contacts.pairCount == 0, "none meets one");
+    pillar.point1.x = pillar.point2.x = 14.0f;
+    pillar.radius = 0.9f;
+    CHECK(m3Shape_SetCapsule(world, pillars[7], &pillar) == m3_success, "one grows");
+    StepOnce(world, "a pillar that grew");
+    CHECK(world->contacts.pairCount == 2, "and meets the ball on either side");
+    const m3Quat upright = {0.0f, 0.0f, 0.0f, 1.0f};
+    m3Body_SetTransform(world, wood, (m3Pos3){1.0, 0.0, 0.0}, upright);
+    StepOnce(world, "pillars that were moved");
+    CHECK(world->contacts.pairCount >= 38, "each onto a ball");
+    DestroyShape(world, pillars[20]);
+    m3Body_SetTransform(world, wood, (m3Pos3){0.0, 0.0, 0.0}, upright);
+    StepOnce(world, "one gone, the others back");
+    CHECK(m3Body_SetType(world, wood, m3_kinematicBody) == m3_success, "the wood can move");
+    m3Body_SetLinearVelocity(world, wood, (m3Vec3){6.0f, 0.0f, 0.0f});
+    for (int32_t i = 0; i < 10; ++i)
+    {
+        StepOnce(world, "a wood that moves");
+    }
+    CHECK(world->contacts.pairCount >= 38, "and pushes the balls along");
+    CHECK(m3Body_SetType(world, wood, m3_staticBody) == m3_success, "and stands again");
+    StepOnce(world, "a wood that stands again");
+    m3DestroyWorld(world);
+}
+
+// A plane finds the balls that are awake, those that sleep keep their pair, and
+// one on a static body has none.
+static void TestPlane(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3Plane plane = {{0.0f, 1.0f, 0.0f}, 0.0f};
+    NewPlaneShape(world, NewBody(world, &bd), &sd, &plane);
+    m3Sphere ball = {{0.0f, 0.0f, 0.0f}, 0.5f};
+    m3BodyId balls[5];
+    for (int32_t i = 0; i < 5; ++i)
+    {
+        bd.type = i > 0 ? m3_dynamicBody : m3_staticBody;
+        bd.position = (m3Pos3){3.0 * i, 0.5, 0.0};
+        balls[i] = NewBody(world, &bd);
+        NewSphereShape(world, balls[i], &sd, &ball);
+    }
+    StepOnce(world, "a plane under balls");
+    m3Body_SetAwake(world, balls[1], false);
+    m3Body_SetAwake(world, balls[2], false);
+    StepOnce(world, "and under some that sleep");
+    CHECK(world->contacts.pairCount == 4, "each but the one that stands");
+    m3DestroyWorld(world);
+}
+
 int main(void)
 {
     TestDenseBlock();
     TestChangesAtRest();
+    TestStandingShapesChange();
+    TestPlane();
     if (s_failures == 0)
     {
         (void)printf("test_pairs: all checks passed\n");

@@ -319,7 +319,7 @@ static void TestPairs(void)
     bd.position = (m3Pos3){100.0, 1.0, 0.0};
     NewSphereShape(world, NewBody(world, &bd), &sd, &ball); // shape 3 (C), far
 
-    m3UpdatePairs(w);
+    CHECK(m3UpdatePairs(w), "the pairs are found");
     CHECK(w->contacts.pairCount == 4, "plane pairs with every sphere, plus the A-B overlap");
     uint64_t expected[4] = {
         ((uint64_t)0 << 32) | 1u,
@@ -365,7 +365,7 @@ static void CheckReferee(m3World* w)
     m3UpdatePairsBruteForce(w);
     int32_t refCount = w->contacts.pairCount;
     memcpy(refKeys, w->contacts.pairKeys, (size_t)refCount * sizeof(uint64_t));
-    m3UpdatePairs(w);
+    CHECK(m3UpdatePairs(w), "the pairs are found");
     CHECK(w->contacts.pairCount == refCount, "tree and referee agree on the count");
     CHECK(memcmp(w->contacts.pairKeys, refKeys, (size_t)refCount * sizeof(uint64_t)) == 0,
           "tree and referee agree on every key");
@@ -894,8 +894,8 @@ static void TestFullPairTableKeepsLowestKeys(void)
     m3BodyId lone;
     m3World* roomy = Crowd(400, &lone);
     m3World* full = Crowd(100, &lone);
-    m3UpdatePairs(roomy);
-    m3UpdatePairs(full);
+    CHECK(m3UpdatePairs(roomy), "the pairs are found");
+    CHECK(m3UpdatePairs(full), "the pairs are found");
     CHECK(roomy->contacts.pairCount == 211 && roomy->contacts.pairsDropped == 0,
           "a table with room holds all 211 pairs");
     CHECK(full->contacts.pairCount == 100 &&
