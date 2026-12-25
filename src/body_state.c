@@ -7,6 +7,8 @@
 
 #include "broad_phase.h"
 #include "misuse.h"
+#include "pair_search.h"
+#include "shape_bounds.h"
 
 int32_t m3BodySlot(const m3World* world, m3BodyId bodyId)
 {
@@ -88,6 +90,34 @@ void m3WakeRegionAabb(m3World* world, const double lo[3], const double hi[3])
             world->bodies.sleepTimes[b] = 0.0f;
         }
     }
+}
+
+typedef struct WakeContext
+{
+    m3World* world;
+    m3Aabb3d region;
+} WakeContext;
+
+M3_NODISCARD static bool WakeOverlapping(int32_t shape, void* context)
+{
+    const WakeContext* wake = (const WakeContext*)context;
+    int32_t body = wake->world->shapes.shapeBody[shape];
+    if (wake->world->bodies.types[body] != (uint8_t)m3_dynamicBody)
+    {
+        return true; // asked first: a mesh's bounds walk all its vertices
+    }
+    m3Aabb3d bounds = m3ShapeBounds(wake->world, shape);
+    if (m3BoundsOverlap(&wake->region, &bounds))
+    {
+        m3WakeIfDynamic(wake->world, body);
+    }
+    return true;
+}
+
+void m3WakeShapesIn(m3World* world, const double lo[3], const double hi[3])
+{
+    WakeContext wake = {world, {{lo[0], lo[1], lo[2]}, {hi[0], hi[1], hi[2]}}};
+    m3TreeQuery(&world->broadphase.tree, lo, hi, WakeOverlapping, &wake);
 }
 
 // The lead byte's range of second bytes and its count of bytes in all,

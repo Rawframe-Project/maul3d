@@ -33,6 +33,11 @@ M3_NODISCARD bool m3BodyNameSlotValid(const uint8_t* slot, int32_t* lengthOut);
 
 void m3WakeRegionAabb(m3World* world, const double lo[3], const double hi[3]);
 
+// Wakes every dynamic body with a shape whose own bounds overlap the region. A
+// leaf of the tree is larger than its shape by where the body last left it, so
+// it only says where to look.
+void m3WakeShapesIn(m3World* world, const double lo[3], const double hi[3]);
+
 // bodyLocks bit 6: this body bypasses the angular speed cap (fast
 // rotation allowed, for wheels). Bits 0..5 stay the
 // motion locks; the byte already snapshots and hashes off-default

@@ -736,6 +736,36 @@ static void TestSeamWeldingCoverage(void)
     m3DestroyWorld(world);
 }
 
+// An edit wakes what touches the cells, and not what lies 5 cm beside them:
+// the tree's box for a crate stands out by up to 10 cm.
+static void TestAnEditWakesWhatItTouches(void)
+{
+    m3World* world = SmallWorld();
+    m3BodyDef gd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    static uint8_t voxels[M3_VOXEL_COUNT];
+    FillSlab(voxels, 4);
+    m3ShapeId chunk = NewVoxelChunkShape(world, NewBody(world, &gd), &sd, voxels, NULL, 1.0f);
+    m3BodyId crates[2];
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = m3_dynamicBody;
+        bd.position = (m3Pos3){i == 0 ? 6.5 : 7.55, 4.5, 8.5}; // the cell at 6 ends at 7
+        crates[i] = NewBody(world, &bd);
+        NewBoxShape(world, crates[i], &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
+    }
+    for (int32_t i = 0; i < 240; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    }
+    CHECK(!m3Body_IsAwake(world, crates[0]) && !m3Body_IsAwake(world, crates[1]), "both sleep");
+    CHECK(m3VoxelChunkShape_SetVoxel(world, chunk, 6, 3, 8, 0) == m3_success, "a cell goes");
+    CHECK(m3Body_IsAwake(world, crates[0]), "the crate on it wakes");
+    CHECK(!m3Body_IsAwake(world, crates[1]), "the one 5 cm beside it sleeps on");
+    m3DestroyWorld(world);
+}
+
 // A chunk's offset on its body counts wherever the chunk is placed: in
 // what an edit wakes, where a fragment is reported and what it welds to.
 static void TestOffsetChunkWakesAndFragments(void)
@@ -2909,6 +2939,7 @@ int main(void)
     TestVoxelRefusals();
     TestSnapshotRefusesInconsistentChunk();
     TestEditsCarveAndWake();
+    TestAnEditWakesWhatItTouches();
     TestEditRefusalsAndEmptyEnd();
     TestClearBoxBusyKeepsCount();
     TestFractureBridge();

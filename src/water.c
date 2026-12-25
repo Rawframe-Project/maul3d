@@ -30,17 +30,6 @@ m3WaterVolumeDef m3DefaultWaterVolumeDef(void)
     return def;
 }
 
-M3_NODISCARD static bool WakeInBoxFn(int32_t shape, void* context)
-{
-    m3World* world = (m3World*)context;
-    int32_t body = world->shapes.shapeBody[shape];
-    if (world->bodies.types[body] == (uint8_t)m3_dynamicBody)
-    {
-        m3SetAwakeInternal(world, body, 1);
-    }
-    return true;
-}
-
 static void WakeAroundWater(m3World* world, int32_t slot)
 {
     // The tide moves things: sleepers touching the volume wake on
@@ -49,7 +38,7 @@ static void WakeAroundWater(m3World* world, int32_t slot)
                     world->water.waterLo[slot].z};
     double hi[3] = {world->water.waterHi[slot].x, world->water.waterHi[slot].y,
                     world->water.waterHi[slot].z};
-    m3TreeQuery(&world->broadphase.tree, lo, hi, WakeInBoxFn, world);
+    m3WakeShapesIn(world, lo, hi);
 }
 
 int32_t m3CreateWaterVolumeInternal(m3World* world, const m3WaterVolumeDef* def)

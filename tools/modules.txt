@@ -5,7 +5,7 @@ body: body_state broad_phase fpenv joint journal misuse shape vehicle voxel_cove
 body_motion: body body_state fpenv journal misuse solver_math world_internal
 body_read: body_state broad_phase fpenv misuse world_internal
 body_sleep: body body_state fpenv journal misuse world_internal
-body_state: broad_phase misuse world_internal
+body_state: broad_phase pair_search misuse shape_bounds world_internal
 broad_phase: further key_sort pair_search shape_bounds shape_state tree_rebuild world_internal
 character: body broad_phase fpenv journal misuse mover query raycast shape solver_math world_internal
 contact_ahead: contact_constraint contact_surface further manifold narrowphase world_internal
@@ -93,7 +93,7 @@ snapshot_header: further state_prefix world_internal world_state
 snapshot_mass: hull joint_lever shape snapshot_header world_internal world_state
 snapshot_links: allocator broad_phase kept_contact manifold snapshot_bounds snapshot_values world_internal world_state
 snapshot_bounds: body joint joint_solver journal shape snapshot_values vehicle world world_internal
-snapshot_values: body_state joint joint_solver shape world_internal world_state
+snapshot_values: body_state joint_solver shape world_internal world_state
 snapshot_walk: further state_prefix world_internal world_state
 softbody: body_state fpenv journal misuse world_internal
 softbody_cull: world_internal

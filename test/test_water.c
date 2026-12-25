@@ -129,6 +129,34 @@ static void TestTideWakesSleepers(void)
     m3DestroyWorld(world);
 }
 
+// Water wakes what it reaches and not what lies beside it, however far the
+// tree's box for a crate stands out: by up to 10 cm, from where it once was.
+static void TestWaterWakesWhatItReaches(void)
+{
+    m3WorldDef wd = m3DefaultWorldDef();
+    m3World* world = NewWorld(&wd);
+    m3BodyDef gd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3Plane floor = {{0.0f, 1.0f, 0.0f}, 0.0f};
+    NewPlaneShape(world, NewBody(world, &gd), &sd, &floor);
+    m3BodyId reached = DropCrate(world, 0.0, 0.31, 300.0f);
+    m3BodyId beside = DropCrate(world, 1.35, 0.31, 300.0f); // 5 cm past the water's end
+    for (int32_t i = 0; i < 240; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    }
+    CHECK(!m3Body_IsAwake(world, reached) && !m3Body_IsAwake(world, beside), "both sleep");
+    m3WaterVolumeDef def = m3DefaultWaterVolumeDef();
+    def.bounds.lowerBound = (m3Pos3){-1.0, 0.0, -1.0};
+    def.bounds.upperBound = (m3Pos3){1.0, 0.1, 1.0};
+    m3WaterVolumeId water = NewWaterVolume(world, &def);
+    CHECK(m3Body_IsAwake(world, reached), "the water wakes the crate it reaches");
+    CHECK(!m3Body_IsAwake(world, beside), "and not the one 5 cm beside it");
+    DestroyWaterVolume(world, water);
+    CHECK(!m3Body_IsAwake(world, beside), "nor when it goes");
+    m3DestroyWorld(world);
+}
+
 static void TestWaterWalls(void)
 {
     m3WorldDef wd = m3DefaultWorldDef();
@@ -366,6 +394,7 @@ int main(void)
     TestFloatAndSink();
     TestFlowCarries();
     TestTideWakesSleepers();
+    TestWaterWakesWhatItReaches();
     TestWaterWalls();
     TestSoftBuoyancy();
     TestSoftDragNeverOvershoots();
