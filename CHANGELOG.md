@@ -36,8 +36,9 @@ same bits as in 1.11.0.
   | One mesh with squares of 1 m | 4 | 55 |
   | Height fields or voxel chunks side by side | 0 | 0 |
 
-  Balls and capsules keep their speed on all of them. Where crates slide, use a
-  height field, voxel chunks or one large box until this is mended.
+  Where crates slide, use a height field, voxel chunks or one large box until
+  this is mended. Balls and capsules keep their speed on all five floors but in
+  1 of 2,560 runs, and hop by more than 5 mm in 19.
   ([#562](https://github.com/Rawframe-Project/maul3d/issues/562))
 
 ### Added
