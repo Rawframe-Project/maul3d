@@ -35,16 +35,20 @@ int64_t m3PairUpdateScratchBytes(int32_t shapeCapacity, int32_t pairCapacity)
            m3PairSearchScratchBytes(shapeCapacity, pairCapacity);
 }
 
-uint32_t m3ProxyMask(const m3World* world, int32_t shape)
+uint32_t m3ProxyKind(uint8_t bodyType, uint8_t type)
 {
-    uint8_t bodyType = world->bodies.types[world->shapes.shapeBody[shape]];
-    uint8_t type = world->shapes.shapeType[shape];
     uint32_t kind =
         bodyType == (uint8_t)m3_staticBody
             ? M3_PROXY_STATIC
             : (bodyType == (uint8_t)m3_kinematicBody ? M3_PROXY_KINEMATIC : M3_PROXY_DYNAMIC);
     bool surface = type == (uint8_t)m3_meshShape || type == (uint8_t)m3_voxelChunkShape;
     return kind | (surface ? M3_PROXY_SURFACE : 0u);
+}
+
+uint32_t m3ProxyMask(const m3World* world, int32_t shape)
+{
+    return m3ProxyKind(world->bodies.types[world->shapes.shapeBody[shape]],
+                       world->shapes.shapeType[shape]);
 }
 
 void m3ShapeFatAabb(const m3World* world, int32_t shape, double lo[3], double hi[3])
@@ -540,14 +544,11 @@ static void EmitFrozenPairs(m3World* world)
     world->contacts.sleepingPairCount = w;
 }
 
-void m3MendStandingLeaves(m3World* world)
+void m3MendLeaves(m3World* world)
 {
     for (int32_t s = 0; s < world->shapes.shapePool.maxIndex; ++s)
     {
-        int32_t body = world->shapes.shapeBody[s];
-        if (world->shapes.shapePool.alive[s] != 0 &&
-            world->broadphase.proxyIds[s] != M3_TREE_NULL &&
-            (world->bodies.types[body] == (uint8_t)m3_staticBody || world->bodies.awake[body] == 0))
+        if (world->shapes.shapePool.alive[s] != 0 && world->broadphase.proxyIds[s] != M3_TREE_NULL)
         {
             m3Aabb3d now = m3ShapeBounds(world, s);
             RefreshProxy(world, s, &now);

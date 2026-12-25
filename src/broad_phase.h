@@ -22,10 +22,11 @@ int64_t m3PairUpdateScratchBytes(int32_t shapeCapacity, int32_t pairCapacity);
 // the calls that move or change one leave it. For an assertion.
 M3_NODISCARD bool m3StandingLeavesHold(const m3World* world);
 
-// Brings the leaf of every shape that stands or sleeps along where it does not
-// hold its fresh bounds. A world built by the API has none, so nothing moves;
-// a snapshot from outside may say otherwise, and no step looks at them.
-void m3MendStandingLeaves(m3World* world);
+// Brings every leaf that does not hold its shape's bounds along. A world built
+// by the API has none, awake bodies included, whose leaves follow them at the
+// end of a step, so nothing moves; a snapshot from outside may have one, and
+// a step does not look for it.
+void m3MendLeaves(m3World* world);
 
 void m3FreezeDiscoverPairs(m3World* world, int32_t body);
 
@@ -75,9 +76,13 @@ void m3ForgetFrozenPairs(m3World* world, int32_t shape);
 // path must produce the identical pair list (a test gate).
 void m3UpdatePairsBruteForce(m3World* world);
 
-// Fat world bounds of a sphere shape (double, margin included).
+// The kind bits of a shape's leaf.
 uint32_t m3ProxyMask(const m3World* world, int32_t shape);
 
+// The same by the types of the body and the shape.
+uint32_t m3ProxyKind(uint8_t bodyType, uint8_t type);
+
+// Fat world bounds of a shape (double, margin included).
 void m3ShapeFatAabb(const m3World* world, int32_t shape, double lo[3], double hi[3]);
 
 // Brings the tree's boxes of a body's shapes along. Whatever moves a body or

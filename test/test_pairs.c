@@ -223,45 +223,70 @@ static void TestStandingShapesChange(void)
     m3DestroyWorld(world);
 }
 
-// A snapshot from outside whose tree fits together, but where the leaf of a
-// slab that stands, or of a crate that sleeps on it, is a fifth of its shape.
-// It lands, and the ball over the far end lies on what is there, for a ray
-// before the first step too.
+// A slab that stands, a crate on it, and a ball above the end of the one that
+// asks: 0 for the slab, 1 for the crate asleep, 2 for the crate awake.
+static m3World* NewLeafScene(int32_t which, m3BodyId* crate, m3BodyDef* ball)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    def.bodyCapacity = 4;
+    def.shapeCapacity = 4;
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){5.0f, 0.5f, 5.0f});
+    bd.type = m3_dynamicBody;
+    bd.position.y = 0.75;
+    *crate = NewBody(world, &bd);
+    NewBoxShape(world, *crate, &sd, (m3Vec3){4.0f, 0.25f, 4.0f});
+    m3Body_SetAwake(world, *crate, which == 2);
+    bd.position = (m3Pos3){which != 0 ? 3.5 : 4.6, 1.6, 0.0};
+    *ball = bd;
+    return world;
+}
+
+// The world's snapshot with one field of a shape's leaf written over.
+static uint8_t* SnapshotWithLeaf(const m3World* world, int32_t shape, size_t field,
+                                 const void* value, size_t bytes)
+{
+    int64_t size = m3World_GetSnapshotSize(world);
+    uint8_t* snapshot = (uint8_t*)malloc((size_t)size);
+    CHECK(Snapshot(world, snapshot, size) == size, "the snapshot is taken");
+    int64_t at = m3StateFieldAt(world, offsetof(m3World, broadphase.tree.nodes));
+    size_t leaf = (size_t)world->broadphase.proxyIds[shape];
+    memcpy(snapshot + M3_SNAPSHOT_HEADER_BYTES + at + sizeof(m3TreeNode) * leaf + field, value,
+           bytes);
+    return snapshot;
+}
+
+// A snapshot from outside whose tree fits together, but where a leaf is a
+// fifth of its shape: of a slab that stands, of a crate asleep on it, and of
+// one awake that turns static before the first step. It lands, and the ball
+// lies on what is there, for a ray before the first step too.
 static void TestLeafSmallerThanItsShape(void)
 {
-    for (int32_t sleeper = 0; sleeper < 2; ++sleeper)
+    for (int32_t which = 0; which < 3; ++which)
     {
-        m3WorldDef def = m3DefaultWorldDef();
-        def.bodyCapacity = 4;
-        def.shapeCapacity = 4;
-        m3World* world = NewWorld(&def);
-        m3BodyDef bd = m3DefaultBodyDef();
+        m3BodyId crate;
+        m3BodyDef bd;
+        m3World* world = NewLeafScene(which, &crate, &bd);
         m3ShapeDef sd = m3DefaultShapeDef();
-        NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){5.0f, 0.5f, 5.0f});
-        bd.type = m3_dynamicBody;
-        bd.position.y = 0.75;
-        m3BodyId crate = NewBody(world, &bd);
-        NewBoxShape(world, crate, &sd, (m3Vec3){4.0f, 0.25f, 4.0f});
-        m3Body_SetAwake(world, crate, false);
-        bd.position = (m3Pos3){sleeper != 0 ? 3.5 : 4.6, 1.6, 0.0};
-        m3BodyId ball = NewBody(world, &bd);
         m3Sphere round = {{0.0f, 0.0f, 0.0f}, 0.3f};
+        m3BodyId ball = NewBody(world, &bd);
         NewSphereShape(world, ball, &sd, &round);
-        int64_t size = m3World_GetSnapshotSize(world);
-        uint8_t* bytes = (uint8_t*)malloc((size_t)size);
-        CHECK(Snapshot(world, bytes, size) == size, "the snapshot is taken");
-        int64_t at = m3StateFieldAt(world, offsetof(m3World, broadphase.tree.nodes));
-        uint8_t* leaf = bytes + M3_SNAPSHOT_HEADER_BYTES + at +
-                        sizeof(m3TreeNode) * (size_t)world->broadphase.proxyIds[sleeper];
         double end = 1.0;
-        memcpy(leaf + offsetof(m3TreeNode, hi), &end, sizeof(end));
-        CHECK(Restore(world, bytes, size), "a tree that fits together lands");
+        uint8_t* bytes = SnapshotWithLeaf(world, which != 0 ? 1 : 0, offsetof(m3TreeNode, hi), &end,
+                                          sizeof(end));
+        CHECK(Restore(world, bytes, m3World_GetSnapshotSize(world)),
+              "a tree that fits together lands");
         free(bytes);
+        if (which == 2)
+        {
+            CHECK(m3Body_SetType(world, crate, m3_staticBody) == m3_success, "it turns static");
+        }
         m3CastHit hit;
-        CHECK(m3World_CastRayClosest(world, bd.position, (m3Vec3){0.0f, -1.5f, 0.0f},
-                                     m3DefaultQueryFilter(), &hit) &&
-                  hit.shapeId.index1 != 3,
-              "a ray finds what is under the ball");
+        bool found = m3World_CastRayClosest(world, bd.position, (m3Vec3){0.0f, -1.5f, 0.0f},
+                                            m3DefaultQueryFilter(), &hit);
+        CHECK(found && hit.shapeId.index1 != 3, "a ray finds what is under the ball");
         for (int32_t i = 0; i < 90; ++i)
         {
             StepOnce(world, "the pairs after it");
@@ -269,6 +294,37 @@ static void TestLeafSmallerThanItsShape(void)
         CHECK(m3Body_GetPosition(world, ball).y > 0.7, "and the ball lies on it");
         m3DestroyWorld(world);
     }
+}
+
+// A leaf that carries the kind of another body, with the tree above it to
+// match, would hide its shape from the searches: such a snapshot is refused.
+static void TestLeafOfAnotherKind(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    def.bodyCapacity = 4;
+    def.shapeCapacity = 4;
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    bd.type = m3_dynamicBody;
+    NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
+    uint64_t before = m3World_Hash(world);
+    uint32_t kinds[] = {M3_PROXY_DYNAMIC,
+                        M3_PROXY_STATIC,
+                        M3_PROXY_KINEMATIC,
+                        M3_PROXY_DYNAMIC | M3_PROXY_SURFACE,
+                        0u,
+                        M3_PROXY_DYNAMIC | 0x80u};
+    for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]); ++k)
+    {
+        uint8_t* bytes =
+            SnapshotWithLeaf(world, 0, offsetof(m3TreeNode, mask), &kinds[k], sizeof(kinds[k]));
+        m3Result result = m3World_Restore(world, bytes, m3World_GetSnapshotSize(world));
+        free(bytes);
+        CHECK(result == (k == 0 ? m3_success : m3_errorFormat), "only its own kind lands");
+        CHECK(m3World_Hash(world) == before, "and a refusal changes nothing");
+    }
+    m3DestroyWorld(world);
 }
 
 // A plane finds the balls that are awake, those that sleep keep their pair, and
@@ -305,6 +361,7 @@ int main(void)
     TestStandingShapesChange();
     TestPlane();
     TestLeafSmallerThanItsShape();
+    TestLeafOfAnotherKind();
     if (s_failures == 0)
     {
         (void)printf("test_pairs: all checks passed\n");

@@ -831,7 +831,7 @@ void m3RestoreCommit(m3World* world, m3RestoreStage* stage)
     m3VoxelCoverageRefreshAll(world);
     // The links check knows the tree fits together, but a leaf's box can be
     // held against its shape only now that the shape's content has landed.
-    m3MendStandingLeaves(world);
+    m3MendLeaves(world);
 }
 
 m3Result m3RestorePrepare(m3World* world, const void* data, int64_t size, m3RestoreStage* stage)

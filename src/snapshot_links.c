@@ -19,6 +19,7 @@
 #include "snapshot_links.h"
 
 #include "allocator.h"
+#include "broad_phase.h"
 #include "snapshot_bounds.h"
 #include "snapshot_values.h"
 
@@ -385,19 +386,50 @@ M3_NODISCARD static bool FreeChainValid(const uint8_t* nodes, int32_t capacity, 
     return length == capacity - nodeCount;
 }
 
+// The incoming shape fields a leaf is held against.
+typedef struct LeafFields
+{
+    const uint8_t* alive;
+    const uint8_t* type;
+    const uint8_t* body;
+    const uint8_t* proxies;
+    const uint8_t* bodyTypes;
+    int32_t shapes;
+} LeafFields;
+
+// Whether a leaf is the proxy of the live, non-plane shape it names, and has
+// its kind bits: they decide which searches see it, and only a change of the
+// body's type writes them again.
+M3_NODISCARD static bool LeafHolds(const LeafFields* f, const m3TreeNode* n, int32_t id)
+{
+    int32_t s = n->userData;
+    if (n->child1 != M3_TREE_NULL || n->child2 != M3_TREE_NULL || s < 0 || s >= f->shapes ||
+        f->alive[s] == 0 || f->type[s] == (uint8_t)m3_planeShape || m3InI32(f->proxies, s) != id)
+    {
+        return false;
+    }
+    int32_t body = m3InI32(f->body, s);
+    return body >= 0 && n->mask == m3ProxyKind(f->bodyTypes[body], f->type[s]);
+}
+
 // The tree from the root: links both ways, the height rule, AVL balance,
 // box containment and kind masks, as m3TreeValidate checks a live tree,
 // and boxes with no axis inverted;
-// every leaf the proxy of the live, non-plane shape it names. Walked with
+// every leaf the proxy of the live, non-plane shape it names, and of its
+// kind. Walked with
 // a stack instead of recursion: balance bounds a valid tree's depth, and
 // a deeper one is refused before the stack could fill.
 M3_NODISCARD static bool TreeValid(const m3Incoming* inc, const uint8_t* nodes, int32_t capacity,
                                    int32_t root, int32_t nodeCount, int32_t* leavesOut)
 {
-    const uint8_t* shapeAlive = m3InField(inc, offsetof(m3World, shapes.shapePool.alive));
-    const uint8_t* shapeType = m3InField(inc, offsetof(m3World, shapes.shapeType));
-    const uint8_t* proxies = m3InField(inc, offsetof(m3World, broadphase.proxyIds));
-    int32_t shapes = inc->world->shapes.shapePool.capacity;
+    const LeafFields fields = {
+        m3InField(inc, offsetof(m3World, shapes.shapePool.alive)),
+        m3InField(inc, offsetof(m3World, shapes.shapeType)),
+        m3InField(inc, offsetof(m3World, shapes.shapeBody)),
+        m3InField(inc, offsetof(m3World, broadphase.proxyIds)),
+        m3InField(inc, offsetof(m3World, bodies.types)),
+        inc->world->shapes.shapePool.capacity,
+    };
     *leavesOut = 0;
     if (root == M3_TREE_NULL)
     {
@@ -421,10 +453,7 @@ M3_NODISCARD static bool TreeValid(const m3Incoming* inc, const uint8_t* nodes, 
         }
         if (n.height == 0)
         {
-            int32_t s = n.userData;
-            if (n.child1 != M3_TREE_NULL || n.child2 != M3_TREE_NULL || s < 0 || s >= shapes ||
-                shapeAlive[s] == 0 || shapeType[s] == (uint8_t)m3_planeShape ||
-                m3InI32(proxies, s) != id)
+            if (!LeafHolds(&fields, &n, id))
             {
                 return false;
             }
