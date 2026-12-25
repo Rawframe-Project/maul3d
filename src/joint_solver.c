@@ -5,7 +5,8 @@
 // hands the rest to its kind. Each pass then loads the two bodies,
 // works out where the substep has taken the joint, lets the kind solve
 // its rows against that pose, and stores the dynamic bodies back.
-// Joints run serially in slot order.
+// Every body sees its joints in the order of their slots: the joints run in
+// waves (m3JointOrder), and those of a wave share no dynamic body.
 //
 // The angular rows rest on one identity. With the relative rotation
 // q = conj(qA) qB and the relative spin u = conj(qA) (wB - wA) qA seen in

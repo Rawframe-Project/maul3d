@@ -33,6 +33,7 @@ hash:
 heightfield_paint: broad_phase fpenv journal misuse shape_state world_internal
 heightfield_window: fpenv pair_search shape_bounds shape_state world_internal
 hull: world_internal
+hull_sat: fpenv manifold simd world_internal
 integrate: body_state rigid_flow solver_math water world_internal
 island: broad_phase world_internal
 joint: body_state fpenv joint_lever joint_solver journal manifold misuse world_internal
