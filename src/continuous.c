@@ -377,7 +377,7 @@ M3_NODISCARD static bool GoesAlongHull(const Sweeper* sw, int32_t shape)
     {
         return false;
     }
-    const m3HullData* hull = &world->hulls.hullData[world->shapes.shapeHullIndex[shape]];
+    const m3HullData* hull = m3ShapeHull(world, shape);
     m3Transform xf = m3ShapeWorldTransform(world, shape);
     ShapeWay way;
     ShapeWayBegin(sw, &way);
@@ -675,7 +675,7 @@ static m3Pos3 ShapeMiddle(const m3World* world, int32_t shape, m3Pos3 p, m3Quat 
     m3Vec3 middle = g->v;
     if (type == (uint8_t)m3_hullShape)
     {
-        middle = world->hulls.hullData[world->shapes.shapeHullIndex[shape]].unitCom;
+        middle = m3ShapeHull(world, shape)->unitCom;
     }
     else if (type == (uint8_t)m3_capsuleShape)
     {

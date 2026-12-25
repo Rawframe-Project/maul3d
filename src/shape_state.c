@@ -23,7 +23,7 @@ float m3ShapeThickness(const m3World* world, int32_t shape)
     {
         return world->shapes.shapeGeom[shape].s;
     }
-    const m3HullData* hull = &world->hulls.hullData[world->shapes.shapeHullIndex[shape]];
+    const m3HullData* hull = m3ShapeHull(world, shape);
     float thickness = FLT_MAX;
     for (int32_t f = 0; f < hull->faceCount; ++f)
     {

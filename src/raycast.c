@@ -658,7 +658,7 @@ static void RayTestShape(m3RayCastContext* ctx, int32_t shape)
     }
     else if (type == (uint8_t)m3_hullShape)
     {
-        local = RayHull(o, d, &world->hulls.hullData[world->shapes.shapeHullIndex[shape]], margin);
+        local = RayHull(o, d, m3ShapeHull(world, shape), margin);
     }
     else if (type == (uint8_t)m3_meshShape)
     {

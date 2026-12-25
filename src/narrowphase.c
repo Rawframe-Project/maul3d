@@ -93,7 +93,7 @@ static void CollidePlaneHullPair(m3World* world, m3Manifold* fresh, int32_t shap
     memset(fresh, 0, sizeof(*fresh));
     int32_t planeShape = typeA == (uint8_t)m3_planeShape ? shapeA : shapeB;
     int32_t hullShape = planeShape == shapeA ? shapeB : shapeA;
-    const m3HullData* hull = &world->hulls.hullData[world->shapes.shapeHullIndex[hullShape]];
+    const m3HullData* hull = m3ShapeHull(world, hullShape);
     int32_t planeBody = world->shapes.shapeBody[planeShape];
     int32_t hullBody = world->shapes.shapeBody[hullShape];
     m3Transform xfS = m3ShapeWorldTransform(world, hullShape);
@@ -174,9 +174,7 @@ static void CollideHullHullPair(m3World* world, m3Manifold* fresh, int32_t shape
     m3Vec3 dp = {(float)(xfB->p.x - xfA->p.x), (float)(xfB->p.y - xfA->p.y),
                  (float)(xfB->p.z - xfA->p.z)};
     m3Vec3 pRel = m3InvRotateVec3(xfA->q, dp);
-    *fresh =
-        m3CollideHulls(&world->hulls.hullData[world->shapes.shapeHullIndex[shapeA]],
-                       &world->hulls.hullData[world->shapes.shapeHullIndex[shapeB]], qRel, pRel);
+    *fresh = m3CollideHulls(m3ShapeHull(world, shapeA), m3ShapeHull(world, shapeB), qRel, pRel);
     if (fresh->pointCount > 0)
     {
         fresh->normal = m3RotateVec3(xfA->q, fresh->normal);
@@ -285,7 +283,7 @@ static void CollideHullCapsulePair(m3World* world, m3Manifold* fresh, int32_t sh
     m3Vec3 pRel = m3InvRotateVec3(xfH->q, dp);
     m3Vec3 s1 = m3Add3(m3RotateVec3(qRel, world->shapes.shapeGeom[capShape].v), pRel);
     m3Vec3 s2 = m3Add3(m3RotateVec3(qRel, world->shapes.shapeGeom[capShape].v2), pRel);
-    const m3HullData* hull = &world->hulls.hullData[world->shapes.shapeHullIndex[hullShape]];
+    const m3HullData* hull = m3ShapeHull(world, hullShape);
     m3Manifold local = m3CollideSegmentHull(hull, s1, s2, world->shapes.shapeGeom[capShape].s);
     if (local.pointCount > 0)
     {
@@ -358,8 +356,7 @@ static void CollideConvexGjkPair(m3World* world, m3Manifold* fresh, int32_t shap
             // A sphere center inside a hull: the least-deep
             // face is the exact minimum translation.
             int hullIsA = typeA == (uint8_t)m3_hullShape;
-            const m3HullData* hull =
-                &world->hulls.hullData[world->shapes.shapeHullIndex[hullIsA ? shapeA : shapeB]];
+            const m3HullData* hull = m3ShapeHull(world, hullIsA ? shapeA : shapeB);
             const m3DistanceProxy* round = hullIsA ? &input.proxyB : &input.proxyA;
             m3Vec3 core = hullIsA ? m3Add3(m3RotateVec3(input.q, round->points[0]), input.p)
                                   : m3InvRotateVec3(input.q, m3Sub3(round->points[0], input.p));

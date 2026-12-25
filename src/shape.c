@@ -436,7 +436,7 @@ static void UndoShapeCreate(m3World* world, int32_t index, const ShapeCreateMark
     int32_t hull = sh->shapeHullIndex[index];
     if (hull >= 0 && --world->hulls.hullRefCounts[hull] == 0)
     {
-        memset(&world->hulls.hullData[hull], 0, sizeof(m3HullData));
+        memset(world->hulls.hullData[hull], 0, sizeof(m3HullData));
         m3IdPoolRewind(&world->hulls.hullPool, marks->hull, hull);
     }
     int32_t m = sh->shapeMeshIndex[index];

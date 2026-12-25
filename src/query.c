@@ -181,7 +181,7 @@ bool m3PointInShape(const m3World* world, int32_t shape, m3Pos3 point)
     }
     if (type == (uint8_t)m3_hullShape)
     {
-        const m3HullData* hull = &world->hulls.hullData[world->shapes.shapeHullIndex[shape]];
+        const m3HullData* hull = m3ShapeHull(world, shape);
         for (int32_t f = 0; f < hull->faceCount; ++f)
         {
             if (m3Dot3(hull->faceNormals[f], local) - hull->faceOffsets[f] > 0.0f)

@@ -555,7 +555,7 @@ m3DistanceProxy m3MakeShapeProxy(const m3World* world, int32_t shape, m3Vec3 scr
     uint8_t type = world->shapes.shapeType[shape];
     if (type == (uint8_t)m3_hullShape)
     {
-        const m3HullData* hull = &world->hulls.hullData[world->shapes.shapeHullIndex[shape]];
+        const m3HullData* hull = m3ShapeHull(world, shape);
         proxy.points = hull->vertices;
         proxy.count = hull->vertexCount;
         proxy.radius = 0.0f;

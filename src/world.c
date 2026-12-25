@@ -69,6 +69,10 @@ static void FreeWorldContent(m3World* world)
         m3MeshDataFree(&world->heap, &world->meshes.meshData[m]);
         m3MeshBvhFree(&world->heap, &world->meshes.meshBvh[m]);
     }
+    for (int32_t h = 0; world->hulls.hullData != NULL && h < world->shapes.shapeCapacity; ++h)
+    {
+        m3Free(&world->heap, world->hulls.hullData[h]);
+    }
     for (int32_t v = 0; world->voxels.voxelTrees != NULL && v < world->voxels.voxelCapacity; ++v)
     {
         m3Free(&world->heap, world->voxels.voxelTrees[v]);

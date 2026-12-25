@@ -167,7 +167,7 @@ static void Triangle(const m3DrawContext* ctx, const m3Transform* xf, m3Vec3 a, 
 static void DrawHull(const m3DrawContext* ctx, const m3Transform* xf, int32_t shape, uint32_t color)
 {
     const m3World* world = ctx->world;
-    const m3HullData* hull = &world->hulls.hullData[world->shapes.shapeHullIndex[shape]];
+    const m3HullData* hull = m3ShapeHull(world, shape);
     for (int32_t e = 0; e < hull->edgeCount; e += 2)
     {
         m3Vec3 a = hull->vertices[hull->edges[e].origin];
@@ -562,7 +562,7 @@ static void DrawShapeSolid(const m3SolidContext* ctx, int32_t shape)
     }
     if (type == (uint8_t)m3_hullShape)
     {
-        const m3HullData* hull = &world->hulls.hullData[world->shapes.shapeHullIndex[shape]];
+        const m3HullData* hull = m3ShapeHull(world, shape);
         for (int32_t f = 0; f < hull->faceCount; ++f)
         {
             int32_t start = hull->faceVertStart[f];

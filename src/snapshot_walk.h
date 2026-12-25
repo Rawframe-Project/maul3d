@@ -33,6 +33,10 @@ typedef struct m3Walk
 // gate; measure and write only read the slot, and need no heap.
 M3_NODISCARD bool m3WalkMesh(m3Heap* heap, m3Walk* walk, m3MeshData* mesh);
 M3_NODISCARD bool m3WalkHull(m3Walk* walk, m3HullData* hull);
+
+// The same for a slot of the world, or NULL for one that has had no hull yet,
+// which travels as an empty one.
+M3_NODISCARD bool m3WalkHullSlot(m3Walk* walk, m3HullData* hull);
 M3_NODISCARD bool m3WalkHeightField(m3Heap* heap, m3Walk* walk, m3HeightFieldData* hf);
 
 // The stream after the header: the state table's fixed prefix, then, with

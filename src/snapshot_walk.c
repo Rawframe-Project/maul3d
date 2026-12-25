@@ -119,6 +119,17 @@ bool m3WalkHull(m3Walk* walk, m3HullData* hull)
     return true;
 }
 
+bool m3WalkHullSlot(m3Walk* walk, m3HullData* hull)
+{
+    int32_t counts[4] = {0};
+    if (hull != NULL)
+    {
+        return m3WalkHull(walk, hull);
+    }
+    Block(walk, counts, (int32_t)sizeof(counts));
+    return (counts[0] | counts[1] | counts[2] | counts[3]) == 0;
+}
+
 // Counts first, then the baked extremes and the raw samples; the read
 // pass refuses hostile counts and sizes through the alloc gate.
 bool m3WalkHeightField(m3Heap* heap, m3Walk* walk, m3HeightFieldData* hf)
@@ -189,7 +200,7 @@ int64_t m3WalkBlocks(m3World* world, uint8_t* out, const uint8_t* in, m3WalkMode
     }
     for (int32_t i = 0; includeMesh && ok && i < world->shapes.shapeCapacity; ++i)
     {
-        ok = m3WalkHull(&walk, &world->hulls.hullData[i]);
+        ok = m3WalkHullSlot(&walk, world->hulls.hullData[i]);
     }
     for (int32_t i = 0; includeMesh && ok && i < world->shapes.shapeCapacity; ++i)
     {

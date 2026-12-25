@@ -678,7 +678,10 @@ typedef struct m3Hulls
 {
     // The interned hull pool (immutable content, refcounted).
     m3IdPool hullPool;
-    m3HullData* hullData;
+    // A slot takes its 5.8 KB with its first hull and keeps them for the next
+    // one; NULL until then. Free slots are taken first, so a world holds as
+    // many as it had different hulls at one time.
+    m3HullData** hullData;
     int32_t* hullRefCounts;
 } m3Hulls;
 
@@ -1253,6 +1256,12 @@ M3_NODISCARD static inline bool m3CharacterOwnsBody(const m3World* world, int32_
         }
     }
     return false;
+}
+
+// The hull of a shape that holds one.
+static inline const m3HullData* m3ShapeHull(const m3World* world, int32_t shape)
+{
+    return world->hulls.hullData[world->shapes.shapeHullIndex[shape]];
 }
 
 #endif // MAUL3D_SRC_WORLD_INTERNAL_H

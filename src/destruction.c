@@ -42,7 +42,7 @@ static float ShapeProjectedArea(const m3World* world, int32_t shape, m3Vec3 dire
     {
         // Fan every face from its first vertex and keep the facing
         // triangles; half the summed cross products is the area.
-        const m3HullData* hull = &world->hulls.hullData[world->shapes.shapeHullIndex[shape]];
+        const m3HullData* hull = m3ShapeHull(world, shape);
         float area = 0.0f;
         for (int32_t f = 0; f < hull->faceCount; ++f)
         {

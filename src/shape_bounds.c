@@ -52,7 +52,7 @@ m3Aabb3d m3ShapeBounds(const m3World* world, int32_t shape)
     if (world->shapes.shapeType[shape] == (uint8_t)m3_hullShape)
     {
         // Hull bounds: rotate every vertex, min and max in double.
-        const m3HullData* hull = &world->hulls.hullData[world->shapes.shapeHullIndex[shape]];
+        const m3HullData* hull = m3ShapeHull(world, shape);
         m3Aabb3d box = {{1.0e30, 1.0e30, 1.0e30}, {-1.0e30, -1.0e30, -1.0e30}};
         for (int32_t v = 0; v < hull->vertexCount; ++v)
         {

@@ -201,7 +201,7 @@ static float LevelHeight(const m3World* world, const GroundContact* edge, const 
 // How far a hull reaches over the plane of one of its contacts.
 static float HullHeight(const m3World* world, const GroundContact* g, m3Vec3 on)
 {
-    const m3HullData* hull = &world->hulls.hullData[world->shapes.shapeHullIndex[g->shape]];
+    const m3HullData* hull = m3ShapeHull(world, g->shape);
     m3Transform xf = m3ShapeWorldTransform(world, g->shape);
     m3Pos3 body = world->bodies.transforms[g->body].p;
     m3Vec3 at = {(float)(xf.p.x - body.x), (float)(xf.p.y - body.y), (float)(xf.p.z - body.z)};

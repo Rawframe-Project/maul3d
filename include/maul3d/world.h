@@ -104,7 +104,9 @@ extern "C"
         // finds more keeps the pairs of the lowest shape indexes and
         // drops the rest for that step: the shapes of a dropped pair get
         // no contact and pass through each other. m3Counters.pairsDropped
-        // counts them; raise this when it grows.
+        // counts them; raise this when it grows. A pair takes 1.5 KB, so
+        // the default is 12 KB for each shape: set it lower for a world
+        // whose shapes mostly stand and never meet, as the trees of a wood.
         int32_t pairCapacity;
         m3EnqueueTaskFunction* enqueueTask; // both null = serial (the default)
         m3FinishTaskFunction* finishTask;
@@ -1497,7 +1499,8 @@ extern "C"
     /// snapshot-walked array), contentBytes is the live
     /// count-derived payload (mesh vertices/indices/flags, mesh BVH
     /// nodes, heightfield samples, the surface tree each voxel slot
-    /// takes with its first chunk), and the scratch numbers are the
+    /// takes with its first chunk, 5.8 KB for each slot that has held a
+    /// hull, which equal hulls share), and the scratch numbers are the
     /// step arena's capacity and last high-water mark. The step
     /// itself allocates nothing else.
     typedef struct m3MemoryUsage

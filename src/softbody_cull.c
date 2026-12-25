@@ -110,7 +110,7 @@ bool m3SoftShapeOutOfReach(const m3Transform* xf, m3Vec3 center, float bound, fl
 bool m3SoftHullOutOfReach(const m3World* world, int32_t shape, const m3Transform* xf, float radius,
                           const double lo[3], const double hi[3])
 {
-    const m3HullData* hull = &world->hulls.hullData[world->shapes.shapeHullIndex[shape]];
+    const m3HullData* hull = m3ShapeHull(world, shape);
     double threshold = (double)world->shapes.shapeGeom[shape].s + (double)radius;
     double d[3] = {0.5 * (lo[0] + hi[0]) - xf->p.x, 0.5 * (lo[1] + hi[1]) - xf->p.y,
                    0.5 * (lo[2] + hi[2]) - xf->p.z};
