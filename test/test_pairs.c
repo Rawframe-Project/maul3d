@@ -258,6 +258,20 @@ static uint8_t* SnapshotWithLeaf(const m3World* world, int32_t shape, size_t fie
     return snapshot;
 }
 
+// What lies under a place is found by a ray, and by the ball that falls there.
+static void CheckHolds(m3World* world, m3Pos3 above, m3BodyId ball)
+{
+    m3CastHit hit;
+    bool found = m3World_CastRayClosest(world, above, (m3Vec3){0.0f, -1.5f, 0.0f},
+                                        m3DefaultQueryFilter(), &hit);
+    CHECK(found && hit.shapeId.index1 != 3, "a ray finds what is under the ball");
+    for (int32_t i = 0; i < 90; ++i)
+    {
+        StepOnce(world, "the pairs after it");
+    }
+    CHECK(m3Body_GetPosition(world, ball).y > 0.7, "and the ball lies on it");
+}
+
 // A snapshot from outside whose tree fits together, but where a leaf is a
 // fifth of its shape: of a slab that stands, of a crate asleep on it, and of
 // one awake that turns static before the first step. It lands, and the ball
@@ -283,15 +297,7 @@ static void TestLeafSmallerThanItsShape(void)
         {
             CHECK(m3Body_SetType(world, crate, m3_staticBody) == m3_success, "it turns static");
         }
-        m3CastHit hit;
-        bool found = m3World_CastRayClosest(world, bd.position, (m3Vec3){0.0f, -1.5f, 0.0f},
-                                            m3DefaultQueryFilter(), &hit);
-        CHECK(found && hit.shapeId.index1 != 3, "a ray finds what is under the ball");
-        for (int32_t i = 0; i < 90; ++i)
-        {
-            StepOnce(world, "the pairs after it");
-        }
-        CHECK(m3Body_GetPosition(world, ball).y > 0.7, "and the ball lies on it");
+        CheckHolds(world, bd.position, ball);
         m3DestroyWorld(world);
     }
 }
