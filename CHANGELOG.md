@@ -7,6 +7,13 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.12.1](https://github.com/Rawframe-Project/maul3d/compare/v1.12.0...v1.12.1) (2026-12-25)
+
+
+### Fixed
+
+* **collision:** crates and hulls slide over level seams ([#619](https://github.com/Rawframe-Project/maul3d/issues/619)) ([57f137c](https://github.com/Rawframe-Project/maul3d/commit/57f137cccd0c31e08cb98cba6db68941f9575adb))
+
 ## [1.12.0](https://github.com/Rawframe-Project/maul3d/compare/v1.11.0...v1.12.0) (2026-12-25)
 
 This release has one new call: a force that acts in every step and still lets a
