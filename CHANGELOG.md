@@ -7,6 +7,26 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.13.0](https://github.com/Rawframe-Project/maul3d/compare/v1.12.1...v1.13.0) (2026-12-25)
+
+
+### Added
+
+* **query:** a hit names the triangle or the cell it struck ([#630](https://github.com/Rawframe-Project/maul3d/issues/630)) ([bd16502](https://github.com/Rawframe-Project/maul3d/commit/bd165028a8ed857c3a0c388938b688098d9b41a2))
+* **shape:** only a shape with a hull takes the memory of one ([#624](https://github.com/Rawframe-Project/maul3d/issues/624)) ([df6a442](https://github.com/Rawframe-Project/maul3d/commit/df6a44297ed9742ef25d2a638c913c40d68492a5))
+* **snapshot:** a snapshot holds what is in use of a world ([#629](https://github.com/Rawframe-Project/maul3d/issues/629)) ([ef9be0d](https://github.com/Rawframe-Project/maul3d/commit/ef9be0db38dd15e35c02028796b38546362ea5e0))
+
+
+### Fixed
+
+* **query:** casts of boxes and hulls no longer miss a wide floor ([#631](https://github.com/Rawframe-Project/maul3d/issues/631)) ([b178ad0](https://github.com/Rawframe-Project/maul3d/commit/b178ad00111f18e9ec3c15ba63137ca27a08682f))
+
+
+### Changed
+
+* **collision:** a step does not look at shapes that stand ([#626](https://github.com/Rawframe-Project/maul3d/issues/626)) ([6203f65](https://github.com/Rawframe-Project/maul3d/commit/6203f65e6639f2c8809b92dd4ed34d2b59eb3ddf))
+* **collision:** dense scenes keep their list of near shapes ([#622](https://github.com/Rawframe-Project/maul3d/issues/622)) ([0ae757b](https://github.com/Rawframe-Project/maul3d/commit/0ae757b1894eb83d1e2f04d71d6d71506fbdc719))
+
 ## [1.12.1](https://github.com/Rawframe-Project/maul3d/compare/v1.12.0...v1.12.1) (2026-12-25)
 
 In this release crates slide over level floors made of several pieces.
