@@ -426,7 +426,7 @@ int32_t m3PrepareContacts(m3World* world, m3ContactConstraint* constraints, floa
     *listed = ListContacts(world, constraints);
     // The seams first: they are told from what carries a body now, and the
     // look ahead changes contacts.
-    if (!m3MarkLevelSeams(world, constraints, *listed))
+    if (!m3MarkLevelSeams(world, constraints, *listed, dt))
     {
         return -1;
     }

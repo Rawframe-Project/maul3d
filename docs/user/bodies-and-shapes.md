@@ -150,10 +150,11 @@ does not collide with.
 
 A floor can be many shapes side by side: boxes, hulls, voxel chunks,
 meshes and height fields, on one body or on several, and a lift or a bridge
-beside it. Balls and capsules roll and slide over the seams as over one
-box, as long as the ground is flat there and level within 5 mm, and within
-less than half the radius of a very small one; a higher ledge is a step and
-can catch them. The ground under a body's middle
+beside it. Balls, capsules, boxes and hulls roll and slide over the seams as
+over one box, as long as the ground is flat there and level within 5 mm. For
+something very small it is less: half the radius of a ball or a capsule, and
+half the height of a thin plate. A higher ledge is a step and can catch them.
+The ground under a body's middle
 carries it. The edge of the one beside it shows up among the contacts with
 no impulse, so a belt or a lift pulls a body along only once it stands on
 it.
@@ -275,7 +276,7 @@ through a height field or a mesh, which have no inside to push it out
 of. The sweep stops a body that flies into something, and not one that
 rolls or slides along the ground, so a fast ball gets as far as its
 velocity says over the triangles of a mesh or the cells of a height
-field. At a seam between two shapes it can still catch. A contact the
+field. A ledge it can still catch on. A contact the
 pre-solve callback refuses lets it pass. A body with `enableBullet` also
 sweeps against dynamic and kinematic bodies. Two bullets do not sweep
 against each other. `m3World_EnableContinuous` turns the whole pass off

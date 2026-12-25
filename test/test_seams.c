@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
 //
-// Round bodies over the seams of grounds laid edge to edge: a level seam
+// Bodies over the seams of grounds laid edge to edge: a level seam
 // stops nothing, and steps, walls and hits beside a seam still count.
 
 #include "helpers.h"
@@ -34,6 +34,8 @@ typedef enum Mover
     MOVER_BALL,
     MOVER_ROLLING,
     MOVER_UPRIGHT,
+    MOVER_CRATE,
+    MOVER_TURNED, // a crate that slides with a corner first
     MOVERS,
 } Mover;
 
@@ -98,7 +100,8 @@ static void AddOddTile(m3World* world, m3BodyId floor, OddTile odd, m3Vec3 cente
 }
 
 // A floor of tiles 1 m long from -2 to 12 m, and a ball, a capsule that
-// rolls or one that slides upright over it from the middle of a tile.
+// rolls or one that slides upright, or a crate that slides over it from the
+// middle of a tile.
 typedef struct TileRun
 {
     m3World* world;
@@ -106,6 +109,34 @@ typedef struct TileRun
     double rest; // the height it began at
     double highest;
 } TileRun;
+
+// Puts the mover's shape on its body.
+static void AddMover(TileRun* run, Mover mover, float radius)
+{
+    m3ShapeDef sd = m3DefaultShapeDef();
+    sd.categoryBits = 4;
+    if (mover == MOVER_BALL)
+    {
+        m3Sphere ball = {{0.0f, 0.0f, 0.0f}, radius};
+        NewSphereShape(run->world, run->body, &sd, &ball);
+        return;
+    }
+    if (mover == MOVER_CRATE || mover == MOVER_TURNED)
+    {
+        sd.friction = 0.0f;
+        NewBoxShape(run->world, run->body, &sd, (m3Vec3){0.3f, radius, 0.2f});
+        return;
+    }
+    m3Vec3 end = mover == MOVER_ROLLING ? (m3Vec3){0.0f, 0.0f, 0.5f} : (m3Vec3){0.0f, 0.5f, 0.0f};
+    if (mover == MOVER_UPRIGHT)
+    {
+        m3MotionLocks locks = {false, false, false, true, true, true};
+        m3Body_SetMotionLocks(run->world, run->body, locks);
+        sd.friction = 0.0f;
+    }
+    m3Capsule capsule = {m3Neg3(end), end, radius};
+    NewCapsuleShape(run->world, run->body, &sd, &capsule);
+}
 
 // Every other tile is odd, and raised by ledge. The floor moves at
 // floorSpeed.
@@ -134,28 +165,16 @@ static TileRun RunOverTiles(Mover mover, float speed, OddTile odd, float ledge, 
     run.rest = (double)radius + (mover == MOVER_UPRIGHT ? 0.5 : 0.0);
     bd.position = (m3Pos3){0.5, run.rest, 0.1};
     bd.linearVelocity = (m3Vec3){speed + floorSpeed, 0.0f, 0.0f};
-    if (mover != MOVER_UPRIGHT)
+    if (mover == MOVER_TURNED)
+    {
+        bd.rotation = (m3Quat){0.0f, 0.3826834f, 0.0f, 0.9238795f};
+    }
+    if (mover == MOVER_BALL || mover == MOVER_ROLLING)
     {
         bd.angularVelocity = (m3Vec3){0.0f, 0.0f, -speed / radius};
     }
     run.body = NewBody(run.world, &bd);
-    m3ShapeDef sd = m3DefaultShapeDef();
-    sd.categoryBits = 4;
-    if (mover == MOVER_BALL)
-    {
-        m3Sphere ball = {{0.0f, 0.0f, 0.0f}, radius};
-        NewSphereShape(run.world, run.body, &sd, &ball);
-        return run;
-    }
-    m3Vec3 end = mover == MOVER_ROLLING ? (m3Vec3){0.0f, 0.0f, 0.5f} : (m3Vec3){0.0f, 0.5f, 0.0f};
-    if (mover == MOVER_UPRIGHT)
-    {
-        m3MotionLocks locks = {false, false, false, true, true, true};
-        m3Body_SetMotionLocks(run.world, run.body, locks);
-        sd.friction = 0.0f;
-    }
-    m3Capsule capsule = {m3Neg3(end), end, radius};
-    NewCapsuleShape(run.world, run.body, &sd, &capsule);
+    AddMover(&run, mover, radius);
     return run;
 }
 
@@ -168,10 +187,10 @@ static void StepRun(TileRun* run, int32_t steps)
     }
 }
 
-// Balls and capsules go over a floor of tiles as over one box, at their
+// Balls, capsules and crates go over a floor of tiles as over one box, at their
 // speed and at their height: over tiles of every kind, over ledges of 3 mm
 // and on a floor that moves.
-static void TestRoundBodiesPassLevelSeams(void)
+static void TestBodiesPassLevelSeams(void)
 {
     static const float speeds[3] = {0.5f, 1.0f, 4.0f};
     for (int32_t i = 0; i < 3 * (ODD_TILES + 2) * MOVERS; ++i)
@@ -185,7 +204,10 @@ static void TestRoundBodiesPassLevelSeams(void)
             RunOverTiles((Mover)(i / (3 * (ODD_TILES + 2))), speed, odd, ledge, floorSpeed);
         StepRun(&run, speed < 3.0f ? 300 : 120);
         float kept = m3Body_GetLinearVelocity(run.world, run.body).x - floorSpeed;
-        CHECK(kept > 0.99f * speed && kept < 1.01f * speed, "a level seam takes no speed");
+        // A ledge lifts a crate by its front, which at half a meter a second
+        // costs it a twentieth.
+        float slack = ledge > 0.0f && i / (3 * (ODD_TILES + 2)) >= MOVER_CRATE ? 0.06f : 0.01f;
+        CHECK(fabsf(kept - speed) < slack * speed, "a level seam takes no speed");
         CHECK(run.highest < (double)ledge + 0.001, "and throws nothing up");
         m3DestroyWorld(run.world);
     }
@@ -494,9 +516,88 @@ static void TestStepsAndWallsStayInTheWay(void)
     }
 }
 
+// A slab 3 mm higher than the floor is a seam for a crate, and a step for a
+// board 4 mm thick.
+static void TestThinBoardStopsAtALowStep(void)
+{
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        const float half = i == 0 ? 0.002f : 0.2f;
+        m3World* world = MakeWorld();
+        AddFloorAndSlab(world, m3_staticBody, 0.003f, 0.0f);
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = m3_dynamicBody;
+        bd.position = (m3Pos3){-0.5, (double)half, 0.0};
+        bd.linearVelocity = (m3Vec3){1.0f, 0.0f, 0.0f};
+        m3BodyId body = NewBody(world, &bd);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        sd.friction = 0.0f;
+        sd.categoryBits = 4;
+        NewBoxShape(world, body, &sd, (m3Vec3){0.2f, half, 0.2f});
+        StepN(world, 60);
+        double x = m3Body_GetPosition(world, body).x;
+        CHECK(i == 0 ? x < -0.19 : x > 0.45, "a low step stops the board and not the crate");
+        m3DestroyWorld(world);
+    }
+}
+
+// A mesh with a floor from x = 1 to 3 and a wall or a bank that rises from
+// x = 1.03, so that the floor goes on below and behind it.
+static void AddFloorWithARise(m3World* world, m3BodyId ground, float run, float height)
+{
+    const m3Vec3 corners[8] = {{1.0f, 0.0f, -1.0f},         {1.0f, 0.0f, 1.0f},
+                               {3.0f, 0.0f, 1.0f},          {3.0f, 0.0f, -1.0f},
+                               {1.03f, 0.0f, -1.0f},        {1.03f, 0.0f, 1.0f},
+                               {1.03f + run, height, 1.0f}, {1.03f + run, height, -1.0f}};
+    const uint16_t indices[12] = {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7};
+    m3ShapeDef sd = m3DefaultShapeDef();
+    sd.friction = 0.2f;
+    NewMeshShape(world, ground, &sd, corners, 8, indices, 4);
+    sd.localPosition = (m3Vec3){-0.5f, -0.5f, 0.0f};
+    NewBoxShape(world, ground, &sd, (m3Vec3){1.5f, 0.5f, 1.0f});
+}
+
+// A hull that is widest at its base meets a wall, or a steep bank, with the
+// edge of its base alone: level with the floor, and no part of it.
+static void TestWallsStopWhatIsWidestAtItsBase(void)
+{
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        const bool wall = i == 0;
+        m3World* world = MakeWorld();
+        m3BodyDef bd = m3DefaultBodyDef();
+        const float run = wall ? 0.0f : 0.67f; // a bank of 50 degrees
+        AddFloorWithARise(world, NewBody(world, &bd), run, 0.8f);
+        bd.type = m3_dynamicBody;
+        bd.position = (m3Pos3){0.4, 0.15, 0.0};
+        bd.linearVelocity = (m3Vec3){wall ? 1.0f : 8.0f, 0.0f, 0.0f};
+        m3BodyId body = NewBody(world, &bd);
+        // A wedge with its ridge at the back, and a pyramid.
+        const m3Vec3 corners[6] = {{-0.2f, -0.15f, -0.2f},
+                                   {0.2f, -0.15f, -0.2f},
+                                   {-0.2f, -0.15f, 0.2f},
+                                   {0.2f, -0.15f, 0.2f},
+                                   {wall ? -0.2f : 0.0f, 0.15f, wall ? -0.2f : 0.0f},
+                                   {-0.2f, 0.15f, 0.2f}};
+        m3ShapeDef sd = m3DefaultShapeDef();
+        sd.friction = 0.05f;
+        NewHullShape(world, body, &sd, corners, wall ? 6 : 5);
+        float push = wall ? 15.0f * m3Body_GetMass(world, body) : 0.0f;
+        double furthest = 0.0;
+        for (int32_t k = 0; k < 150; ++k)
+        {
+            m3Body_ApplyForce(world, body, (m3Vec3){push, 0.0f, 0.0f});
+            StepN(world, 1);
+            furthest = fmax(furthest, m3Body_GetPosition(world, body).x);
+        }
+        CHECK(furthest < 1.05, "a wall and a bank stop what meets them with its base");
+        m3DestroyWorld(world);
+    }
+}
+
 int main(void)
 {
-    TestRoundBodiesPassLevelSeams();
+    TestBodiesPassLevelSeams();
     TestGroundBesideABodyDoesNothing();
     TestPaintedBeltBesideABall();
     TestCapsuleRestsOnTwoGrounds();
@@ -504,6 +605,8 @@ int main(void)
     TestFastBallRollsOverSeams();
     TestHitBesideASeam();
     TestStepsAndWallsStayInTheWay();
+    TestThinBoardStopsAtALowStep();
+    TestWallsStopWhatIsWidestAtItsBase();
     if (s_failures == 0)
     {
         printf("test_seams: all checks passed\n");

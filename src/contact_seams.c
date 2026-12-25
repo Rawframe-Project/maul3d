@@ -10,38 +10,61 @@
 // the next tile, which it stands on then. An edge that is higher,
 // a step or a curb, pushes as it is.
 //
+// A hull is told by its points and not by its middle. Its side meets the side
+// of the next tile no higher than it is deep in the floor, so all the points
+// of that contact are level with the floor. That alone does not make it one: a
+// wedge meets an upright wall with the edge of its base, and a box a steep
+// bank. So the hull is tried once more, lifted over all that is level and
+// moved on: what it still meets there is in its way, and pushes. Once it has
+// come further over the tile than it is deep, its contact there is with the
+// top of it.
+//
 // The rule asks only where the shape stands, not on what: a tile, a mesh, a
 // terrain, a lift or a raft are all ground. Within one mesh, height field or
-// voxel chunk their own rules do this (mesh_weld.c, voxel_coverage.c). The
-// manifold stays for a game to read, with no impulse.
+// voxel chunk their own rules do most of this (mesh_weld.c, voxel_coverage.c).
+// The manifold stays for a game to read, with no impulse.
 
 #include "contact_seams.h"
 
 #include "contact_surface.h"
 #include "further.h"
 #include "manifold.h"
+#include "narrowphase.h"
 #include "shape_state.h"
 
+#include <float.h>
+
 // The face a shape stands on is looked for among this many of its contacts,
-// the deepest, which bounds the search on one that touches thousands of
-// things. The others can still be level with one of these.
+// which bounds the search on one that touches thousands of things: the deepest
+// of a ball or a capsule, and the first of a hull, whose lists are many and
+// short. The others can still be level with one of these.
 #define KEPT_CONTACTS 32
 
-// The contacts of the balls and capsules that can move with anything not
-// round, as one list per shape of its deepest, the deepest first. Scratch,
-// for one prepare.
+// How far from the plane of a face something is still level with it, in
+// meters: the solver's slop.
+#define LEVEL 0.005f
+
+// The list of a shape none of whose contacts can be with a level edge.
+#define UNLISTED (-2)
+
+// The contacts of the balls, capsules and hulls that can move with anything
+// not round, as one list per shape: the deepest first, or for a hull in the
+// order of the step. Two hulls can each be the other's ground, so a contact has an entry for either
+// side: twice its place in the step's list, and one more where shape A is the
+// ground. Scratch, for one prepare.
 typedef struct SeamContacts
 {
-    int32_t* first; // per shape, or -1
-    int32_t* next;  // per listed contact, or -1
+    int32_t* first; // per shape, or -1, or UNLISTED
+    int32_t* next;  // per entry, or -1
     int32_t* pairs; // per listed contact
+    float dt;       // of the step
 } SeamContacts;
 
 // A contact seen from its ground.
 typedef struct GroundContact
 {
     const m3Manifold* manifold;
-    int32_t shape; // the ball or capsule
+    int32_t shape; // what stands on it
     int32_t body;
     int32_t ground; // the other shape
     int32_t groundBody;
@@ -54,26 +77,38 @@ M3_NODISCARD static bool IsRound(uint8_t type)
     return type == (uint8_t)m3_sphereShape || type == (uint8_t)m3_capsuleShape;
 }
 
-// A contact of a ball or capsule that can move with anything not round.
-M3_NODISCARD static bool ReadGroundContact(const m3World* world, int32_t pair, GroundContact* out)
+// One side of a contact: false unless what stands there is a ball, a capsule
+// or a hull that can move, and the ground is not round.
+M3_NODISCARD static bool ReadGroundContact(const m3World* world, int32_t pair, bool groundIsA,
+                                           GroundContact* out)
 {
     uint64_t key = m3ContactKey(world, pair);
     int32_t a = (int32_t)(key >> 32);
     int32_t b = (int32_t)(key & 0xFFFFFFFFu);
     const uint8_t* types = world->shapes.shapeType;
-    if (IsRound(types[a]) == IsRound(types[b]))
+    out->shape = groundIsA ? b : a;
+    out->ground = groundIsA ? a : b;
+    if (IsRound(types[out->ground]) ||
+        (!IsRound(types[out->shape]) && types[out->shape] != (uint8_t)m3_hullShape))
     {
         return false;
     }
-    bool groundIsA = IsRound(types[b]);
-    out->manifold = m3ContactManifold(world, pair);
-    out->shape = groundIsA ? b : a;
-    out->ground = groundIsA ? a : b;
     out->body = world->shapes.shapeBody[out->shape];
+    if (world->bodies.types[out->body] != (uint8_t)m3_dynamicBody)
+    {
+        return false;
+    }
+    out->manifold = m3ContactManifold(world, pair);
     out->groundBody = world->shapes.shapeBody[out->ground];
     out->groundIsA = groundIsA;
     out->normal = groundIsA ? out->manifold->normal : m3Neg3(out->manifold->normal);
-    return world->bodies.types[out->body] == (uint8_t)m3_dynamicBody;
+    return true;
+}
+
+M3_NODISCARD static bool ReadEntry(const m3World* world, const SeamContacts* seams, int32_t entry,
+                                   GroundContact* out)
+{
+    return ReadGroundContact(world, seams->pairs[entry / 2], entry % 2 != 0, out);
 }
 
 // Where a contact's point lies on the ground, from the origin of the ball's
@@ -145,21 +180,38 @@ M3_NODISCARD static bool HasFace(const m3World* world, const GroundContact* g, m
     return m3HasFaceAt(world, g->ground, world->bodies.transforms[g->body].p, at, up);
 }
 
-// Whether every point of a contact is level with the plane of another. An
-// edge half as high as the core is no part of the floor, however small.
-M3_NODISCARD static bool LevelWith(const m3World* world, const GroundContact* edge,
-                                   const GroundContact* face, const Core* core)
+// How high the highest point of a contact lies over the plane of another
+// through a place, or FLT_MAX where one of its points is not level with it.
+static float LevelHeight(const m3World* world, const GroundContact* edge, const GroundContact* face,
+                         m3Vec3 on)
 {
-    const float linearSlop = 0.005f;
+    float highest = -LEVEL;
     for (int32_t k = 0; k < edge->manifold->pointCount; ++k)
     {
-        float height = m3Dot3(face->normal, m3Sub3(PointOnGround(world, edge, k), core->under));
-        if (m3AbsF(height) > linearSlop || height > 0.5f * core->height)
+        float height = m3Dot3(face->normal, m3Sub3(PointOnGround(world, edge, k), on));
+        if (m3AbsF(height) > LEVEL)
         {
-            return false;
+            return FLT_MAX;
         }
+        highest = m3MaxF(highest, height);
     }
-    return true;
+    return highest;
+}
+
+// How far a hull reaches over the plane of one of its contacts.
+static float HullHeight(const m3World* world, const GroundContact* g, m3Vec3 on)
+{
+    const m3HullData* hull = &world->hulls.hullData[world->shapes.shapeHullIndex[g->shape]];
+    m3Transform xf = m3ShapeWorldTransform(world, g->shape);
+    m3Pos3 body = world->bodies.transforms[g->body].p;
+    m3Vec3 at = {(float)(xf.p.x - body.x), (float)(xf.p.y - body.y), (float)(xf.p.z - body.z)};
+    m3Vec3 up = m3InvRotateVec3(xf.q, g->normal);
+    float highest = -FLT_MAX;
+    for (int32_t i = 0; i < hull->vertexCount; ++i)
+    {
+        highest = m3MaxF(highest, m3Dot3(up, hull->vertices[i]));
+    }
+    return highest + m3Dot3(g->normal, m3Sub3(at, on));
 }
 
 // Whether a shape is still against the ground of a contact, or the belt on
@@ -216,15 +268,20 @@ static float DeepestSeparation(const m3Manifold* manifold)
     return deepest;
 }
 
-// Puts a contact into its shape's list, the deepest first and of equal ones
-// the earlier, and takes off what is past the list's length.
-static void KeepContact(const m3World* world, SeamContacts* seams, int32_t shape, int32_t i)
+static float EntryDepth(const m3World* world, const SeamContacts* seams, int32_t entry)
 {
-    float depth = DeepestSeparation(m3ContactManifold(world, seams->pairs[i]));
+    return DeepestSeparation(m3ContactManifold(world, seams->pairs[entry / 2]));
+}
+
+// Puts an entry into the list of a ball or a capsule, the deepest first and of
+// equal ones the earlier, and takes off what is past the list's length. The
+// entries come from the last to the first.
+static void KeepContact(const m3World* world, SeamContacts* seams, int32_t shape, int32_t entry)
+{
+    float depth = EntryDepth(world, seams, entry);
     int32_t* link = &seams->first[shape];
     int32_t before = 0;
-    while (before < KEPT_CONTACTS && *link != -1 &&
-           DeepestSeparation(m3ContactManifold(world, seams->pairs[*link])) <= depth)
+    while (before < KEPT_CONTACTS && *link != -1 && EntryDepth(world, seams, *link) < depth)
     {
         link = &seams->next[*link];
         before += 1;
@@ -233,8 +290,8 @@ static void KeepContact(const m3World* world, SeamContacts* seams, int32_t shape
     {
         return;
     }
-    seams->next[i] = *link;
-    *link = i;
+    seams->next[entry] = *link;
+    *link = entry;
     for (; before < KEPT_CONTACTS && *link != -1; ++before)
     {
         link = &seams->next[*link];
@@ -242,10 +299,108 @@ static void KeepContact(const m3World* world, SeamContacts* seams, int32_t shape
     *link = -1;
 }
 
+// Whether the points of a contact lie along a line, but for what is level: so
+// does a hull touch the side of a floor, and what it lies on or leans against
+// it touches over an area. This alone rules out most contacts of a pile.
+M3_NODISCARD static bool AlongALine(const m3Manifold* manifold)
+{
+    const m3ManifoldPoint* p = manifold->points;
+    m3Vec3 along = {0.0f, 0.0f, 0.0f};
+    float longest = 0.0f;
+    for (int32_t k = 1; k < manifold->pointCount; ++k)
+    {
+        m3Vec3 to = m3Sub3(p[k].anchorA, p[0].anchorA);
+        float square = m3Dot3(to, to);
+        if (square > longest)
+        {
+            longest = square;
+            along = to;
+        }
+    }
+    for (int32_t k = 1; k < manifold->pointCount; ++k)
+    {
+        const float wide = 4.0f * LEVEL;
+        m3Vec3 beside = m3Cross3(along, m3Sub3(p[k].anchorA, p[0].anchorA));
+        if (m3Dot3(beside, beside) > wide * wide * longest)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Whether a contact pushes: it did in the last step, or its bodies come
+// together at one of its points within two steps, as they are gaining speed
+// or not. A crate at rest beside a level edge, as
+// each one of a neat pile is, loses nothing by the contact. One that is pushed
+// off from there is held for a step and then let go.
+M3_NODISCARD static bool Pushes(const m3World* world, int32_t a, int32_t b,
+                                const m3Manifold* manifold, float dt)
+{
+    const float still = 0.001f;
+    int32_t bodyA = world->shapes.shapeBody[a];
+    int32_t bodyB = world->shapes.shapeBody[b];
+    m3Vec3 v = m3Sub3(world->bodies.linearVelocities[bodyB], world->bodies.linearVelocities[bodyA]);
+    m3Vec3 wA = world->bodies.angularVelocities[bodyA];
+    m3Vec3 wB = world->bodies.angularVelocities[bodyB];
+    for (int32_t k = 0; k < manifold->pointCount; ++k)
+    {
+        const m3ManifoldPoint* p = &manifold->points[k];
+        m3Vec3 turning = m3Sub3(m3Cross3(wB, p->anchorB), m3Cross3(wA, p->anchorA));
+        float closing = -m3Dot3(manifold->normal, m3Add3(v, turning));
+        if (p->normalImpulse > 0.0f || (closing > still && p->separation < 2.0f * dt * closing))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether a contact of a hull is one to ask the rule about.
+M3_NODISCARD static bool MayBeLevelEdge(const m3World* world, int32_t a, int32_t b,
+                                        const m3Manifold* manifold, float dt)
+{
+    return AlongALine(manifold) && Pushes(world, a, b, manifold, dt);
+}
+
 int64_t m3SeamScratchBytes(int64_t shapes, int64_t pairs)
 {
     return m3StackBytes(shapes, (int64_t)sizeof(int32_t)) +
-           2 * m3StackBytes(pairs, (int64_t)sizeof(int32_t));
+           m3StackBytes(2 * pairs, (int64_t)sizeof(int32_t)) +
+           m3StackBytes(pairs, (int64_t)sizeof(int32_t));
+}
+
+// What stands on the ground of an entry.
+static int32_t StandingShape(const m3World* world, const SeamContacts* seams, int32_t entry)
+{
+    uint64_t key = m3ContactKey(world, seams->pairs[entry / 2]);
+    return (int32_t)(entry % 2 != 0 ? key & 0xFFFFFFFFu : key >> 32);
+}
+
+// Opens a list for each ball and capsule, and for each hull with a contact
+// that can be with the side of a floor.
+static void OpenLists(const m3World* world, SeamContacts* seams, int32_t count)
+{
+    for (int32_t i = 0; i < world->shapes.shapePool.maxIndex; ++i)
+    {
+        seams->first[i] = UNLISTED;
+    }
+    const uint8_t* types = world->shapes.shapeType;
+    for (int32_t i = 0; i < count; ++i)
+    {
+        int32_t a = StandingShape(world, seams, 2 * i);
+        int32_t b = StandingShape(world, seams, 2 * i + 1);
+        if (IsRound(types[a]) || IsRound(types[b]))
+        {
+            seams->first[a] = IsRound(types[a]) ? -1 : seams->first[a];
+            seams->first[b] = IsRound(types[b]) ? -1 : seams->first[b];
+        }
+        else if (MayBeLevelEdge(world, a, b, m3ContactManifold(world, seams->pairs[i]), seams->dt))
+        {
+            seams->first[a] = -1;
+            seams->first[b] = -1;
+        }
+    }
 }
 
 // Lists the contacts per shape. False on a short scratch, which the world's
@@ -257,25 +412,33 @@ M3_NODISCARD static bool Gather(m3World* world, const m3ContactConstraint* const
     int32_t listed = (count > 0 ? count : 1) * (int32_t)sizeof(int32_t);
     out->first = (int32_t*)m3StackAlloc(&world->scratch,
                                         (shapes > 0 ? shapes : 1) * (int32_t)sizeof(int32_t));
-    out->next = (int32_t*)m3StackAlloc(&world->scratch, listed);
+    out->next = (int32_t*)m3StackAlloc(&world->scratch, 2 * listed);
     out->pairs = (int32_t*)m3StackAlloc(&world->scratch, listed);
     if (out->first == NULL || out->next == NULL || out->pairs == NULL)
     {
         return false;
     }
-    for (int32_t i = 0; i < shapes; ++i)
-    {
-        out->first[i] = -1;
-    }
     for (int32_t i = 0; i < count; ++i)
     {
-        GroundContact g;
-        out->next[i] = -1;
         out->pairs[i] = constraints[i].manifoldIndex;
-        if (ReadGroundContact(world, out->pairs[i], &g))
+    }
+    OpenLists(world, out, count);
+    for (int32_t entry = 2 * count - 1; entry >= 0; --entry)
+    {
+        int32_t shape = StandingShape(world, out, entry);
+        GroundContact g;
+        out->next[entry] = -1;
+        if (out->first[shape] == UNLISTED || !ReadEntry(world, out, entry, &g))
         {
-            KeepContact(world, out, g.shape, i);
+            continue;
         }
+        if (IsRound(world->shapes.shapeType[shape]))
+        {
+            KeepContact(world, out, shape, entry);
+            continue;
+        }
+        out->next[entry] = out->first[shape];
+        out->first[shape] = entry;
     }
     return true;
 }
@@ -290,7 +453,7 @@ M3_NODISCARD static bool Carried(const m3World* world, const SeamContacts* seams
     for (int32_t i = seams->first[shape]; i != -1; i = seams->next[i])
     {
         GroundContact g;
-        if (ReadGroundContact(world, seams->pairs[i], &g) && HasFace(world, &g, core->under, up))
+        if (ReadEntry(world, seams, i, &g) && HasFace(world, &g, core->under, up))
         {
             return true;
         }
@@ -298,36 +461,162 @@ M3_NODISCARD static bool Carried(const m3World* world, const SeamContacts* seams
     return false;
 }
 
-// Whether a pair's contact is with an edge beside a shape, level with a face
-// the shape touches, while the ground carries the shape's middle. A contact
-// with a face of its own ground never is, so of two grounds at least one
-// stays, and it holds: only an edge is looked for ahead (contact_ahead.c).
-// own says that no other ground has such a face, only the edge's own.
-M3_NODISCARD static bool IsLevelEdge(const m3World* world, const SeamContacts* seams, int32_t pair,
+// Whether a ball's or capsule's contact is with an edge beside it, level with
+// the face of another contact, while the ground carries the shape's middle.
+M3_NODISCARD static bool IsBesideCore(const m3World* world, const SeamContacts* seams,
+                                      const GroundContact* edge, const GroundContact* face)
+{
+    Core core = CoreNear(world, face);
+    return LevelHeight(world, edge, face, core.under) <= 0.5f * core.height &&
+           !PassesOver(world, edge, face->normal, &core) &&
+           HasFace(world, face, MiddleOnGround(world, face), face->normal) &&
+           Carried(world, seams, edge->shape, &core, face->normal);
+}
+
+// Whether a contact bears a hull: it touches, or pushed in the last step. What
+// is still in the air stands on nothing, and needs every contact it nears.
+M3_NODISCARD static bool Bears(const m3Manifold* manifold)
+{
+    const float touching = 0.001f;
+    for (int32_t k = 0; k < manifold->pointCount; ++k)
+    {
+        if (manifold->points[k].normalImpulse > 0.0f || manifold->points[k].separation <= touching)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether a hull's contact can be with the side of a floor, told from the two
+// manifolds alone, which rules nearly all out at next to no cost: the other one
+// bears it, this one pushes more aside than up, and all points of the one can be level
+// with the other. Where
+// a point lies on the hull is no further from where it lies on the ground
+// than the two are apart.
+M3_NODISCARD static bool MayBeSideOf(const GroundContact* edge, const m3Manifold* face,
+                                     bool groundIsA)
+{
+    m3Vec3 up = groundIsA ? face->normal : m3Neg3(face->normal);
+    const float mostlyUp = 0.7f; // a slope, that bears it too
+    if (m3Dot3(edge->normal, up) > mostlyUp || !Bears(face))
+    {
+        return false;
+    }
+    const m3ManifoldPoint* q = &face->points[0];
+    float on = m3Dot3(up, groundIsA ? q->anchorB : q->anchorA);
+    for (int32_t k = 0; k < edge->manifold->pointCount; ++k)
+    {
+        const m3ManifoldPoint* p = &edge->manifold->points[k];
+        // A slop for the ground's own points, and one for rounding and for a
+        // face whose points do not all lie in its plane.
+        float most = 2.0f * LEVEL + m3AbsF(p->separation) + m3AbsF(q->separation);
+        if (m3AbsF(m3Dot3(up, edge->groundIsA ? p->anchorB : p->anchorA) - on) > most)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Whether the ground of a hull's contact still pushes it back when it is
+// lifted over all that is level with the face it stands on, and moved on
+// until it is over the edge. inward is the way across the edge, along the
+// face.
+M3_NODISCARD static bool StandsInTheWay(m3World* world, const GroundContact* edge,
+                                        const GroundContact* face, m3Vec3 inward)
+{
+    const float over = 0.002f;
+    const float against = -0.3f; // more than along the edge
+    const float sameWay = 0.95f; // with a face of the floor
+    float lift = LEVEL + 0.001f + m3MaxF(-DeepestSeparation(face->manifold), 0.0f);
+    float on = over + m3MaxF(DeepestSeparation(edge->manifold), 0.0f);
+    m3Vec3 way = m3Add3(m3MulSV3(lift, face->normal), m3MulSV3(on, inward));
+    m3Transform* xf = &world->bodies.transforms[edge->body];
+    const m3Transform before = *xf;
+    xf->p = (m3Pos3){before.p.x + (double)way.x, before.p.y + (double)way.y,
+                     before.p.z + (double)way.z};
+    m3Manifold ways[1 + M3_MAX_FURTHER];
+    m3FurtherList further = {&ways[1], 0, M3_SPECULATIVE_DISTANCE};
+    bool many = m3ManyPieces(world->shapes.shapeType[edge->ground]);
+    int32_t a = edge->groundIsA ? edge->ground : edge->shape;
+    int32_t b = edge->groundIsA ? edge->shape : edge->ground;
+    ways[0] = m3CollidePair(world, a, b, many ? &further : NULL);
+    *xf = before;
+    int32_t count = ways[0].pointCount > 0 ? 1 + further.count : 0;
+    for (int32_t w = 0; w < count; ++w)
+    {
+        m3Vec3 normal = edge->groundIsA ? ways[w].normal : m3Neg3(ways[w].normal);
+        if (m3Dot3(normal, face->normal) <= sameWay && m3Dot3(normal, inward) < against)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether a hull's contact is with the side of a ground that is level with the
+// face it stands on and goes on behind that side. A step half as high as the
+// hull is no part of the floor, however low.
+M3_NODISCARD static bool IsSideOfFloor(m3World* world, const GroundContact* edge,
+                                       const GroundContact* face)
+{
+    m3Vec3 on = MiddleOnGround(world, face);
+    float height = LevelHeight(world, edge, face, on);
+    if (height == FLT_MAX || height > 0.5f * HullHeight(world, face, on))
+    {
+        return false;
+    }
+    m3Vec3 inward =
+        m3Sub3(m3MulSV3(m3Dot3(edge->normal, face->normal), face->normal), edge->normal);
+    float length = m3Length3(inward);
+    if (length <= 0.0f)
+    {
+        return false;
+    }
+    const float behind = 0.01f;
+    inward = m3MulSV3(1.0f / length, inward);
+    m3Vec3 at = m3Sub3(MiddleOnGround(world, edge), on);
+    at = m3Add3(on, m3Sub3(at, m3MulSV3(m3Dot3(at, face->normal), face->normal)));
+    return HasFace(world, face, on, face->normal) &&
+           HasFace(world, edge, m3Add3(at, m3MulSV3(behind, inward)), face->normal) &&
+           !StandsInTheWay(world, edge, face, inward);
+}
+
+// Whether a contact is with an edge that is level with a face the shape
+// touches. A contact with a face of its own ground never is, so of two grounds
+// at least one stays, and it holds: only an edge is looked for ahead
+// (contact_ahead.c). own says that no other ground has such a face, only the
+// edge's own.
+M3_NODISCARD static bool IsLevelEdge(m3World* world, const SeamContacts* seams, int32_t entry,
                                      bool* own)
 {
     GroundContact edge;
     *own = false;
-    if (!ReadGroundContact(world, pair, &edge))
+    int32_t shape = StandingShape(world, seams, entry);
+    bool round = IsRound(world->shapes.shapeType[shape]);
+    if (seams->first[shape] == UNLISTED || !ReadEntry(world, seams, entry, &edge) ||
+        (!round &&
+         !MayBeLevelEdge(world, edge.groundIsA ? edge.ground : edge.shape,
+                         edge.groundIsA ? edge.shape : edge.ground, edge.manifold, seams->dt)))
     {
         return false;
     }
     bool level = false;
-    for (int32_t i = seams->first[edge.shape]; i != -1; i = seams->next[i])
+    int32_t left = KEPT_CONTACTS;
+    for (int32_t i = seams->first[edge.shape]; i != -1 && left > 0; i = seams->next[i], --left)
     {
         GroundContact face;
-        if (seams->pairs[i] == pair || !ReadGroundContact(world, seams->pairs[i], &face) ||
-            (level && face.ground == edge.ground))
+        if (i / 2 == entry / 2 ||
+            (!round &&
+             !MayBeSideOf(&edge, m3ContactManifold(world, seams->pairs[i / 2]), i % 2 != 0)) ||
+            !ReadEntry(world, seams, i, &face) || (level && face.ground == edge.ground))
         {
             continue;
         }
-        Core core = CoreNear(world, &face);
-        if (LevelWith(world, &edge, &face, &core) &&
-            !PassesOver(world, &edge, face.normal, &core) &&
-            HasFace(world, &face, MiddleOnGround(world, &face), face.normal) &&
-            Carried(world, seams, edge.shape, &core, face.normal))
+        if (round ? IsBesideCore(world, seams, &edge, &face) : IsSideOfFloor(world, &edge, &face))
         {
-            if (HasFace(world, &edge, MiddleOnGround(world, &edge), edge.normal))
+            if (round && HasFace(world, &edge, MiddleOnGround(world, &edge), edge.normal))
             {
                 return false;
             }
@@ -342,18 +631,19 @@ M3_NODISCARD static bool IsLevelEdge(const m3World* world, const SeamContacts* s
     return level;
 }
 
-bool m3MarkLevelSeams(m3World* world, m3ContactConstraint* constraints, int32_t count)
+bool m3MarkLevelSeams(m3World* world, m3ContactConstraint* constraints, int32_t count, float dt)
 {
     SeamContacts seams;
+    seams.dt = dt;
     if (!Gather(world, constraints, count, &seams))
     {
         return false;
     }
     for (int32_t i = 0; i < count; ++i)
     {
-        if (IsLevelEdge(world, &seams, seams.pairs[i], &constraints[i].ownFace))
+        for (int32_t entry = 2 * i; entry < 2 * i + 2 && !constraints[i].aside; ++entry)
         {
-            constraints[i].aside = true;
+            constraints[i].aside = IsLevelEdge(world, &seams, entry, &constraints[i].ownFace);
         }
     }
     return true;
