@@ -8,10 +8,14 @@
 
 #include "broad_phase.h"
 #include "helpers.h"
+#include "state_prefix.h"
 #include "test_harness.h"
 #include "world_internal.h"
+#include "world_state.h"
 
+#include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum
@@ -219,6 +223,54 @@ static void TestStandingShapesChange(void)
     m3DestroyWorld(world);
 }
 
+// A snapshot from outside whose tree fits together, but where the leaf of a
+// slab that stands, or of a crate that sleeps on it, is a fifth of its shape.
+// It lands, and the ball over the far end lies on what is there, for a ray
+// before the first step too.
+static void TestLeafSmallerThanItsShape(void)
+{
+    for (int32_t sleeper = 0; sleeper < 2; ++sleeper)
+    {
+        m3WorldDef def = m3DefaultWorldDef();
+        def.bodyCapacity = 4;
+        def.shapeCapacity = 4;
+        m3World* world = NewWorld(&def);
+        m3BodyDef bd = m3DefaultBodyDef();
+        m3ShapeDef sd = m3DefaultShapeDef();
+        NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){5.0f, 0.5f, 5.0f});
+        bd.type = m3_dynamicBody;
+        bd.position.y = 0.75;
+        m3BodyId crate = NewBody(world, &bd);
+        NewBoxShape(world, crate, &sd, (m3Vec3){4.0f, 0.25f, 4.0f});
+        m3Body_SetAwake(world, crate, false);
+        bd.position = (m3Pos3){sleeper != 0 ? 3.5 : 4.6, 1.6, 0.0};
+        m3BodyId ball = NewBody(world, &bd);
+        m3Sphere round = {{0.0f, 0.0f, 0.0f}, 0.3f};
+        NewSphereShape(world, ball, &sd, &round);
+        int64_t size = m3World_GetSnapshotSize(world);
+        uint8_t* bytes = (uint8_t*)malloc((size_t)size);
+        CHECK(Snapshot(world, bytes, size) == size, "the snapshot is taken");
+        int64_t at = m3StateFieldAt(world, offsetof(m3World, broadphase.tree.nodes));
+        uint8_t* leaf = bytes + M3_SNAPSHOT_HEADER_BYTES + at +
+                        sizeof(m3TreeNode) * (size_t)world->broadphase.proxyIds[sleeper];
+        double end = 1.0;
+        memcpy(leaf + offsetof(m3TreeNode, hi), &end, sizeof(end));
+        CHECK(Restore(world, bytes, size), "a tree that fits together lands");
+        free(bytes);
+        m3CastHit hit;
+        CHECK(m3World_CastRayClosest(world, bd.position, (m3Vec3){0.0f, -1.5f, 0.0f},
+                                     m3DefaultQueryFilter(), &hit) &&
+                  hit.shapeId.index1 != 3,
+              "a ray finds what is under the ball");
+        for (int32_t i = 0; i < 90; ++i)
+        {
+            StepOnce(world, "the pairs after it");
+        }
+        CHECK(m3Body_GetPosition(world, ball).y > 0.7, "and the ball lies on it");
+        m3DestroyWorld(world);
+    }
+}
+
 // A plane finds the balls that are awake, those that sleep keep their pair, and
 // one on a static body has none.
 static void TestPlane(void)
@@ -252,6 +304,7 @@ int main(void)
     TestChangesAtRest();
     TestStandingShapesChange();
     TestPlane();
+    TestLeafSmallerThanItsShape();
     if (s_failures == 0)
     {
         (void)printf("test_pairs: all checks passed\n");

@@ -22,6 +22,11 @@ int64_t m3PairUpdateScratchBytes(int32_t shapeCapacity, int32_t pairCapacity);
 // the calls that move or change one leave it. For an assertion.
 M3_NODISCARD bool m3StandingLeavesHold(const m3World* world);
 
+// Brings the leaf of every shape that stands or sleeps along where it does not
+// hold its fresh bounds. A world built by the API has none, so nothing moves;
+// a snapshot from outside may say otherwise, and no step looks at them.
+void m3MendStandingLeaves(m3World* world);
+
 void m3FreezeDiscoverPairs(m3World* world, int32_t body);
 
 // Pairs between shapes on static or sleeping bodies are cold: only the

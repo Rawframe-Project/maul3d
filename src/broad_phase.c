@@ -540,6 +540,21 @@ static void EmitFrozenPairs(m3World* world)
     world->contacts.sleepingPairCount = w;
 }
 
+void m3MendStandingLeaves(m3World* world)
+{
+    for (int32_t s = 0; s < world->shapes.shapePool.maxIndex; ++s)
+    {
+        int32_t body = world->shapes.shapeBody[s];
+        if (world->shapes.shapePool.alive[s] != 0 &&
+            world->broadphase.proxyIds[s] != M3_TREE_NULL &&
+            (world->bodies.types[body] == (uint8_t)m3_staticBody || world->bodies.awake[body] == 0))
+        {
+            m3Aabb3d now = m3ShapeBounds(world, s);
+            RefreshProxy(world, s, &now);
+        }
+    }
+}
+
 bool m3StandingLeavesHold(const m3World* world)
 {
     bool hold = true;
