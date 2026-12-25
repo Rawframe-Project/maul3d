@@ -281,21 +281,8 @@ void m3VoxelBoxHull(const m3VoxelSurface* surface, float cellSize, int32_t box, 
 // ---------------------------------------------------------------
 // Edits: deterministic state transitions.
 
-// Wake every dynamic body whose fat bounds touch the edited region
-// (world frame): a disturbance is a disturbance even for sleepers.
-typedef struct m3VoxelWakeContext
-{
-    m3World* world;
-} m3VoxelWakeContext;
-
-M3_NODISCARD static bool VoxelWakeCallback(int32_t shape, void* userContext)
-{
-    m3World* world = ((m3VoxelWakeContext*)userContext)->world;
-    int32_t body = world->shapes.shapeBody[shape];
-    m3WakeIfDynamic(world, body);
-    return true;
-}
-
+// Wakes every dynamic body whose bounds touch the edited region (world frame),
+// and every car and character that stands over it.
 static void VoxelWakeRegion(m3World* world, int32_t shape, const int32_t lo[3], const int32_t hi[3])
 {
     int32_t slot = world->shapes.shapeVoxelIndex[shape];
@@ -323,8 +310,7 @@ static void VoxelWakeRegion(m3World* world, int32_t shape, const int32_t lo[3], 
         wlo[k] -= (double)M3_AABB_MARGIN;
         whi[k] += (double)M3_AABB_MARGIN;
     }
-    m3VoxelWakeContext ctx = {world};
-    m3TreeQuery(&world->broadphase.tree, wlo, whi, VoxelWakeCallback, &ctx);
+    m3WakeShapesIn(world, wlo, whi);
 
     // Characters standing over the edited region lose their ground
     // THIS step if it vanished: the destruction interplay is

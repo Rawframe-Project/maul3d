@@ -9,7 +9,9 @@
 // White box.
 
 #include "distance.h"
+#include "helpers.h"
 #include "hull.h"
+#include "query.h"
 #include "test_harness.h"
 #include "world_internal.h"
 
@@ -338,6 +340,33 @@ static void TestCastOntoAWideFloor(void)
     CHECK(stray == 0, "a sphere cast straight down lands on a wide floor wherever it falls");
 }
 
+// A character's cast, which leaves its own body out, at a floor 200 m wide:
+// where the fast search circles in its rounding it takes the slower one, as
+// every other cast does.
+static void TestACharactersCastFindsAWideFloor(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.rotation = (m3Quat){0.0f, 0.3826834f, 0.0f, 0.9238795f};
+    m3ShapeDef sd = m3DefaultShapeDef();
+    NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){100.0f, 0.5f, 100.0f});
+    int32_t missed = 0;
+    for (int32_t i = 0; i < 30000; ++i)
+    {
+        m3CosSin lean = m3ComputeCosSin(NextF(-1.5f, 1.5f));
+        m3Vec3 end = m3MulSV3(NextF(0.3f, 0.8f), (m3Vec3){lean.s, lean.c, 0.0f});
+        m3Vec3 points[2] = {end, m3Neg3(end)};
+        m3Pos3 at = {(double)NextF(-40.0f, 40.0f), (double)NextF(2.0f, 4.0f),
+                     (double)NextF(-40.0f, 40.0f)};
+        float radius = NextF(0.2f, 0.5f);
+        m3Vec3 down = {0.0f, -6.0f, 0.0f};
+        missed += m3CastConvexClosestEx(world, at, points, 2, radius, down, 1).hit ? 0 : 1;
+    }
+    CHECK(missed == 0, "every one finds the floor");
+    m3DestroyWorld(world);
+}
+
 // m3ProxyIsBox knows m3BuildBoxHull's box and nothing else: a box with
 // any one coordinate's sign flipped, two corners swapped or a radius is
 // not one.
@@ -382,6 +411,7 @@ int main(void)
     TestOracle();
     TestCastAgreesWithAdvance();
     TestCastOntoAWideFloor();
+    TestACharactersCastFindsAWideFloor();
     TestLevelAboveAWideBox();
     if (s_failures == 0)
     {

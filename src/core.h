@@ -135,14 +135,14 @@ M3_NODISCARD static inline bool m3FiniteQuat(m3Quat q)
 static inline m3Quat m3UnitQuat(m3Quat q)
 {
     float off = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w - 1.0f;
-    return off <= 5.0e-7f && off >= -5.0e-7f ? q : m3NormalizeQuat(q);
+    return off <= 1.0e-6f && off >= -1.0e-6f ? q : m3NormalizeQuat(q);
 }
 
 static inline m3Vec3 m3UnitV3(m3Vec3 v)
 {
     float len2 = v.x * v.x + v.y * v.y + v.z * v.z;
     float off = len2 - 1.0f;
-    return off <= 5.0e-7f && off >= -5.0e-7f ? v : m3MulSV3(1.0f / sqrtf(len2), v);
+    return off <= 1.0e-6f && off >= -1.0e-6f ? v : m3MulSV3(1.0f / sqrtf(len2), v);
 }
 
 // The fixed bounds a call refuses are public, in maul3d/base.h. Finite
