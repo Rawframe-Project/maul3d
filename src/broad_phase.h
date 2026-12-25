@@ -66,12 +66,6 @@ void m3ForgetFrozenPairs(m3World* world, int32_t shape);
 void m3UpdatePairsBruteForce(m3World* world);
 
 // Fat world bounds of a sphere shape (double, margin included).
-// A proxy's kind bits in the tree: its body's type, and whether it is a
-// static surface (mesh or voxel chunk) that sweeps must always see.
-#define M3_PROXY_STATIC    1u
-#define M3_PROXY_KINEMATIC 2u
-#define M3_PROXY_DYNAMIC   4u
-#define M3_PROXY_SURFACE   8u
 uint32_t m3ProxyMask(const m3World* world, int32_t shape);
 
 void m3ShapeFatAabb(const m3World* world, int32_t shape, double lo[3], double hi[3]);
@@ -80,9 +74,5 @@ void m3ShapeFatAabb(const m3World* world, int32_t shape, double lo[3], double hi
 // changes its shapes calls it, since every query finds a shape by its box: the
 // step, a teleport, a character's move and stance, a new geometry.
 void m3RefreshBodyProxies(m3World* world, int32_t body);
-
-// Whether shapes i and j may touch: the one pair rule the broadphase and
-// the continuous phase both ask, so they cannot drift apart.
-M3_NODISCARD bool m3PairAllowed(const m3World* world, int32_t i, int32_t j);
 
 #endif // MAUL3D_SRC_BROAD_PHASE_H

@@ -740,6 +740,17 @@ typedef struct m3Voxels
     uint64_t voxelCarvesDropped; // explosion carves skipped for the same reason
 } m3Voxels;
 
+// A proxy's kind bits in the tree: its body's type, and whether it is a
+// static surface (mesh or voxel chunk) that sweeps must always see.
+#define M3_PROXY_STATIC    1u
+#define M3_PROXY_KINEMATIC 2u
+#define M3_PROXY_DYNAMIC   4u
+#define M3_PROXY_SURFACE   8u
+
+// The room of the candidate list, in pairs of the pair table: its boxes are fat,
+// so in a dense heap it is over twice as long.
+#define M3_CANDIDATES_PER_PAIR 4
+
 // Broadphase: the fat-AABB tree and each shape's proxy.
 typedef struct m3Broadphase
 {

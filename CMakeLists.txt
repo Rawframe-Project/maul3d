@@ -131,6 +131,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/motor_joint_params.c
     src/mover.c
     src/narrowphase.c
+    src/pair_search.c
     src/parallel.c
     src/query.c
     src/query_proxy.c

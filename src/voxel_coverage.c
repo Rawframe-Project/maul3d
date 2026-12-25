@@ -5,7 +5,7 @@
 
 #include "voxel_coverage.h"
 
-#include "broad_phase.h"
+#include "pair_search.h"
 
 #include <string.h>
 
