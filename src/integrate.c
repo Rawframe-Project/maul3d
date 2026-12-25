@@ -107,13 +107,13 @@ static m3Vec3 AddAngular(m3Vec3 w, float h, const m3Mat3* inv, m3Vec3 t)
         (double)h * ((double)inv->cx.z * x + (double)inv->cy.z * y + (double)inv->cz.z * z));
 }
 
-void m3IntegrateVelocities(m3World* world, const int32_t* movers, int32_t moverCount,
+void m3IntegrateVelocities(m3World* world, const int32_t* movers, int32_t begin, int32_t end,
                            const m3Buoyancy* buoy, float h)
 {
     // Integrate velocities (fixed body order): gravity, damping.
     bool windy = world->windDrag > 0.0f && world->windSpeed > 0.0f;
     m3Vec3 wind = windy ? m3WindVelocity(world) : (m3Vec3){0.0f, 0.0f, 0.0f};
-    for (int32_t m = 0; m < moverCount; ++m)
+    for (int32_t m = begin; m < end; ++m)
     {
         int32_t i = movers[m];
         if (world->bodies.types[i] != (uint8_t)m3_dynamicBody)
@@ -175,14 +175,14 @@ void m3IntegrateVelocities(m3World* world, const int32_t* movers, int32_t moverC
     }
 }
 
-void m3CapMoverSpeeds(m3World* world, const int32_t* movers, int32_t moverCount)
+void m3CapMoverSpeeds(m3World* world, const int32_t* movers, int32_t begin, int32_t end)
 {
     // Warm starting and restitution add stored impulses to velocities
     // after the caps above, which a world may set high and a flagged body
     // skips; this holds every dynamic mover within the speed limit before
     // positions or the next step read it. Kinematic movers take no
     // impulses, and their servo velocity must land its target.
-    for (int32_t m = 0; m < moverCount; ++m)
+    for (int32_t m = begin; m < end; ++m)
     {
         int32_t i = movers[m];
         if (world->bodies.types[i] != (uint8_t)m3_dynamicBody)
@@ -217,12 +217,12 @@ static m3Quat TurnPose(m3World* world, int32_t i, uint8_t locks, m3Quat q, float
     return m3IntegrateRotation(q, m3MulSV3(h, w));
 }
 
-void m3IntegratePositions(m3World* world, const int32_t* movers, int32_t moverCount,
+void m3IntegratePositions(m3World* world, const int32_t* movers, int32_t begin, int32_t end,
                           m3Vec3* deltaPos, m3Quat* deltaRot, float h)
 {
     // Integrate positions and accumulate the substep deltas the
     // separation tracking reads.
-    for (int32_t m = 0; m < moverCount; ++m)
+    for (int32_t m = begin; m < end; ++m)
     {
         int32_t i = movers[m];
         m3Vec3 v = world->bodies.linearVelocities[i];

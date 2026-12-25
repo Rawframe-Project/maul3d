@@ -11,6 +11,7 @@
 #include "contact_surface.h"
 #include "further.h"
 #include "manifold.h"
+#include "parallel.h"
 #include "solver_math.h"
 #include "world_internal.h"
 
@@ -416,6 +417,23 @@ static int32_t PutAsideLast(m3World* world, m3ContactConstraint* constraints, in
     return kept;
 }
 
+typedef struct PrepareTask
+{
+    const m3World* world;
+    m3ContactConstraint* constraints;
+    const m3Softness* soft;
+} PrepareTask;
+
+static void PrepareRange(int32_t begin, int32_t end, void* context)
+{
+    const PrepareTask* task = (const PrepareTask*)context;
+    for (int32_t i = begin; i < end; ++i)
+    {
+        m3ContactConstraint* c = &task->constraints[i];
+        PrepareConstraint(task->world, c, c->manifoldIndex, task->soft);
+    }
+}
+
 int32_t m3PrepareContacts(m3World* world, m3ContactConstraint* constraints, float h, float dt,
                           int32_t* listed)
 {
@@ -436,9 +454,16 @@ int32_t m3PrepareContacts(m3World* world, m3ContactConstraint* constraints, floa
         return -1;
     }
     int32_t count = PutAsideLast(world, constraints, *listed);
-    for (int32_t i = 0; i < count; ++i)
+    // Each constraint is made from its manifold and its bodies alone.
+    PrepareTask task = {world, constraints, soft};
+    const int32_t least = 64;
+    if (world->enqueueTask != NULL && count > 2 * least)
     {
-        PrepareConstraint(world, constraints + i, constraints[i].manifoldIndex, soft);
+        m3RunTasks(world, PrepareRange, &task, count, least);
+    }
+    else
+    {
+        PrepareRange(0, count, &task);
     }
     return count;
 }

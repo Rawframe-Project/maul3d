@@ -123,9 +123,12 @@ keeps under 48 KiB of stack in an optimized build and under 56 KiB in
 one without optimization, so give the threads that run pieces at least
 64 KiB.
 
-A step hands over two tasks: the narrow phase, and the solver's
-substeps as one task. Each piece of the solver's task joins the others
-in working through the substeps' stages in order, and a piece that
+A step hands over up to five tasks, one after the other: two of the
+search for pairs, the narrow phase, the preparation of the contacts, and
+the solver's substeps as one task. One with little to do is done on the
+calling thread instead, since waking a worker takes longer, so a step of a
+few bodies hands over nothing. Each piece of the solver's task joins the
+others in working through the substeps' stages in order, and a piece that
 finds every part of a stage taken waits, spinning, for the pieces
 running them. It never waits for a piece that has not started, so the
 step finishes whether the host runs the pieces at once, one after

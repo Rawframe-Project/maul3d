@@ -408,9 +408,10 @@ m3Result m3UpdateContacts(m3World* world, const uint64_t* oldKeys, const m3Manif
             return m3_errorCapacity; // the world's sizing rules it out
         }
     }
-    if (world->enqueueTask != NULL && pairs > 1)
+    const int32_t least = 16;
+    if (world->enqueueTask != NULL && pairs > least)
     {
-        m3RunTasks(world, ContactTask, &pass, pairs, 16);
+        m3RunTasks(world, ContactTask, &pass, pairs, least);
     }
     else
     {

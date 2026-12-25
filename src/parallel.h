@@ -38,7 +38,10 @@ typedef void m3DescribeStage(int32_t index, void* context, m3Stage* out);
 // No thread waits on one that has not started, so the run finishes
 // whether the host runs the ranges at once, one after another, inside
 // enqueueTask, or not before finishTask. Without hooks each stage runs
-// whole, in order, on the calling thread.
-void m3RunStages(m3World* world, int32_t count, m3DescribeStage* describe, void* context);
+// whole, in order, on the calling thread. So does a run whose stages go over
+// fewer than M3_STAGED_LEAST different items: waking a worker takes longer.
+#define M3_STAGED_LEAST 128
+void m3RunStages(m3World* world, int32_t count, m3DescribeStage* describe, void* context,
+                 int32_t items);
 
 #endif // MAUL3D_SRC_PARALLEL_H

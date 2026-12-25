@@ -570,5 +570,5 @@ void m3RunContactStage(m3World* world, const m3ContactPlan* plan, m3ContactStage
     {
         run.colors[color] = (m3ContactColorTask){world, plan, color, stage};
     }
-    m3RunStages(world, M3_GRAPH_COLORS + 1, DescribeColor, &run);
+    m3RunStages(world, M3_GRAPH_COLORS + 1, DescribeColor, &run, plan->count);
 }
