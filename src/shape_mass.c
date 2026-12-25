@@ -3,6 +3,7 @@
 //
 // Shape mass properties and the body mass they sum to.
 
+#include "broad_phase.h"
 #include "joint_lever.h"
 #include "rigid_flow.h"
 #include "shape.h"
@@ -510,7 +511,7 @@ static float WindArea(const m3World* world, int32_t body)
     return reach > 0.0f ? volume / (2.0f * reach) : 0.0f;
 }
 
-void m3RecomputeMass(m3World* world, int32_t bodyIndex)
+void m3DeriveMass(m3World* world, int32_t bodyIndex)
 {
     // The shapes or the center changed: the body's pairs rebuild their
     // manifolds until it has sat still again (narrowphase.c).
@@ -537,10 +538,37 @@ void m3RecomputeMass(m3World* world, int32_t bodyIndex)
     world->bodies.windAreas[bodyIndex] = WindArea(world, bodyIndex);
 }
 
+void m3RecomputeMass(m3World* world, int32_t bodyIndex)
+{
+    m3Vec3 was = world->bodies.localCenters[bodyIndex];
+    m3DeriveMass(world, bodyIndex);
+    m3Vec3 now = world->bodies.localCenters[bodyIndex];
+    if (now.x == was.x && now.y == was.y && now.z == was.z)
+    {
+        return;
+    }
+    // Contacts are held from the center of mass.
+    for (int32_t s = world->bodies.bodyShapeHead[bodyIndex]; s >= 0; s = world->shapes.shapeNext[s])
+    {
+        m3ForgetFullTests(world, s);
+    }
+}
+
 // A point of a shape's frame in its body's frame.
 static m3Vec3 InBodyFrame(const m3MassShape* shape, m3Vec3 p)
 {
     return shape->hasOffset != 0 ? m3Add3(shape->localPos, m3RotateVec3(shape->localRot, p)) : p;
+}
+
+float m3HullReach(const m3MassShape* shape, m3Vec3 center)
+{
+    float reach2 = 0.0f;
+    for (int32_t v = 0; shape->hull != NULL && v < shape->hull->vertexCount; ++v)
+    {
+        m3Vec3 d = m3Sub3(InBodyFrame(shape, shape->hull->vertices[v]), center);
+        reach2 = m3MaxF(reach2, m3Dot3(d, d));
+    }
+    return sqrtf(reach2);
 }
 
 // The square root of the turn a unit impulse at point p of the body

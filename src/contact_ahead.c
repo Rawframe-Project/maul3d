@@ -910,8 +910,8 @@ static void WritePair(Rewrite* r, int32_t at, const Pair* pair)
     int32_t index = r->constraints[at].manifoldIndex;
     uint16_t leftOut = (uint16_t)(pair->old[0].points[0].flags & M3_WAYS_LEFT_OUT);
     contacts->manifolds[index] = pair->holders[0].contact;
-    contacts->manifolds[index].points[0].flags =
-        (uint16_t)(contacts->manifolds[index].points[0].flags | leftOut);
+    memset(&contacts->tests[index], 0, sizeof(m3FullTest));
+    contacts->manifolds[index].points[0].flags |= leftOut;
     r->constraints[at].aside = pair->holders[0].aside;
     for (int32_t h = 1; h < pair->held; ++h)
     {

@@ -193,7 +193,7 @@ static void LandRings(m3World* world, const m3StateLayout* layout, const uint8_t
             for (int32_t k = 0; k < pool->freeCount; ++k)
             {
                 int32_t at = m3IdPoolRingAt(pool, k);
-                memcpy(&pool->freeQueue[at], in + cursor + 4 * (size_t)(layout->whole ? at : k), 4);
+                memcpy(&pool->freeQueue[at], in + cursor + 4 * (size_t)k, 4);
             }
         }
         cursor += InSnapshot(entry) ? m3StateArrayBytes(world, layout, entry) : 0;

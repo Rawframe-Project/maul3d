@@ -459,20 +459,19 @@ static int64_t FurtherTailEnd(const m3World* world, const m3SnapshotView* view, 
     {
         return -1;
     }
-    int32_t room = view->layout.whole ? world->contacts.furtherCapacity : table.count;
-    int64_t bytes = 4 + m3FurtherBytes(room);
+    int64_t bytes = 4 + m3FurtherBytes(table.count);
     if (view->size - cursor < bytes)
     {
         return -1;
     }
     table.keys = raw + cursor + 4;
-    table.manifolds = table.keys + (size_t)room * sizeof(uint64_t);
+    table.manifolds = table.keys + (size_t)table.count * sizeof(uint64_t);
     table.pairCount = view->layout.counts.pairs;
     table.pairKeys = M3_IN(contacts.pairKeys);
     table.firsts = M3_IN(contacts.manifolds);
     table.types = M3_IN(shapes.shapeType);
     table.sensors = M3_IN(shapes.shapeSensor);
-    return m3FurtherValid(world, &table) && m3FurtherRestZero(&table, room) ? cursor + bytes : -1;
+    return m3FurtherValid(world, &table) ? cursor + bytes : -1;
 }
 
 M3_NODISCARD static bool TailFits(const m3World* world, const m3SnapshotView* view)
@@ -643,7 +642,7 @@ M3_NODISCARD static bool StageTrees(m3World* world, m3RestoreStage* stage)
 
 // Fills the stage from a snapshot whose every byte has been checked, so a
 // false return means only that the allocator refused. What lies past the
-// slots in use is empty, in the whole form too.
+// slots in use is empty.
 M3_NODISCARD static bool PrepareRestore(m3World* world, m3RestoreStage* stage)
 {
     const m3SnapshotView* view = &stage->view;
@@ -700,10 +699,9 @@ static void CommitFurther(m3World* world, const m3RestoreStage* stage)
     {
         int32_t count;
         memcpy(&count, stage->further, 4);
-        size_t room = (size_t)(stage->view.layout.whole ? contacts->furtherCapacity : count);
         contacts->furtherCount = count;
         memcpy(contacts->furtherKeys, stage->further + 4, (size_t)count * sizeof(uint64_t));
-        memcpy(contacts->furtherManifolds, stage->further + 4 + room * sizeof(uint64_t),
+        memcpy(contacts->furtherManifolds, stage->further + 4 + (size_t)count * sizeof(uint64_t),
                (size_t)count * sizeof(m3Manifold));
     }
     if (contacts->furtherKeys != NULL)
@@ -801,12 +799,13 @@ void m3RestoreCommit(m3World* world, m3RestoreStage* stage)
     LandHulls(world, stage, before.used[m3_pool_hull]);
     // Mass, center, inertia and extents are a function of each body's
     // type and shapes, rebuilt by the function every change to those
-    // calls, so they match the source world's bit for bit.
+    // calls, so they match the source world's bit for bit. The contacts that
+    // go on have landed already and are held from these centers.
     for (int32_t b = 0; b < world->bodies.bodyPool.maxIndex; ++b)
     {
         if (world->bodies.bodyPool.alive[b] != 0)
         {
-            m3RecomputeMass(world, b);
+            m3DeriveMass(world, b);
         }
     }
     LandGrounds(world, stage, &before);

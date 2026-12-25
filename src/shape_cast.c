@@ -604,13 +604,14 @@ WorldCastBoxClosestWorker(const m3World* world, m3Pos3 center, m3Vec3 halfExtent
                       // documented (the query contract has no id to
                       // refuse with)
     }
+    m3Quat turn = m3UnitQuat(rotation);
     m3Vec3 corners[8];
     for (int32_t c = 0; c < 8; ++c)
     {
         m3Vec3 local = {(c & 1) != 0 ? halfExtents.x : -halfExtents.x,
                         (c & 2) != 0 ? halfExtents.y : -halfExtents.y,
                         (c & 4) != 0 ? halfExtents.z : -halfExtents.z};
-        corners[c] = m3RotateVec3(rotation, local);
+        corners[c] = m3RotateVec3(turn, local);
     }
     if (world == NULL)
     {

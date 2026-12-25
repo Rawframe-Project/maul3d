@@ -454,7 +454,7 @@ extern "C"
     /// running, changes nothing, is not journaled and counts one misuse.
     ///
     /// @param world      The world.
-    /// @param direction  The wind's direction, near unit.
+    /// @param direction  The wind's direction, near unit; it is stored at unit length.
     /// @param speed      The wind speed, m/s; 0 disables.
     /// @param gustHertz  The gust frequency, hertz.
     /// @param gustScale  The gust's share of the speed.
@@ -1092,7 +1092,7 @@ extern "C"
     /// @param world        The world.
     /// @param center       The box's center.
     /// @param halfExtents  The box's half extents, each positive.
-    /// @param rotation     The box's rotation, a unit quaternion.
+    /// @param rotation     The box's rotation, near unit; used at unit length.
     /// @param translation  The sweep.
     /// @param filter       The query filter; m3DefaultQueryFilter sees every
     ///                     shape.
@@ -1282,7 +1282,7 @@ extern "C"
     /// @param world        The world.
     /// @param center       The box's center.
     /// @param halfExtents  The box's half extents, each positive.
-    /// @param rotation     The box's rotation, a unit quaternion.
+    /// @param rotation     The box's rotation, near unit; used at unit length.
     /// @param filter       The query filter; m3DefaultQueryFilter sees every
     ///                     shape.
     /// @param idsOut       Receives up to capacity shape ids, in ascending

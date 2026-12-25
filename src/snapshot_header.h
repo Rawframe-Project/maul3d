@@ -29,7 +29,7 @@ void m3WriteSnapshotHeader(const m3World* world, const m3StateLayout* layout, in
 // Reads and checks a header: m3_errorVersion for another release, build or
 // solver revision, m3_errorFormat for another world shape or for counts and
 // sizes that fit neither the world nor the buffer. After it every block lies
-// inside the buffer. A snapshot of 1.12 is read in its whole form.
+// inside the buffer.
 m3Result m3ReadSnapshotHeader(const m3World* world, const void* data, int64_t size,
                               m3SnapshotView* view);
 

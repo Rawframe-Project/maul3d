@@ -51,7 +51,7 @@ static inline int32_t m3CellFromF(float f, float nanPark)
 // integration order, constants). It is part of the snapshot config hash,
 // so a snapshot from another behavior revision is refused instead of
 // silently diverging.
-#define M3_SOLVER_REV 48
+#define M3_SOLVER_REV 49
 
 // Def cookies: a def that did not come from its m3Default*Def factory
 // is rejected loudly (the Maul2D pattern).
@@ -571,6 +571,26 @@ typedef struct m3Manifold
 
 _Static_assert(sizeof(m3Manifold) == 188, "manifold must be padding-free");
 
+// The bodies' poses at the last full test of a contact of two hulls or of a
+// hull and a plane, and the separations it found: from these the contact goes on (kept_contact.c).
+// All zeros where a pair keeps none.
+typedef struct m3FullTest
+{
+    m3Quat rotationA;
+    m3Quat rotationB;
+    m3Vec3 between; // from A's center of mass to B's
+    float separations[M3_MANIFOLD_MAX_POINTS];
+} m3FullTest;
+
+_Static_assert(sizeof(m3FullTest) == 60, "full test must be padding-free");
+
+// Whether a pair's contact goes on from this test: a rotation is never zeros.
+M3_NODISCARD static inline bool m3KeepsContact(const m3FullTest* test)
+{
+    m3Quat q = test->rotationA;
+    return q.x != 0.0f || q.y != 0.0f || q.z != 0.0f || q.w != 0.0f;
+}
+
 // Where a collide puts what it finds beside a pair's first manifold: room
 // for M3_MAX_FURTHER (further.h), how many there are, and how far apart one
 // may be (m3FurtherReach).
@@ -787,6 +807,7 @@ typedef struct m3Contacts
     // never allocates. Scratch only: never snapshotted or hashed.
     uint64_t* stashPairKeys;
     m3Manifold* stashManifolds;
+    m3FullTest* stashTests;
     // Cold pairs: pairs whose every endpoint is cold (no awake dynamic
     // body) are harvested from the previous step's list and merged
     // back without re-querying the tree. Derived state: never
@@ -809,6 +830,7 @@ typedef struct m3Contacts
     uint64_t* replayVetoKeys;
     int32_t replayVetoCount;
     m3Manifold* manifolds;
+    m3FullTest* tests; // of each pair, all zeros where it keeps no contact
     int32_t pairCount;
     int32_t pairCapacity;
     // The pair table is a max-heap while this step's pair update has

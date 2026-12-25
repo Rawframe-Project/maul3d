@@ -37,7 +37,7 @@ is a static body at the origin.
 | Field | Default | Meaning |
 |---|---|---|
 | `type` | static | `m3_staticBody`, `m3_kinematicBody` or `m3_dynamicBody`. |
-| `position`, `rotation` | the origin, identity | The pose. The rotation must be near unit length. |
+| `position`, `rotation` | the origin, identity | The pose. The rotation must be near unit length, and is stored at it. |
 | `linearVelocity`, `angularVelocity` | zero | Within 1e5, or 1e10 m/s for a kinematic body's linear velocity. A static body's are zero: create refuses any other, and the velocity setters refuse a static body. |
 | `gravityScale` | 1 | The share of world gravity the body feels. |
 | `linearDamping`, `angularDamping` | 0 | Per-second slowing. |
@@ -234,6 +234,32 @@ nothing. One that is touched, pushed or set falls, and takes the ones it
 touches along, so keep what moves away from there. When the ground is
 created again it wakes every body it overlaps, and they come to rest on it
 as before.
+
+## Stacks
+
+Boxes and hulls stand on each other and stay: a column of 20 boxes of 1
+m or of 10 boxes of 10 cm stands by itself, whether it may sleep or
+not. Two hulls that hardly move keep their contact from step to step,
+as does one on a plane, so a column does not lean over by a little more
+in each.
+
+A contact is a stiff spring, and each box sinks into the one below it
+by what lies on it. The sink is a length, the same for a crate and for
+a die, so small boxes and tall columns are the ones that still fall at
+the default settings: ten dice of 1 cm do, and so do 20 boxes of 10 cm
+and 40 of 1 m. If a game needs such a stack, make the contacts stiffer
+**and** take more substeps:
+
+```c
+m3World_SetContactTuning(world, 60.0f, 10.0f, 3.0f); // twice the default 30 Hz
+(void)m3World_Step(world, 1.0f / 60.0f, 8);          // and twice the 4 substeps
+```
+
+With these, 40 boxes of 1 m stand, 30 of 10 cm, 20 dice of 2 cm and 15
+of 1 cm. Raise the two together, one substep for each 7.5 Hz: more
+substeps alone leave the sink as it is, and a stiffer contact alone
+shakes. A step then takes longer, and the results are others, so choose
+before a game records any.
 
 ## Materials
 

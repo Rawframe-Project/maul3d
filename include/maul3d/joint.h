@@ -1762,7 +1762,8 @@ extern "C"
     /// @param world   The world.
     /// @param joint   The joint.
     /// @param target  B's target rotation relative to A, in the joint frames, a
-    ///                quaternion whose squared length is within 1 percent of 1.
+    ///                quaternion whose squared length is within 1 percent of 1; it is
+    ///                stored at unit length.
     /// @par Thread safety
     /// Safe from any thread; a world is used by one thread at a time.
     M3_API void m3SphericalJoint_SetTargetRotation(m3World* world, m3JointId joint, m3Quat target);

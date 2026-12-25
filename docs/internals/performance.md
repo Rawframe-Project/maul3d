@@ -25,6 +25,8 @@ With workers, each engine runs on the pool its tasks suit:
 - Jolt runs on its own `JobSystemThreadPool`.
 - Maul3D runs on a pool of spinning workers behind its task hooks.
 
+Two hulls that hardly move, or a hull on a plane, keep their contact from step to step and are not tested anew: the method is Box3D's [contact recycling](https://github.com/erincatto/box3d), the rules are in `src/kept_contact.c`. Jolt keeps its contacts too, by a cache of its own.
+
 Maul3D hands its host at most five tasks a step, one after the other: two of the search for pairs, the narrow phase, the preparation of the contacts, and the solver's substeps as one task whose pieces work through its stages together. The stages are the passes over the bodies, the joints in waves that share no dynamic body, and the contacts by color. It once handed over a few hundred, one a color and stage of each substep. On Jolt's pool, which wakes a sleeping thread for each job, those made a step slower with workers than without them. With `M3_POOL=jolt`, Maul3D on Jolt's pool at eight threads now takes 4.0 ms a `stack` step, 3.3 ms a `ragdolls` step and 5.2 ms a `sleep` step, against 31.7, 27.5 and 15.7 ms with the many tasks, about what it takes on the spinning pool.
 
 ## Where the targets stand

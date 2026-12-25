@@ -117,9 +117,6 @@ typedef struct m3FurtherTable
 // others. The pairs' keys are in range and ascend.
 M3_NODISCARD bool m3FurtherValid(const m3World* world, const m3FurtherTable* table);
 
-// Whether nothing is behind the entries of a valid table with this room.
-M3_NODISCARD bool m3FurtherRestZero(const m3FurtherTable* table, int32_t room);
-
 // Whether the world's own table is valid, at a cost by its entries: a step
 // asserts it, so it leaves what a restore takes.
 M3_NODISCARD bool m3FurtherIntact(const m3World* world);

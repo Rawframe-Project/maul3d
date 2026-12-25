@@ -332,13 +332,14 @@ static M3_NOINLINE int32_t WorldOverlapBoxWorker(const m3World* world, m3Pos3 ce
     {
         return m3RefuseList(world, idsOut, capacity, sizeof(*idsOut));
     }
+    m3Quat turn = m3UnitQuat(rotation);
     m3Vec3 corners[8];
     for (int32_t c = 0; c < 8; ++c)
     {
         m3Vec3 e = {(c & 1) != 0 ? halfExtents.x : -halfExtents.x,
                     (c & 2) != 0 ? halfExtents.y : -halfExtents.y,
                     (c & 4) != 0 ? halfExtents.z : -halfExtents.z};
-        corners[c] = m3RotateVec3(rotation, e);
+        corners[c] = m3RotateVec3(turn, e);
     }
     return m3World_OverlapHull(world, center, corners, 8, 0.0f, filter, idsOut, capacity);
 }

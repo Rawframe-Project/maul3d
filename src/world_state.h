@@ -26,9 +26,9 @@ M3_NODISCARD bool m3StateAllocate(m3World* world);
 void m3StateFree(m3World* world);
 
 // How a snapshot's blocks lie. Each array holds what is in use of it by the
-// counts, and a free ring its entries in their order; or, in the whole form of
-// the releases of 1.12, every place of the capacities, of which the counts say
-// what is read.
+// counts, and a free ring its entries in their order. The whole form holds every
+// place of the capacities: no snapshot is written so, but the most one can take
+// is measured by it (m3SnapshotMostOf).
 typedef struct m3StateLayout
 {
     m3StateCounts counts;

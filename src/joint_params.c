@@ -454,7 +454,7 @@ void m3JointSetTargetInternal(m3World* world, int32_t j, float scalar, m3Quat q)
     // steering in these slots, and every other type holds the identity.
     if (world->joints.jointType[j] == (uint8_t)m3_sphericalJoint)
     {
-        world->joints.jointTargetQ[j] = q;
+        world->joints.jointTargetQ[j] = m3UnitQuat(q);
     }
     JointWakeBodies(world, j);
 }

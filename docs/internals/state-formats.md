@@ -46,7 +46,7 @@ The state table (`src/state_table.c`) lists every array of the state in the orde
 
 The reader holds the counts against the world's capacities, then the size of all blocks against the buffer, before it reads or allocates by any of them. The cursors among the blocks have to say the same as the header. After the restore the world is the one that wrote the snapshot, the places never used included: its own snapshot is the same to the byte.
 
-**The snapshot of 1.12.** Format 13 has a header of 64 bytes without size and counts, and holds every array, ring and table at the world's capacity (`m3StateLayout.whole`). This release reads it: the cursors say what is in use, the rest is passed over, and content in a place never used is refused. Its header names 1.12's ABI and the solver revision, so a release that changes what a step computes no longer reads it, and the code for it can go. Tapes and containers of 1.12 are refused.
+**A pair's full test.** Format 15 holds, beside each pair's manifold, the bodies' poses at the last full test of a contact of two hulls, or of a hull and a plane, and the separations it found (`m3FullTest`, 60 bytes), since the contact goes on from them (`src/kept_contact.c`). A pair that keeps no contact has zeros there.
 
 A tape's records follow its prefix, each an `int32_t` op, an `int32_t` payload size and the payload. `m3World_StartJournal` writes the prefix when it starts, so a session of no op is 16 bytes, and a run of records cut at record boundaries behind that prefix is a tape too.
 

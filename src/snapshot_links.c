@@ -20,6 +20,8 @@
 
 #include "allocator.h"
 #include "broad_phase.h"
+#include "kept_contact.h"
+#include "manifold.h"
 #include "snapshot_bounds.h"
 #include "snapshot_values.h"
 
@@ -41,7 +43,6 @@ typedef struct PoolFields
     size_t alive;
     size_t freeQueue;
     size_t maxIndex;
-    size_t freeHead;
     size_t freeCount;
     size_t retiredCount;
 } PoolFields;
@@ -54,8 +55,7 @@ typedef struct PoolFields
     {                                                                                              \
         offsetof(m3World, pool.generations), offsetof(m3World, pool.alive),                        \
             offsetof(m3World, pool.freeQueue), offsetof(m3World, pool.maxIndex),                   \
-            offsetof(m3World, pool.freeHead), offsetof(m3World, pool.freeCount),                   \
-            offsetof(m3World, pool.retiredCount)                                                   \
+            offsetof(m3World, pool.freeCount), offsetof(m3World, pool.retiredCount)                \
     }
 // NOLINTEND(bugprone-macro-parentheses)
 
@@ -68,9 +68,7 @@ M3_NODISCARD static bool PoolValid(const m3Incoming* inc, m3StatePool pool, Pool
     const uint8_t* alive = m3InField(inc, f.alive);
     const uint8_t* generations = m3InField(inc, f.generations);
     const uint8_t* queue = m3InField(inc, f.freeQueue);
-    int32_t freeHead = m3InI32(m3InField(inc, f.freeHead), 0);
     int32_t retiredCount = m3InI32(m3InField(inc, f.retiredCount), 0);
-    int32_t capacity = m3StatePoolOf(inc->world, pool)->capacity;
     int32_t used = m3InUsed(inc, pool);
     int32_t freeCount = inc->layout->counts.queued[pool];
     if (m3InI32(m3InField(inc, f.maxIndex), 0) != used ||
@@ -91,8 +89,7 @@ M3_NODISCARD static bool PoolValid(const m3Incoming* inc, m3StatePool pool, Pool
     }
     for (int32_t k = 0; k < freeCount; ++k)
     {
-        int32_t at = inc->layout->whole ? (int32_t)(((int64_t)freeHead + k) % capacity) : k;
-        int32_t slot = m3InI32(queue, at);
+        int32_t slot = m3InI32(queue, k);
         if (slot < 0 || slot >= used || alive[slot] != 0 || queued[slot] != 0)
         {
             return false;
@@ -528,6 +525,41 @@ M3_NODISCARD static bool BroadphaseValid(const m3Incoming* inc)
 
 // --- Contact pairs ---------------------------------------------------------
 
+// A pair's full test is all zeros, or one of a contact that may go on: an area
+// between two shapes that may keep it, two unit rotations, and separations a
+// test keeps, zero behind the last point. The block checks have found every
+// value finite.
+M3_NODISCARD static bool FullTestValid(const uint8_t* at, const uint8_t* manifoldAt, bool may)
+{
+    uint8_t any = 0;
+    for (size_t i = 0; i < sizeof(m3FullTest); ++i)
+    {
+        any |= at[i];
+    }
+    if (any == 0)
+    {
+        return true;
+    }
+    m3FullTest test;
+    memcpy(&test, at, sizeof(test));
+    m3Manifold manifold;
+    memcpy(&manifold, manifoldAt, sizeof(manifold));
+    int32_t points = manifold.pointCount;
+    // The step solves with a kept contact as it stands. Several rotations have
+    // turned its normal, so its band is a little wider than theirs.
+    float nn = m3Dot3(manifold.normal, manifold.normal);
+    bool valid = may && m3HasArea(&manifold) && nn >= 0.9999f && nn <= 1.0001f &&
+                 m3InUnitQuat(at, sizeof(test), offsetof(m3FullTest, rotationA), 0) &&
+                 m3InUnitQuat(at, sizeof(test), offsetof(m3FullTest, rotationB), 0);
+    for (int32_t k = 0; k < M3_MANIFOLD_MAX_POINTS && valid; ++k)
+    {
+        valid = k < points ? test.separations[k] <= M3_SPECULATIVE_DISTANCE &&
+                                 (manifold.points[k].flags & ~1u) == 0u
+                           : test.separations[k] == 0.0f;
+    }
+    return valid;
+}
+
 // The pair keys ascend strictly, each with the lower index first: the
 // step stashes them as the old list and merges it with the new one for
 // the begin and end events and the warm starts. That is all a step reads
@@ -549,6 +581,8 @@ M3_NODISCARD static bool PairsValid(const m3Incoming* inc)
     const uint8_t* manifolds = m3InField(inc, offsetof(m3World, contacts.manifolds));
     const uint8_t* sensors = m3InField(inc, offsetof(m3World, shapes.shapeSensor));
     const uint8_t* shapeAlive = m3InField(inc, offsetof(m3World, shapes.shapePool.alive));
+    const uint8_t* tests = m3InField(inc, offsetof(m3World, contacts.tests));
+    const uint8_t* types = m3InField(inc, offsetof(m3World, shapes.shapeType));
     int32_t count = inc->layout->counts.pairs;
     if (m3InI32(m3InField(inc, offsetof(m3World, contacts.pairCount)), 0) != count)
     {
@@ -565,6 +599,12 @@ M3_NODISCARD static bool PairsValid(const m3Incoming* inc)
             manifolds + (size_t)i * sizeof(m3Manifold) + offsetof(m3Manifold, pointCount), 0);
         if (points > 0 && ((sensors[key >> 32] != 0 && sensors[key & 0xFFFFFFFFu] != 0) ||
                            shapeAlive[key >> 32] == 0 || shapeAlive[key & 0xFFFFFFFFu] == 0))
+        {
+            return false;
+        }
+        bool may = m3MayKeep(types, sensors, (int32_t)(key >> 32), (int32_t)(key & 0xFFFFFFFFu));
+        if (!FullTestValid(tests + (size_t)i * sizeof(m3FullTest),
+                           manifolds + (size_t)i * sizeof(m3Manifold), may))
         {
             return false;
         }

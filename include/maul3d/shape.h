@@ -101,8 +101,8 @@ extern "C"
         bool enablePreSolveEvents; // default false: veto calls cost
         /// Compound offset: the shape's transform relative to
         /// its body. Identity by default; a near-unit rotation is
-        /// demanded and each offset component stays within 1e4 m;
-        /// garbage refuses at create.
+        /// demanded and stored at unit length, and each offset
+        /// component stays within 1e4 m; garbage refuses at create.
         m3Vec3 localPosition;
         m3Quat localRotation;
         int32_t internalValue;
