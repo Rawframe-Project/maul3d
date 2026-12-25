@@ -1181,6 +1181,113 @@ extern "C"
                                            m3Vec3 point2, float radius, m3Vec3 translation,
                                            m3QueryFilter filter, m3CastHit* hitOut);
 
+    /// Every shape a sphere's sweep meets, one hit a shape and its earliest,
+    /// sorted by fraction (ties to the lower shape index), sensors among
+    /// them. A shape the sphere overlaps at the start stands first, with
+    /// fraction zero and a zero normal. The first hit is the one
+    /// m3World_CastSphereClosest gives. It writes the nearest capacity hits
+    /// and returns the total, which may exceed capacity; a NULL array with
+    /// capacity 0 measures. A refusal zeroes the array over its whole
+    /// capacity; a success, an empty one included, writes only its entries.
+    /// The three below do the same with their shapes.
+    ///
+    /// @param world        The world.
+    /// @param center       The sphere's center.
+    /// @param radius       The sphere's radius.
+    /// @param translation  The sweep.
+    /// @param filter       The query filter; m3DefaultQueryFilter sees every
+    ///                     shape.
+    /// @param hitsOut      Receives up to capacity hits, nearest first.
+    /// @param capacity     hitsOut's length, at least 0.
+    /// @return The total number of hits found; 0 on a refusal, which zeroes the
+    ///         array over its capacity and counts one misuse but a null
+    ///         world's: a null world, a negative capacity or a null array with
+    ///         a positive one, a center that is not finite, a radius that is
+    ///         not finite or not positive, or a translation that is NaN or past
+    ///         M3_CAST_LIMIT on an axis.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time, or by
+    /// several readers at once.
+    M3_API int32_t m3World_CastSphereAll(const m3World* world, m3Pos3 center, float radius,
+                                         m3Vec3 translation, m3QueryFilter filter,
+                                         m3CastHit* hitsOut, int32_t capacity);
+
+    /// Every shape a capsule's sweep meets; see m3World_CastSphereAll.
+    ///
+    /// @param world        The world.
+    /// @param center       The capsule's center.
+    /// @param point1       The first segment end, relative to center.
+    /// @param point2       The second segment end, relative to center.
+    /// @param radius       The capsule's radius.
+    /// @param translation  The sweep.
+    /// @param filter       The query filter; m3DefaultQueryFilter sees every
+    ///                     shape.
+    /// @param hitsOut      Receives up to capacity hits, nearest first.
+    /// @param capacity     hitsOut's length, at least 0.
+    /// @return The total number of hits found; 0 on a refusal, which zeroes the
+    ///         array over its capacity and counts one misuse but a null
+    ///         world's: a null world, a negative capacity or a null array with
+    ///         a positive one, a center or point that is not finite, a radius
+    ///         that is not finite or is negative, or a translation that is NaN
+    ///         or past M3_CAST_LIMIT on an axis.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time, or by
+    /// several readers at once.
+    M3_API int32_t m3World_CastCapsuleAll(const m3World* world, m3Pos3 center, m3Vec3 point1,
+                                          m3Vec3 point2, float radius, m3Vec3 translation,
+                                          m3QueryFilter filter, m3CastHit* hitsOut,
+                                          int32_t capacity);
+
+    /// Every shape a box's sweep meets; see m3World_CastSphereAll.
+    ///
+    /// @param world        The world.
+    /// @param center       The box's center.
+    /// @param halfExtents  The box's half extents, each positive.
+    /// @param rotation     The box's rotation, near unit; used at unit length.
+    /// @param translation  The sweep.
+    /// @param filter       The query filter; m3DefaultQueryFilter sees every
+    ///                     shape.
+    /// @param hitsOut      Receives up to capacity hits, nearest first.
+    /// @param capacity     hitsOut's length, at least 0.
+    /// @return The total number of hits found; 0 on a refusal, which zeroes the
+    ///         array over its capacity and counts one misuse but a null
+    ///         world's: a null world, a negative capacity or a null array with
+    ///         a positive one, a center that is not finite, a half extent that
+    ///         is not finite or not positive, a rotation that is not finite or
+    ///         whose squared length is not within 2 percent of 1, or a
+    ///         translation that is NaN or past M3_CAST_LIMIT on an axis.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time, or by
+    /// several readers at once.
+    M3_API int32_t m3World_CastBoxAll(const m3World* world, m3Pos3 center, m3Vec3 halfExtents,
+                                      m3Quat rotation, m3Vec3 translation, m3QueryFilter filter,
+                                      m3CastHit* hitsOut, int32_t capacity);
+
+    /// Every shape the sweep of a point cloud's hull meets; see
+    /// m3World_CastSphereAll.
+    ///
+    /// @param world        The world.
+    /// @param base         The point the cloud is relative to.
+    /// @param points       The cloud, base-relative.
+    /// @param count        The number of points, 2 to M3_MAX_CAST_POINTS.
+    /// @param translation  The sweep.
+    /// @param filter       The query filter; m3DefaultQueryFilter sees every
+    ///                     shape.
+    /// @param hitsOut      Receives up to capacity hits, nearest first.
+    /// @param capacity     hitsOut's length, at least 0.
+    /// @return The total number of hits found; 0 on a refusal, which zeroes the
+    ///         array over its capacity and counts one misuse but a null
+    ///         world's: a null world, a negative capacity or a null array with
+    ///         a positive one, null points, a count outside 2 to
+    ///         M3_MAX_CAST_POINTS, a base or point that is not finite, or a
+    ///         translation that is NaN or past M3_CAST_LIMIT on an axis.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time, or by
+    /// several readers at once.
+    M3_API int32_t m3World_CastHullAll(const m3World* world, m3Pos3 base, const m3Vec3* points,
+                                       int32_t count, m3Vec3 translation, m3QueryFilter filter,
+                                       m3CastHit* hitsOut, int32_t capacity);
+
     /// The first shape (lowest index) the filter sees whose volume
     /// contains the point, or the null id. A disabled body's shapes are
     /// skipped. Meshes are open surfaces and never contain points;

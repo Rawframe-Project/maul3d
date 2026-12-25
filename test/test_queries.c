@@ -1468,6 +1468,35 @@ static int32_t ListRay(const ListScene* sc, void* out, int32_t capacity)
                               m3DefaultQueryFilter(), (m3CastHit*)out, capacity);
 }
 
+static int32_t ListSweptSphere(const ListScene* sc, void* out, int32_t capacity)
+{
+    return m3World_CastSphereAll(sc->world, (m3Pos3){-3.0, 0.5, 0.0}, 0.1f,
+                                 (m3Vec3){6.0f, 0.0f, 0.0f}, m3DefaultQueryFilter(),
+                                 (m3CastHit*)out, capacity);
+}
+
+static int32_t ListSweptCapsule(const ListScene* sc, void* out, int32_t capacity)
+{
+    return m3World_CastCapsuleAll(sc->world, (m3Pos3){-3.0, 0.5, 0.0}, (m3Vec3){0.0f, 0.1f, 0.0f},
+                                  (m3Vec3){0.0f, -0.1f, 0.0f}, 0.1f, (m3Vec3){6.0f, 0.0f, 0.0f},
+                                  m3DefaultQueryFilter(), (m3CastHit*)out, capacity);
+}
+
+static int32_t ListSweptBox(const ListScene* sc, void* out, int32_t capacity)
+{
+    return m3World_CastBoxAll(sc->world, (m3Pos3){-3.0, 0.5, 0.0}, (m3Vec3){0.1f, 0.1f, 0.1f},
+                              (m3Quat){0.0f, 0.0f, 0.0f, 1.0f}, (m3Vec3){6.0f, 0.0f, 0.0f},
+                              m3DefaultQueryFilter(), (m3CastHit*)out, capacity);
+}
+
+static int32_t ListSweptHull(const ListScene* sc, void* out, int32_t capacity)
+{
+    static const m3Vec3 ends[2] = {{0.0f, -0.1f, 0.0f}, {0.0f, 0.1f, 0.0f}};
+    return m3World_CastHullAll(sc->world, (m3Pos3){-3.0, 0.5, 0.0}, ends, 2,
+                               (m3Vec3){6.0f, 0.0f, 0.0f}, m3DefaultQueryFilter(), (m3CastHit*)out,
+                               capacity);
+}
+
 static int32_t ListMover(const ListScene* sc, void* out, int32_t capacity)
 {
     return m3World_CollideMover(sc->world, (m3Pos3){0.0, 0.5, 1.0}, 0.2f, 0.3f, 1.0f,
@@ -1557,6 +1586,10 @@ static void TestListOutputs(void)
         {ListBox, "OverlapBox", sizeof(m3ShapeId)},
         {ListHull, "OverlapHull", sizeof(m3ShapeId)},
         {ListRay, "CastRayAll", sizeof(m3CastHit)},
+        {ListSweptSphere, "CastSphereAll", sizeof(m3CastHit)},
+        {ListSweptCapsule, "CastCapsuleAll", sizeof(m3CastHit)},
+        {ListSweptBox, "CastBoxAll", sizeof(m3CastHit)},
+        {ListSweptHull, "CastHullAll", sizeof(m3CastHit)},
         {ListMover, "CollideMover", sizeof(m3MoverPlane)},
         {ListBodyContacts, "Body_GetContactData", sizeof(m3ContactData)},
         {ListShapeContacts, "Shape_GetContactData", sizeof(m3ContactData)},

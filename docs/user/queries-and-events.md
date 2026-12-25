@@ -45,6 +45,12 @@ if (found)
   along a translation and report the first contact. A cast that starts
   touching something reports a fraction of 0 and a zero normal. A
   translation past 1e18 m on an axis is refused.
+  `m3World_CastSphereAll`, `m3World_CastCapsuleAll`, `m3World_CastBoxAll`
+  and `m3World_CastHullAll` report every shape the sweep meets, each once
+  at its first contact, sorted by distance and then by shape: all that a
+  sword's swing passes, or the sensors crossed before the wall, which
+  `m3Shape_IsSensor` tells. The list keeps the nearest that fit and the
+  call returns how many there were.
 - **The hit.** Every closest cast clears its `m3CastHit` first. On a
   hit it returns true and fills in the shape, the world point, the
   surface normal and the fraction of the translation travelled; on a
