@@ -147,6 +147,10 @@ int32_t m3PrepareJoints(m3World* world, m3JointConstraint* joints, float h);
 // chain, is the last wave and runs as one piece.
 #define M3_JOINT_WAVES 24
 
+// A wave of fewer joints than these does not gain enough from workers to pay
+// for bringing them together. Such waves at the end go into the last one.
+#define M3_JOINT_WAVE_LEAST 64
+
 typedef struct m3JointOrder
 {
     int32_t* at;                        // places in the step's list

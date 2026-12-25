@@ -175,7 +175,8 @@ static void LayPoints(m3Vec3* points, int32_t count, bool drum, uint32_t* state)
     }
 }
 
-// Boxes, drums of 8 to 64 corners and hulls of random points.
+// Boxes, drums of 8 to 64 corners, a tetrahedron and hulls of more random
+// points.
 static void MakeHulls(m3HullData hulls[k_hulls], uint32_t* state)
 {
     m3WorldDef def = m3DefaultWorldDef();
@@ -195,7 +196,7 @@ static void MakeHulls(m3HullData hulls[k_hulls], uint32_t* state)
         else
         {
             m3Vec3 points[64];
-            int32_t count = i % 3 == 1 ? 8 * (1 + i / 3) : 8 + i;
+            int32_t count = i % 3 == 1 ? 8 * (1 + i / 3) : (i == 2 ? 4 : 8 + i);
             LayPoints(points, count, i % 3 == 1, state);
             CHECK(m3CreateHullShape(world, body, &sd, points, count, &shape) == m3_success,
                   "a hull is made");

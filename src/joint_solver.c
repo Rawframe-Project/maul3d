@@ -189,6 +189,25 @@ static uint8_t NextWave(const m3World* world, const m3JointConstraint* c, uint8_
     return wave;
 }
 
+// Puts the last waves, while each is too narrow to feed two workers, into the
+// one that runs as one piece in the order of the slots. No joint of an earlier
+// wave comes after one of them that shares a body with it, so every body keeps
+// its order.
+static void FoldNarrowWaves(int32_t sizes[M3_JOINT_WAVES + 1], uint8_t* waves, int32_t count)
+{
+    int32_t cut = M3_JOINT_WAVES;
+    while (cut > 0 && sizes[cut - 1] < M3_JOINT_WAVE_LEAST)
+    {
+        cut -= 1;
+        sizes[M3_JOINT_WAVES] += sizes[cut];
+        sizes[cut] = 0;
+    }
+    for (int32_t i = 0; i < count; ++i)
+    {
+        waves[i] = waves[i] < cut ? waves[i] : M3_JOINT_WAVES;
+    }
+}
+
 bool m3OrderJoints(m3World* world, const m3JointConstraint* joints, int32_t count,
                    m3JointOrder* out)
 {
@@ -215,6 +234,10 @@ bool m3OrderJoints(m3World* world, const m3JointConstraint* joints, int32_t coun
     for (int32_t i = 0; i < count; ++i)
     {
         sizes[waves[i]] += 1;
+    }
+    if (world->enqueueTask != NULL)
+    {
+        FoldNarrowWaves(sizes, waves, count);
     }
     int32_t place[M3_JOINT_WAVES + 1];
     for (int32_t w = 0; w <= M3_JOINT_WAVES; ++w)
