@@ -45,6 +45,9 @@ int32_t m3ReduceContactPoints(const m3Vec3* points, const float* separations, in
 // z), because the friction rows are order-sensitive downstream.
 void m3MakeTangentBasis(m3Vec3 normal, m3Vec3* t1, m3Vec3* t2);
 
+// Closest points of segments p + s d and q + t e, s and t in [0, 1].
+void m3ClosestOnSegments(m3Vec3 p, m3Vec3 d, m3Vec3 q, m3Vec3 e, m3Vec3* onP, m3Vec3* onQ);
+
 // GJK proxy for one shape in its local frame (spheres and capsules
 // borrow the caller's scratch for their point storage).
 m3DistanceProxy m3MakeShapeProxy(const m3World* world, int32_t shape, m3Vec3 scratch[2]);

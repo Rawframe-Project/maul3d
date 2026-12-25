@@ -1,0 +1,292 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sirac Ozmen
+//
+// Hull versus hull against an oracle that looks at the axes one by one: the
+// search four at a time (src/hull_sat.c) has to pick the same axis, to the
+// bit of its normal and its separation, over boxes, drums and random hulls
+// that are apart, touch, rest on each other and lie inside one another.
+
+#include "helpers.h"
+#include "manifold.h"
+#include "shape_state.h"
+#include "simd.h"
+#include "test_harness.h"
+#include "world_internal.h"
+
+#include <float.h>
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+enum
+{
+    k_hulls = 24,
+    k_pairs = 40000
+};
+
+static double Share(uint32_t* state)
+{
+    *state = *state * 1664525u + 1013904223u;
+    return (double)(*state >> 8) / 16777216.0;
+}
+
+static float Between(uint32_t* state, float low, float high)
+{
+    return low + (high - low) * (float)Share(state);
+}
+
+M3_NODISCARD static bool SameBits(float a, float b)
+{
+    uint32_t bitsA;
+    uint32_t bitsB;
+    memcpy(&bitsA, &a, sizeof(bitsA));
+    memcpy(&bitsB, &b, sizeof(bitsB));
+    return bitsA == bitsB;
+}
+
+// A hull in A's frame, posed as the library poses it.
+typedef struct Posed
+{
+    const m3HullData* hull;
+    m3Vec3 corners[M3_HULL_MAX_VERTS];
+    m3Vec3 normals[M3_HULL_MAX_FACES];
+    float offsets[M3_HULL_MAX_FACES];
+} Posed;
+
+static void Pose(Posed* out, const m3HullData* hull, m3Quat q, m3Vec3 p)
+{
+    out->hull = hull;
+    for (int32_t i = 0; i < hull->vertexCount; ++i)
+    {
+        out->corners[i] = m3Add3(m3RotateVec3(q, hull->vertices[i]), p);
+    }
+    for (int32_t i = 0; i < hull->faceCount; ++i)
+    {
+        out->normals[i] = m3RotateVec3(q, hull->faceNormals[i]);
+        out->offsets[i] = hull->faceOffsets[i] + m3Dot3(out->normals[i], p);
+    }
+}
+
+typedef struct Axis
+{
+    float separation;
+    m3Vec3 normal; // from A toward B
+    bool edges;
+} Axis;
+
+static float LeastAlong(const Posed* h, m3Vec3 axis, float offset)
+{
+    float least = FLT_MAX;
+    for (int32_t i = 0; i < h->hull->vertexCount; ++i)
+    {
+        least = m3MinF(least, m3Dot3(axis, h->corners[i]) - offset);
+    }
+    return least;
+}
+
+static Axis BestFaceOf(const Posed* ref, const Posed* other, bool flip)
+{
+    Axis best = {-FLT_MAX, {0.0f, 1.0f, 0.0f}, false};
+    for (int32_t f = 0; f < ref->hull->faceCount; ++f)
+    {
+        float least = LeastAlong(other, ref->normals[f], ref->offsets[f]);
+        if (least > best.separation)
+        {
+            best.separation = least;
+            best.normal = flip ? m3Neg3(ref->normals[f]) : ref->normals[f];
+        }
+    }
+    return best;
+}
+
+M3_NODISCARD static bool ArcsCross(m3Vec3 a1, m3Vec3 a2, m3Vec3 b1, m3Vec3 b2)
+{
+    m3Vec3 a = m3Cross3(a1, a2);
+    m3Vec3 b = m3Cross3(b1, b2);
+    return m3Dot3(b1, a) * m3Dot3(b2, a) < 0.0f && m3Dot3(a1, b) * m3Dot3(a2, b) < 0.0f &&
+           m3Dot3(b1, a) * m3Dot3(a2, b) > 0.0f;
+}
+
+// The axis of one pair of edges, if it gives one that beats the best.
+static void TryPair(const Posed* a, const Posed* b, const m3HullHalfEdge* ea,
+                    const m3HullHalfEdge* eb, Axis* best)
+{
+    m3Vec3 u = a->normals[ea[0].face];
+    m3Vec3 v = a->normals[ea[1].face];
+    if (!ArcsCross(u, v, m3Neg3(b->normals[eb[0].face]), m3Neg3(b->normals[eb[1].face])))
+    {
+        return;
+    }
+    m3Vec3 pA = a->corners[ea[0].origin];
+    m3Vec3 pB = b->corners[eb[0].origin];
+    m3Vec3 axis =
+        m3Cross3(m3Sub3(a->corners[ea[1].origin], pA), m3Sub3(b->corners[eb[1].origin], pB));
+    float length = m3Length3(axis);
+    if (length < 1.0e-6f)
+    {
+        return;
+    }
+    axis = m3MulSV3(1.0f / length, axis);
+    axis = m3Dot3(axis, m3Add3(u, v)) < 0.0f ? m3Neg3(axis) : axis;
+    float apart = m3Dot3(axis, m3Sub3(pB, pA));
+    // As far as the edges only if all corners agree.
+    float corners = LeastAlong(b, axis, 0.0f) + LeastAlong(a, m3Neg3(axis), 0.0f);
+    apart = corners >= apart - 0.1f * 0.005f ? apart : corners;
+    if (apart > best->separation)
+    {
+        *best = (Axis){apart, axis, true};
+    }
+}
+
+// The axis the contact goes by, looked at one by one.
+static Axis OneByOne(const Posed* a, const Posed* b)
+{
+    Axis faceA = BestFaceOf(a, b, false);
+    Axis faceB = BestFaceOf(b, a, true);
+    const float tolerance = 0.1f * 0.005f;
+    Axis edges = {
+        m3MaxF(faceA.separation, faceB.separation) + tolerance, {0.0f, 1.0f, 0.0f}, false};
+    for (int32_t ib = 0; ib < b->hull->edgeCount; ib += 2)
+    {
+        for (int32_t ia = 0; ia < a->hull->edgeCount; ia += 2)
+        {
+            TryPair(a, b, &a->hull->edges[ia], &b->hull->edges[ib], &edges);
+        }
+    }
+    if (edges.edges)
+    {
+        return edges;
+    }
+    return faceB.separation <= faceA.separation + tolerance ? faceA : faceB;
+}
+
+// A drum of an even number of corners, or random points.
+static void LayPoints(m3Vec3* points, int32_t count, bool drum, uint32_t* state)
+{
+    int32_t sides = count / 2;
+    for (int32_t k = 0; k < count; ++k)
+    {
+        int32_t side = k / 2;
+        float angle = 6.2831853f * (float)side / (float)sides;
+        points[k] = drum ? (m3Vec3){cosf(angle), k % 2 != 0 ? 0.5f : -0.5f, sinf(angle)}
+                         : (m3Vec3){Between(state, -1.0f, 1.0f), Between(state, -1.0f, 1.0f),
+                                    Between(state, -1.0f, 1.0f)};
+    }
+}
+
+// Boxes, drums of 8 to 64 corners and hulls of random points.
+static void MakeHulls(m3HullData hulls[k_hulls], uint32_t* state)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3BodyId body = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    for (int32_t i = 0; i < k_hulls; ++i)
+    {
+        m3ShapeId shape;
+        if (i % 3 == 0)
+        {
+            m3Vec3 half = {Between(state, 0.2f, 1.0f), Between(state, 0.2f, 1.0f),
+                           Between(state, 0.2f, 1.0f)};
+            shape = NewBoxShape(world, body, &sd, half);
+        }
+        else
+        {
+            m3Vec3 points[64];
+            int32_t count = i % 3 == 1 ? 8 * (1 + i / 3) : 8 + i;
+            LayPoints(points, count, i % 3 == 1, state);
+            CHECK(m3CreateHullShape(world, body, &sd, points, count, &shape) == m3_success,
+                  "a hull is made");
+        }
+        hulls[i] = *m3ShapeHull(world, (int32_t)shape.index1 - 1);
+    }
+    m3DestroyWorld(world);
+}
+
+// A turn about the upright axis, a small tilt, any turn, or none.
+static m3Quat TurnOf(int32_t kind, uint32_t* state)
+{
+    float tilt = kind % 4 == 0 ? 0.0f : (kind % 4 == 2 ? 1.0e-3f : 1.0f);
+    m3Quat q = {tilt * Between(state, -1.0f, 1.0f), Between(state, -1.0f, 1.0f),
+                tilt * Between(state, -1.0f, 1.0f), 1.0f};
+    if (kind % 4 == 1)
+    {
+        q.x = 0.0f;
+        q.z = 0.0f;
+    }
+    q.y = kind % 4 == 0 ? 0.0f : q.y;
+    return m3NormalizeQuat(q);
+}
+
+static void TestTheAxisIsTheOneByOnes(void)
+{
+    static m3HullData hulls[k_hulls];
+    uint32_t state = 20261225u;
+    MakeHulls(hulls, &state);
+    int32_t wrong = 0;
+    int32_t seen[3] = {0, 0, 0}; // apart, by a face, by edges
+    for (int32_t i = 0; i < k_pairs; ++i)
+    {
+        const m3HullData* a = &hulls[(int32_t)(Share(&state) * (double)k_hulls)];
+        const m3HullData* b = &hulls[(int32_t)(Share(&state) * (double)k_hulls)];
+        m3Quat q = TurnOf(i, &state);
+        m3Vec3 p = {Between(&state, -1.5f, 1.5f), Between(&state, -1.5f, 1.5f),
+                    Between(&state, -1.5f, 1.5f)};
+        static Posed posedA;
+        static Posed posedB;
+        Pose(&posedA, a, m3MakeIdentityQuat(), (m3Vec3){0.0f, 0.0f, 0.0f});
+        if (i % 3 == 0) // resting on top, a little in or out
+        {
+            Pose(&posedB, b, q, (m3Vec3){0.0f, 0.0f, 0.0f});
+            m3Vec3 up = {0.0f, 1.0f, 0.0f};
+            p.y = Between(&state, -0.01f, 0.01f) - LeastAlong(&posedB, up, 0.0f) -
+                  LeastAlong(&posedA, m3Neg3(up), 0.0f);
+        }
+        Pose(&posedB, b, q, p);
+        Axis axis = OneByOne(&posedA, &posedB);
+        m3Manifold m = m3CollideHulls(a, b, q, p);
+        if (m.pointCount == 0)
+        {
+            // Apart, or a face whose clipped points all lie too high.
+            seen[0] += 1;
+            wrong += axis.edges && axis.separation <= M3_SPECULATIVE_DISTANCE ? 1 : 0;
+            continue;
+        }
+        seen[axis.edges ? 2 : 1] += 1;
+        bool same = SameBits(m.normal.x, axis.normal.x) && SameBits(m.normal.y, axis.normal.y) &&
+                    SameBits(m.normal.z, axis.normal.z);
+        same = same && (!axis.edges || SameBits(m.points[0].separation, axis.separation));
+        wrong += same && axis.separation <= M3_SPECULATIVE_DISTANCE ? 0 : 1;
+    }
+    CHECK(wrong == 0, "the search four at a time picks the axis one by one picks");
+    CHECK(seen[0] > 1000 && seen[1] > 1000 && seen[2] > 1000, "and has seen every kind");
+}
+
+static void TestLaneMask(void)
+{
+    int32_t wrong = 0;
+    for (int32_t bits = 0; bits < 16; ++bits)
+    {
+        float lanes[4];
+        for (int32_t i = 0; i < 4; ++i)
+        {
+            lanes[i] = (bits >> i & 1) != 0 ? 1.0f : -1.0f;
+        }
+        wrong += m3F4LaneMask(m3F4GT(m3F4Load(lanes), m3F4Zero())) != bits ? 1 : 0;
+    }
+    CHECK(wrong == 0, "bit i of a mask stands for lane i");
+}
+
+int main(void)
+{
+    TestLaneMask();
+    TestTheAxisIsTheOneByOnes();
+    if (s_failures == 0)
+    {
+        printf("test_hullsat: all checks passed\n");
+        return 0;
+    }
+    return 1;
+}
