@@ -12,7 +12,7 @@ contact_ahead: contact_constraint contact_surface further manifold narrowphase w
 contact_constraint: solver_math world_internal
 contact_kernel: contact_constraint simd world_internal
 contact_prepare: contact_ahead contact_seams contact_solver contact_surface further manifold solver_math world_internal
-contact_seams: contact_constraint contact_surface further manifold shape_state world_internal
+contact_seams: contact_constraint contact_surface further manifold narrowphase shape_state world_internal
 contact_surface: raycast world_internal
 contact_solver: contact_constraint contact_kernel further parallel solver_math world_internal
 contact_update: allocator further narrowphase parallel world_internal
