@@ -17,23 +17,16 @@
 
 #include <string.h>
 
-// Fresh bounds of one shape for this step, memoized: a sleeping shape
-// skipped the prefill and fills on first touch. Same function, same
-// inputs, same bits as the prefill would have written; a short scratch
-// (no cache) computes directly.
-static m3Aabb3d FreshBounds(const m3World* world, m3Aabb3d* cache, uint8_t* cacheValid,
-                            int32_t shape)
+// Fresh bounds of one shape for this step: a shape that stands or sleeps is
+// filled in when something first asks.
+static m3Aabb3d FreshBounds(const m3World* world, m3PairScan* scan, int32_t shape)
 {
-    if (cache == NULL)
+    if (scan->filled[shape] == 0)
     {
-        return m3ShapeBounds(world, shape);
+        scan->bounds[shape] = m3ShapeBounds(world, shape);
+        scan->filled[shape] = 1;
     }
-    if (cacheValid[shape] == 0)
-    {
-        cache[shape] = m3ShapeBounds(world, shape);
-        cacheValid[shape] = 1;
-    }
-    return cache[shape];
+    return scan->bounds[shape];
 }
 
 // The pair rule every part that pairs shapes asks: no self pairs, no
@@ -124,8 +117,7 @@ void m3EmitPair(m3World* world, int32_t i, int32_t j)
 typedef struct m3QueryCtx
 {
     m3World* world;
-    m3Aabb3d* cache;     // per-step fresh bounds
-    uint8_t* cacheValid; // sleepers fill lazily on first hit
+    m3PairScan* scan;
     m3Aabb3d selfBounds;
     int32_t self;
 } m3QueryCtx;
@@ -165,7 +157,7 @@ M3_NODISCARD static bool QueryHit(int32_t other, void* context)
     // SUPERSET of the true fat overlaps. Re-test with fresh bounds so
     // the pair list equals the brute-force referee STRUCTURALLY, not
     // by luck.
-    m3Aabb3d fresh = FreshBounds(ctx->world, ctx->cache, ctx->cacheValid, other);
+    m3Aabb3d fresh = FreshBounds(ctx->world, ctx->scan, other);
     if (!m3BoundsOverlap(&ctx->selfBounds, &fresh))
     {
         return true;
@@ -174,28 +166,15 @@ M3_NODISCARD static bool QueryHit(int32_t other, void* context)
     return true;
 }
 
-// The direct tree pass: each awake shape queries the tree; the j > i
+// The direct tree pass: each shape that moves queries the tree; the j > i
 // rule emits every overlap exactly once. A static shape only ever
 // pairs hot with an awake one, which finds it from its side.
-static void QueryAwakeShapes(m3World* world, m3Aabb3d* cache, uint8_t* cacheValid)
+static void QueryMovingShapes(m3World* world, m3PairScan* scan)
 {
-    for (int32_t i = 0; i < world->shapes.shapePool.maxIndex; ++i)
+    for (int32_t k = 0; k < scan->movingCount; ++k)
     {
-        if (world->shapes.shapePool.alive[i] == 0 || world->broadphase.proxyIds[i] == M3_TREE_NULL)
-        {
-            continue;
-        }
-        if (world->bodies.types[world->shapes.shapeBody[i]] == (uint8_t)m3_staticBody ||
-            world->bodies.awake[world->shapes.shapeBody[i]] == 0)
-        {
-            continue; // a static or frozen shape discovers nothing new
-        }
-        m3QueryCtx ctx;
-        ctx.world = world;
-        ctx.cache = cache;
-        ctx.cacheValid = cacheValid;
-        ctx.selfBounds = FreshBounds(world, cache, cacheValid, i);
-        ctx.self = i;
+        int32_t i = scan->moving[k];
+        m3QueryCtx ctx = {world, scan, scan->bounds[i], i};
         m3TreeQuery(&world->broadphase.tree, ctx.selfBounds.lo, ctx.selfBounds.hi, QueryHit, &ctx);
     }
 }
@@ -233,6 +212,13 @@ M3_NODISCARD static bool CandidateHit(int32_t other, void* context)
     return true;
 }
 
+// The first shape from i on whose leaf has changed, or end.
+static int32_t NextMoved(const m3Broadphase* bp, int32_t i, int32_t end)
+{
+    const void* at = i < end ? memchr(bp->moved + i, 1, (size_t)(end - i)) : NULL;
+    return at != NULL ? (int32_t)((const uint8_t*)at - bp->moved) : end;
+}
+
 // Brings the candidate list up to date: every pair of tree leaves that
 // overlap, static-static aside. A leaf changes only when it moves, so
 // only pairs touching a moved leaf are dropped and requeried, and a
@@ -262,10 +248,10 @@ static int UpdateCandidates(m3World* world)
     }
     bp->candidateCount = kept;
     int fits = 1;
-    for (int32_t i = 0; i < maxShape && fits; ++i)
+    for (int32_t i = NextMoved(bp, 0, maxShape); i < maxShape && fits;
+         i = NextMoved(bp, i + 1, maxShape))
     {
-        if (bp->moved[i] == 0 || world->shapes.shapePool.alive[i] == 0 ||
-            bp->proxyIds[i] == M3_TREE_NULL)
+        if (world->shapes.shapePool.alive[i] == 0 || bp->proxyIds[i] == M3_TREE_NULL)
         {
             continue;
         }
@@ -285,16 +271,15 @@ static int UpdateCandidates(m3World* world)
 typedef struct CandidateTask
 {
     const m3World* world;
-    const m3Aabb3d* cache;
-    const uint8_t* cacheValid;
+    const m3PairScan* scan;
     uint8_t* emits; // per candidate
 } CandidateTask;
 
-// The bounds of a shape for a task, which fills no cache.
+// The bounds of a shape for a task, which fills none in.
 static m3Aabb3d SharedBounds(const CandidateTask* task, int32_t shape)
 {
-    return task->cache != NULL && task->cacheValid[shape] != 0 ? task->cache[shape]
-                                                               : m3ShapeBounds(task->world, shape);
+    return task->scan->filled[shape] != 0 ? task->scan->bounds[shape]
+                                          : m3ShapeBounds(task->world, shape);
 }
 
 // Marks the hot candidates whose fresh bounds overlap: the same pairs the
@@ -322,7 +307,7 @@ static void MarkCandidates(int32_t begin, int32_t end, void* context)
 
 // The same in one pass, for a world without the host's tasks or with little to
 // do, which keeps the bounds of a sleeping shape it had to make.
-static void EmitInOnePass(m3World* world, m3Aabb3d* cache, uint8_t* cacheValid)
+static void EmitInOnePass(m3World* world, m3PairScan* scan)
 {
     const m3Broadphase* bp = &world->broadphase;
     for (int32_t k = 0; k < bp->candidateCount; ++k)
@@ -334,8 +319,8 @@ static void EmitInOnePass(m3World* world, m3Aabb3d* cache, uint8_t* cacheValid)
         {
             continue;
         }
-        m3Aabb3d a = FreshBounds(world, cache, cacheValid, i);
-        m3Aabb3d b = FreshBounds(world, cache, cacheValid, j);
+        m3Aabb3d a = FreshBounds(world, scan, i);
+        m3Aabb3d b = FreshBounds(world, scan, j);
         if (m3BoundsOverlap(&a, &b) && m3PairAllowed(world, i, j))
         {
             m3PushPair(world, bp->candidateKeys[k]);
@@ -343,10 +328,10 @@ static void EmitInOnePass(m3World* world, m3Aabb3d* cache, uint8_t* cacheValid)
     }
 }
 
-static void EmitCandidates(m3World* world, m3Aabb3d* cache, uint8_t* cacheValid)
+static void EmitCandidates(m3World* world, m3PairScan* scan)
 {
     int32_t count = world->broadphase.candidateCount;
-    CandidateTask task = {world, cache, cacheValid, NULL};
+    CandidateTask task = {world, scan, NULL};
     const int32_t least = 256;
     if (world->enqueueTask != NULL && count > 4 * least)
     {
@@ -354,7 +339,7 @@ static void EmitCandidates(m3World* world, m3Aabb3d* cache, uint8_t* cacheValid)
     }
     if (task.emits == NULL)
     {
-        EmitInOnePass(world, cache, cacheValid);
+        EmitInOnePass(world, scan);
         return;
     }
     // Marked on the tasks, then added in their order.
@@ -368,69 +353,92 @@ static void EmitCandidates(m3World* world, m3Aabb3d* cache, uint8_t* cacheValid)
     }
 }
 
+// Marks the shapes of the tree that an awake body carries along, body by body,
+// then lists them in ascending order. What stands costs the marks alone, eight
+// at a time.
+static void ListMoving(const m3World* world, m3PairScan* scan)
+{
+    int32_t shapes = world->shapes.shapePool.maxIndex;
+    memset(scan->filled, 0, (size_t)shapes);
+    for (int32_t b = 0; b < world->bodies.bodyPool.maxIndex; ++b)
+    {
+        if (world->bodies.types[b] == (uint8_t)m3_staticBody || world->bodies.awake[b] == 0 ||
+            world->bodies.bodyPool.alive[b] == 0)
+        {
+            continue;
+        }
+        for (int32_t s = world->bodies.bodyShapeHead[b]; s != -1; s = world->shapes.shapeNext[s])
+        {
+            scan->filled[s] = world->broadphase.proxyIds[s] != M3_TREE_NULL ? 1 : 0;
+        }
+    }
+    int32_t count = 0;
+    for (int32_t at = 0; at < shapes; at += 8)
+    {
+        uint64_t marks = 0;
+        int32_t end = shapes - at < 8 ? shapes - at : 8;
+        memcpy(&marks, scan->filled + at, (size_t)end);
+        for (int32_t k = 0; marks != 0 && k < end; ++k)
+        {
+            scan->moving[count] = at + k;
+            count += scan->filled[at + k];
+        }
+    }
+    scan->movingCount = count;
+}
+
 typedef struct BoundsTask
 {
     const m3World* world;
-    m3Aabb3d* cache;
-    uint8_t* cacheValid;
+    m3PairScan* scan;
 } BoundsTask;
 
 static void BoundsRange(int32_t begin, int32_t end, void* context)
 {
     const BoundsTask* task = (const BoundsTask*)context;
-    const m3World* world = task->world;
-    for (int32_t i = begin; i < end; ++i)
+    for (int32_t k = begin; k < end; ++k)
     {
-        // A sleeping body's shape has not moved since its island froze: its
-        // bounds are made when something asks for them.
-        bool wanted = world->shapes.shapePool.alive[i] != 0 &&
-                      world->broadphase.proxyIds[i] != M3_TREE_NULL &&
-                      world->bodies.awake[world->shapes.shapeBody[i]] != 0;
-        task->cacheValid[i] = wanted ? 1 : 0;
-        if (wanted)
-        {
-            task->cache[i] = m3ShapeBounds(world, i);
-        }
+        int32_t shape = task->scan->moving[k];
+        task->scan->bounds[shape] = m3ShapeBounds(task->world, shape);
     }
 }
 
-void m3FillBounds(m3World* world, m3Aabb3d* cache, uint8_t* cacheValid)
+bool m3BeginPairScan(m3World* world, m3PairScan* scan)
 {
-    BoundsTask task = {world, cache, cacheValid};
     int32_t shapes = world->shapes.shapePool.maxIndex;
-    const int32_t least = 128;
-    if (world->enqueueTask != NULL && shapes > 4 * least)
+    int32_t room = shapes > 0 ? shapes : 1;
+    scan->bounds = (m3Aabb3d*)m3StackAlloc(&world->scratch, room * (int32_t)sizeof(m3Aabb3d));
+    scan->filled = (uint8_t*)m3StackAlloc(&world->scratch, room);
+    // One more: the list is written ahead of its count.
+    scan->moving = (int32_t*)m3StackAlloc(&world->scratch, (room + 1) * (int32_t)sizeof(int32_t));
+    if (scan->bounds == NULL || scan->filled == NULL || scan->moving == NULL)
     {
-        m3RunTasks(world, BoundsRange, &task, shapes, least);
+        return false;
+    }
+    ListMoving(world, scan);
+    BoundsTask task = {world, scan};
+    const int32_t least = 128;
+    if (world->enqueueTask != NULL && scan->movingCount > 4 * least)
+    {
+        m3RunTasks(world, BoundsRange, &task, scan->movingCount, least);
     }
     else
     {
-        BoundsRange(0, shapes, &task);
+        BoundsRange(0, scan->movingCount, &task);
     }
+    return true;
 }
 
-int64_t m3PairSearchScratchBytes(int32_t pairCapacity)
+int64_t m3PairSearchScratchBytes(int32_t shapeCapacity, int32_t pairCapacity)
 {
-    return m3StackBytes((int64_t)M3_CANDIDATES_PER_PAIR * pairCapacity, 1);
+    return m3StackBytes(shapeCapacity, (int64_t)sizeof(m3Aabb3d)) + m3StackBytes(shapeCapacity, 1) +
+           m3StackBytes((int64_t)shapeCapacity + 1, (int64_t)sizeof(int32_t)) +
+           m3StackBytes((int64_t)M3_CANDIDATES_PER_PAIR * pairCapacity, 1);
 }
 
-// Whether any body is awake and can move: without one no pair is hot.
-M3_NODISCARD static bool AnyMoves(const m3World* world)
+void m3FindTreePairs(m3World* world, m3PairScan* scan)
 {
-    for (int32_t b = 0; b < world->bodies.bodyPool.maxIndex; ++b)
-    {
-        if (world->bodies.awake[b] != 0 && world->bodies.types[b] != (uint8_t)m3_staticBody &&
-            world->bodies.bodyPool.alive[b] != 0)
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
-void m3FindTreePairs(m3World* world, m3Aabb3d* cache, uint8_t* cacheValid)
-{
-    if (!AnyMoves(world))
+    if (scan->movingCount == 0)
     {
         return; // the leaves that changed stay marked
     }
@@ -438,10 +446,10 @@ void m3FindTreePairs(m3World* world, m3Aabb3d* cache, uint8_t* cacheValid)
     // directly. Both yield the same pairs.
     if (UpdateCandidates(world))
     {
-        EmitCandidates(world, cache, cacheValid);
+        EmitCandidates(world, scan);
     }
     else
     {
-        QueryAwakeShapes(world, cache, cacheValid);
+        QueryMovingShapes(world, scan);
     }
 }

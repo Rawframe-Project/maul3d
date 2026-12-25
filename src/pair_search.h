@@ -57,12 +57,20 @@ static inline void m3PushPair(m3World* world, uint64_t key)
 
 void m3EmitPair(m3World* world, int32_t i, int32_t j);
 
-// The fresh bounds of every awake shape, and which are filled.
-void m3FillBounds(m3World* world, m3Aabb3d* cache, uint8_t* cacheValid);
+// What the search of one step works on, in the scratch.
+typedef struct m3PairScan
+{
+    m3Aabb3d* bounds;    // per shape, fresh, where filled says so
+    uint8_t* filled;     // per shape
+    int32_t* moving;     // the shapes of the tree on awake bodies that can move, ascending
+    int32_t movingCount; // which have their bounds from the start
+} m3PairScan;
 
-// Adds each hot pair of shapes in the tree whose fresh bounds overlap. cache
-// and cacheValid are m3FillBounds', or both null.
-void m3FindTreePairs(m3World* world, m3Aabb3d* cache, uint8_t* cacheValid);
-int64_t m3PairSearchScratchBytes(int32_t pairCapacity);
+// False on a short scratch, which the world's sizing rules out.
+M3_NODISCARD bool m3BeginPairScan(m3World* world, m3PairScan* scan);
+
+// Adds each hot pair of shapes in the tree whose fresh bounds overlap.
+void m3FindTreePairs(m3World* world, m3PairScan* scan);
+int64_t m3PairSearchScratchBytes(int32_t shapeCapacity, int32_t pairCapacity);
 
 #endif
