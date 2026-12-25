@@ -118,6 +118,7 @@ namespace Maul3D
         public float HitEventThreshold;
         public Allocator Allocator;
         public int FurtherCapacity;  // 0 = a quarter of the pairs (the default)
+        public int HullReserve;      // 0 = each hull slot with its first hull (the default)
     }
 
     [StructLayout(LayoutKind.Sequential)]

@@ -391,6 +391,16 @@ bool m3HullDataValid(const m3HullData* hull)
            rebuilt.center.z == hull->center.z;
 }
 
+bool m3ReserveHull(m3World* world, int32_t slot)
+{
+    if (world->hulls.hullData[slot] == NULL)
+    {
+        world->hulls.hullData[slot] =
+            (m3HullData*)m3AllocZeroed(&world->heap, (int64_t)sizeof(m3HullData));
+    }
+    return world->hulls.hullData[slot] != NULL;
+}
+
 int32_t m3InternHull(m3World* world, const m3HullData* data)
 {
     // Content dedupe in ascending slot order: identical hulls share
@@ -416,15 +426,10 @@ int32_t m3InternHull(m3World* world, const m3HullData* data)
     {
         return -1; // exhausted: loud at the caller
     }
-    if (world->hulls.hullData[index] == NULL)
+    if (!m3ReserveHull(world, index))
     {
-        world->hulls.hullData[index] =
-            (m3HullData*)m3AllocZeroed(&world->heap, (int64_t)sizeof(m3HullData));
-        if (world->hulls.hullData[index] == NULL)
-        {
-            m3IdPoolRewind(&world->hulls.hullPool, mark, index);
-            return -1;
-        }
+        m3IdPoolRewind(&world->hulls.hullPool, mark, index);
+        return -1;
     }
     *world->hulls.hullData[index] = *data;
     world->hulls.hullRefCounts[index] = 1;

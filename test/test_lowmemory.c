@@ -244,6 +244,54 @@ static void TestHullsIntoAFreshWorld(void)
     CHECK(budget.live == 0 && plenty.live == 0, "the worlds give the hulls' memory back");
 }
 
+// A reserve takes its hulls with the world, and boxes within it and a restore
+// of them ask for none; one more does.
+static void TestHullReserve(void)
+{
+    m3WorldDef wd = m3DefaultWorldDef();
+    wd.bodyCapacity = 8;
+    wd.shapeCapacity = 8;
+    Budget budget = {-1, 0};
+    wd.allocator = (m3Allocator){BudgetAlloc, BudgetFree, &budget};
+    m3World* world = NewWorld(&wd);
+    int32_t without = budget.live;
+    m3DestroyWorld(world);
+    wd.hullReserve = 3;
+    world = NewWorld(&wd);
+    int32_t with = budget.live;
+    CHECK(with == without + 3, "three hulls come with the world");
+    budget.left = 0;
+    m3BodyId boxes = AddBoxes(world, 3);
+    CHECK(m3World_GetCounters(world).hullCount == 3, "boxes of three sizes ask for nothing");
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3ShapeId fourth = m3_nullShapeId;
+    m3Vec3 half = {1.0f, 1.0f, 1.0f};
+    CHECK(m3CreateBoxShape(world, boxes, &sd, half, &fourth) == m3_errorCapacity,
+          "a fourth size does, and is refused");
+    budget.left = -1;
+    CHECK(m3CreateBoxShape(world, boxes, &sd, half, &fourth) == m3_success &&
+              budget.live == with + 1,
+          "and lands when there is memory");
+    // The reserve is no state: a world without one takes the snapshot.
+    int64_t size = 0;
+    uint8_t* bytes = TakeSnapshot(world, &size);
+    Budget plain = {-1, 0};
+    m3World* other = BudgetWorld(&plain);
+    CHECK(Restore(other, bytes, size) && m3World_Hash(other) == m3World_Hash(world),
+          "a snapshot lands in a world without the reserve");
+    free(bytes);
+    m3DestroyWorld(other);
+    m3DestroyWorld(world);
+    CHECK(budget.live == 0, "all of it goes back");
+    wd.hullReserve = -1;
+    CHECK(m3CreateWorld(&wd, &world) == m3_errorInvalid, "less than none is refused");
+    wd.hullReserve = 9;
+    CHECK(m3CreateWorld(&wd, &world) == m3_errorLimit, "and more than there are shapes");
+    wd.hullReserve = 8;
+    CHECK(m3CreateWorld(&wd, &world) == m3_success, "as many as there are shapes is not");
+    m3DestroyWorld(world);
+}
+
 // A shape without a hull does not pay for one. Equal hulls share theirs, and
 // what one leaves serves the next.
 static void TestMemoryOfHulls(void)
@@ -259,6 +307,7 @@ static void TestMemoryOfHulls(void)
         m3DestroyWorld(world);
     }
     CHECK(bytes[1] - bytes[0] < 1000LL * 1000, "a shape of the capacity is under a kilobyte");
+    TestHullReserve();
 
     Budget budget = {-1, 0};
     m3World* world = BudgetWorld(&budget);
@@ -552,6 +601,7 @@ static void TestWorldCreateUnderBudget(void)
     {
         Budget budget = {n, 0};
         m3WorldDef wd = m3DefaultWorldDef();
+        wd.hullReserve = 5;
         wd.allocator = (m3Allocator){BudgetAlloc, BudgetFree, &budget};
         m3World* world = NULL;
         result = m3CreateWorld(&wd, &world);
