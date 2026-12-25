@@ -738,7 +738,7 @@ int32_t m3HullShape_GetVertices(const m3World* world, m3ShapeId shape, m3Vec3* v
         m3ClearListOutput(verticesOut, capacity, sizeof(*verticesOut));
         return 0;
     }
-    const m3HullData* hull = &world->hulls.hullData[world->shapes.shapeHullIndex[slot]];
+    const m3HullData* hull = m3ShapeHull(world, slot);
     int32_t count = hull->vertexCount;
     for (int32_t i = 0; i < count && i < capacity; ++i)
     {

@@ -104,7 +104,9 @@ extern "C"
         // finds more keeps the pairs of the lowest shape indexes and
         // drops the rest for that step: the shapes of a dropped pair get
         // no contact and pass through each other. m3Counters.pairsDropped
-        // counts them; raise this when it grows.
+        // counts them; raise this when it grows. A pair takes 1.5 KB, so
+        // the default is 12 KB for each shape: set it lower for a world
+        // whose shapes mostly stand and never meet, as the trees of a wood.
         int32_t pairCapacity;
         m3EnqueueTaskFunction* enqueueTask; // both null = serial (the default)
         m3FinishTaskFunction* finishTask;
@@ -139,6 +141,14 @@ extern "C"
         // shape slots have theirs, the others keep their first manifold as
         // in 1.9, and m3Counters.furtherDropped counts what was left out.
         int32_t furtherCapacity;
+        // Hull slots that take their memory with the world, 5.8 KB each, up
+        // to shapeCapacity; 0, the default, takes a slot's with its first
+        // hull. Equal hulls, a box's among them, share a slot, and what a
+        // destroyed one leaves serves the next. A create of a box, or a
+        // restore, asks the allocator for a hull only beyond the most slots
+        // the world has held so far and this reserve: with shapeCapacity
+        // here it never does.
+        int32_t hullReserve;
     } m3WorldDef;
 
     /// The library's world defaults: gravity (0, -10, 0), 1024 bodies,
@@ -179,8 +189,8 @@ extern "C"
     ///         library's SIMD backend; m3_errorInvalid for a null def or
     ///         worldOut, a def m3DefaultWorldDef did not make, a body, shape,
     ///         mesh, joint, voxel, character, vehicle or soft body capacity of
-    ///         0 or less, a negative pairCapacity or furtherCapacity, only one
-    ///         of enqueueTask and finishTask, an allocator with only one of
+    ///         0 or less, a negative pairCapacity, furtherCapacity or
+    ///         hullReserve, only one of enqueueTask and finishTask, an allocator with only one of
     ///         alloc and free, a restitution or hit event threshold that is
     ///         negative or not
     ///         finite, a NaN gravity component, or a contact hertz, damping
@@ -188,7 +198,8 @@ extern "C"
     ///         positive or is NaN; m3_errorVersion for a def version other than
     ///         M3_ABI_VERSION; m3_errorLimit for a shapeCapacity past
     ///         M3_MAX_SHAPE_CAPACITY, a pairCapacity or furtherCapacity past
-    ///         M3_MAX_PAIR_CAPACITY, a voxelCapacity past M3_MAX_VOXEL_CAPACITY, a gravity
+    ///         M3_MAX_PAIR_CAPACITY, a hullReserve past shapeCapacity, a
+    ///         voxelCapacity past M3_MAX_VOXEL_CAPACITY, a gravity
     ///         component past M3_ACCEL_LIMIT, a contact hertz past M3_HERTZ_LIMIT, a damping ratio
     ///         past M3_RATIO_LIMIT, or a push speed or speed cap past M3_SPEED_LIMIT, infinities
     ///         included; m3_errorCapacity for a step scratch past 2 GiB or an allocator that
@@ -1497,7 +1508,8 @@ extern "C"
     /// snapshot-walked array), contentBytes is the live
     /// count-derived payload (mesh vertices/indices/flags, mesh BVH
     /// nodes, heightfield samples, the surface tree each voxel slot
-    /// takes with its first chunk), and the scratch numbers are the
+    /// takes with its first chunk, 5.8 KB for each slot that has held a
+    /// hull, which equal hulls share), and the scratch numbers are the
     /// step arena's capacity and last high-water mark. The step
     /// itself allocates nothing else.
     typedef struct m3MemoryUsage

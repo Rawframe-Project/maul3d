@@ -189,7 +189,7 @@ static int MassPropsOf(uint8_t type, const m3ShapeGeom* geom, const m3HullData* 
 static const m3HullData* ShapeHull(const m3World* world, int32_t s)
 {
     int32_t h = world->shapes.shapeHullIndex[s];
-    return h >= 0 ? &world->hulls.hullData[h] : NULL;
+    return h >= 0 ? world->hulls.hullData[h] : NULL;
 }
 
 // Whether every principal moment of a symmetric inertia is at least
@@ -356,7 +356,7 @@ static void BodyExtents(const m3World* world, int32_t bodyIndex, m3Vec3 bodyCent
         }
         else if (type == (uint8_t)m3_hullShape)
         {
-            const m3HullData* hull = &world->hulls.hullData[world->shapes.shapeHullIndex[s]];
+            const m3HullData* hull = m3ShapeHull(world, s);
             for (int32_t v = 0; v < hull->vertexCount; ++v)
             {
                 m3Vec3 d = m3Sub3(hull->vertices[v], center);

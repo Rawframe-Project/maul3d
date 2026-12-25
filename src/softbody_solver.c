@@ -300,7 +300,7 @@ static void SoftCollideParticle(m3World* world, int32_t k, int32_t shape, uint8_
         // the closest face projects out; inside pushes along the
         // least penetrated face. Edge and vertex regions round
         // slightly toward the face answer: documented.
-        const m3HullData* hull = &world->hulls.hullData[world->shapes.shapeHullIndex[shape]];
+        const m3HullData* hull = m3ShapeHull(world, shape);
         float best = -3.4e38f;
         int32_t bestFace = -1;
         for (int32_t f = 0; f < hull->faceCount; ++f)

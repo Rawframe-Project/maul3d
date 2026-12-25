@@ -464,7 +464,7 @@ static const m3StateArray s_state[] = {
     M3_STATE_ARRAY(shapes.planeShapes, int32_t, shape, 0),
     M3_STATE_ARRAY(broadphase.candidateKeys, uint64_t[M3_CANDIDATES_PER_PAIR], pair, 0),
     M3_STATE_ARRAY(broadphase.moved, uint8_t, shape, 0),
-    M3_STATE_ARRAY(hulls.hullData, m3HullData, shape, 0),
+    M3_STATE_ARRAY(hulls.hullData, m3HullData*, shape, 0),
     M3_STATE_ARRAY(heightFields.hfData, m3HeightFieldData, shape, 0),
     M3_STATE_ARRAY(meshes.meshData, m3MeshData, mesh, 0),
     M3_STATE_ARRAY(meshes.meshBvh, m3MeshBvh, mesh, 0),

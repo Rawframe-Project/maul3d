@@ -391,6 +391,16 @@ bool m3HullDataValid(const m3HullData* hull)
            rebuilt.center.z == hull->center.z;
 }
 
+bool m3ReserveHull(m3World* world, int32_t slot)
+{
+    if (world->hulls.hullData[slot] == NULL)
+    {
+        world->hulls.hullData[slot] =
+            (m3HullData*)m3AllocZeroed(&world->heap, (int64_t)sizeof(m3HullData));
+    }
+    return world->hulls.hullData[slot] != NULL;
+}
+
 int32_t m3InternHull(m3World* world, const m3HullData* data)
 {
     // Content dedupe in ascending slot order: identical hulls share
@@ -404,18 +414,24 @@ int32_t m3InternHull(m3World* world, const m3HullData* data)
         }
         // Hull data is padding-free, so equal bytes mean an equal hull.
         // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison)
-        if (memcmp(&world->hulls.hullData[i], data, sizeof(m3HullData)) == 0)
+        if (memcmp(world->hulls.hullData[i], data, sizeof(m3HullData)) == 0)
         {
             world->hulls.hullRefCounts[i] += 1;
             return i;
         }
     }
+    m3IdPoolMark mark = m3IdPoolMarkNow(&world->hulls.hullPool);
     int32_t index = m3IdPoolAlloc(&world->hulls.hullPool);
     if (index < 0)
     {
         return -1; // exhausted: loud at the caller
     }
-    world->hulls.hullData[index] = *data;
+    if (!m3ReserveHull(world, index))
+    {
+        m3IdPoolRewind(&world->hulls.hullPool, mark, index);
+        return -1;
+    }
+    *world->hulls.hullData[index] = *data;
     world->hulls.hullRefCounts[index] = 1;
     return index;
 }
@@ -429,7 +445,7 @@ void m3ReleaseHull(m3World* world, int32_t hullIndex)
     world->hulls.hullRefCounts[hullIndex] -= 1;
     if (world->hulls.hullRefCounts[hullIndex] == 0)
     {
-        memset(&world->hulls.hullData[hullIndex], 0, sizeof(m3HullData));
+        memset(world->hulls.hullData[hullIndex], 0, sizeof(m3HullData));
         m3IdPoolFree(&world->hulls.hullPool, hullIndex);
     }
 }

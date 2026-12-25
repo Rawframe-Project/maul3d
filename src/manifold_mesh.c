@@ -634,7 +634,7 @@ void m3CollideHeightFieldConvex(m3World* world, m3Manifold* fresh, int32_t hfSha
     m3Vec3 boundHi;
     if (otherType == (uint8_t)m3_hullShape)
     {
-        const m3HullData* hull = &world->hulls.hullData[world->shapes.shapeHullIndex[otherShape]];
+        const m3HullData* hull = m3ShapeHull(world, otherShape);
         boundLo = (m3Vec3){3.4e38f, 3.4e38f, 3.4e38f};
         boundHi = (m3Vec3){-3.4e38f, -3.4e38f, -3.4e38f};
         for (int32_t v = 0; v < hull->vertexCount; ++v)

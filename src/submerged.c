@@ -627,8 +627,7 @@ static M3_NOINLINE m3Result SubmergedWorker(const m3World* world, m3ShapeId shap
     }
     m3Transform xf = m3ShapeWorldTransform(world, slot);
     const m3ShapeGeom* geom = &world->shapes.shapeGeom[slot];
-    const m3HullData* hull =
-        isHull ? &world->hulls.hullData[world->shapes.shapeHullIndex[slot]] : NULL;
+    const m3HullData* hull = isHull ? m3ShapeHull(world, slot) : NULL;
     m3Pos3 p1 = Widen(geom->v);
     m3Pos3 p2 = type == (uint8_t)m3_capsuleShape ? Widen(geom->v2) : p1;
     m3Pos3 local = isHull ? Widen(hull->unitCom) : MulAdd(p1, 0.5, Sub(p2, p1));

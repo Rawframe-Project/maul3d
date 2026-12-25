@@ -32,7 +32,11 @@ M3_NODISCARD bool m3HullMassProperties(m3HullData* hull);
 // hull content to it.
 M3_NODISCARD bool m3HullDataValid(const m3HullData* hull);
 
-int32_t m3InternHull(m3World* world, const m3HullData* data); // -1 = pool exhausted
+// Gives a slot its memory if it has none; false when the allocator refuses.
+M3_NODISCARD bool m3ReserveHull(m3World* world, int32_t slot);
+
+// -1 when the pool is full or the allocator refuses the slot its memory.
+int32_t m3InternHull(m3World* world, const m3HullData* data);
 void m3ReleaseHull(m3World* world, int32_t hullIndex);
 
 #endif // MAUL3D_SRC_HULL_H

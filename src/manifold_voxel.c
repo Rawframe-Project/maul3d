@@ -749,7 +749,7 @@ void m3CollideVoxelConvex(m3World* world, m3Manifold* fresh, int32_t voxelShape,
     const m3HullData* otherHull = NULL;
     if (otherType == (uint8_t)m3_hullShape)
     {
-        otherHull = &world->hulls.hullData[world->shapes.shapeHullIndex[otherShape]];
+        otherHull = m3ShapeHull(world, otherShape);
         boundLo = (m3Vec3){3.4e38f, 3.4e38f, 3.4e38f};
         boundHi = (m3Vec3){-3.4e38f, -3.4e38f, -3.4e38f};
         for (int32_t v = 0; v < otherHull->vertexCount; ++v)

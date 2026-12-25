@@ -192,6 +192,141 @@ static void TestRestoreUnderBudget(void)
     m3DestroyWorld(world);
 }
 
+// Boxes of `kinds` different sizes, two of each, on one static body.
+static m3BodyId AddBoxes(m3World* world, int32_t kinds)
+{
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3BodyId body = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    for (int32_t i = 0; i < 2 * kinds; ++i)
+    {
+        NewBoxShape(world, body, &sd, (m3Vec3){0.25f + 0.125f * (float)(i % kinds), 0.25f, 0.25f});
+    }
+    return body;
+}
+
+// A world that has held no hull yet takes memory for each one a snapshot
+// brings.
+static void TestHullsIntoAFreshWorld(void)
+{
+    Budget plenty = {-1, 0};
+    m3World* source = BudgetWorld(&plenty);
+    AddBoxes(source, 3);
+    int64_t size = 0;
+    uint8_t* bytes = TakeSnapshot(source, &size);
+    Budget budget = {-1, 0};
+    m3World* world = BudgetWorld(&budget);
+    uint64_t hash = m3World_Hash(world);
+    int32_t before = budget.live;
+    bool refusedWhole = true;
+    int32_t refusals = 0;
+    m3Result result = m3_errorCapacity;
+    for (int32_t n = 0; n < 1000 && result != m3_success; ++n)
+    {
+        budget.left = n;
+        result = m3World_Restore(world, bytes, size);
+        budget.left = -1;
+        if (result != m3_success)
+        {
+            refusals += 1;
+            refusedWhole = refusedWhole && result == m3_errorCapacity &&
+                           m3World_Hash(world) == hash && budget.live == before;
+        }
+    }
+    CHECK(refusals > 3 && refusedWhole,
+          "a restore refused memory for a hull changes nothing and gives all of it back");
+    CHECK(result == m3_success && SnapshotIs(world, bytes, size), "with memory enough it lands");
+    CHECK(budget.live == before + 3, "with one block for each hull");
+    CHECK(Restore(world, bytes, size) && budget.live == before + 3, "which the next one uses");
+    free(bytes);
+    m3DestroyWorld(source);
+    m3DestroyWorld(world);
+    CHECK(budget.live == 0 && plenty.live == 0, "the worlds give the hulls' memory back");
+}
+
+// A reserve takes its hulls with the world, and boxes within it and a restore
+// of them ask for none; one more does.
+static void TestHullReserve(void)
+{
+    m3WorldDef wd = m3DefaultWorldDef();
+    wd.bodyCapacity = 8;
+    wd.shapeCapacity = 8;
+    Budget budget = {-1, 0};
+    wd.allocator = (m3Allocator){BudgetAlloc, BudgetFree, &budget};
+    m3World* world = NewWorld(&wd);
+    int32_t without = budget.live;
+    m3DestroyWorld(world);
+    wd.hullReserve = 3;
+    world = NewWorld(&wd);
+    int32_t with = budget.live;
+    CHECK(with == without + 3, "three hulls come with the world");
+    budget.left = 0;
+    m3BodyId boxes = AddBoxes(world, 3);
+    CHECK(m3World_GetCounters(world).hullCount == 3, "boxes of three sizes ask for nothing");
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3ShapeId fourth = m3_nullShapeId;
+    m3Vec3 half = {1.0f, 1.0f, 1.0f};
+    CHECK(m3CreateBoxShape(world, boxes, &sd, half, &fourth) == m3_errorCapacity,
+          "a fourth size does, and is refused");
+    budget.left = -1;
+    CHECK(m3CreateBoxShape(world, boxes, &sd, half, &fourth) == m3_success &&
+              budget.live == with + 1,
+          "and lands when there is memory");
+    // The reserve is no state: a world without one takes the snapshot.
+    int64_t size = 0;
+    uint8_t* bytes = TakeSnapshot(world, &size);
+    Budget plain = {-1, 0};
+    m3World* other = BudgetWorld(&plain);
+    CHECK(Restore(other, bytes, size) && m3World_Hash(other) == m3World_Hash(world),
+          "a snapshot lands in a world without the reserve");
+    free(bytes);
+    m3DestroyWorld(other);
+    m3DestroyWorld(world);
+    CHECK(budget.live == 0, "all of it goes back");
+    wd.hullReserve = -1;
+    CHECK(m3CreateWorld(&wd, &world) == m3_errorInvalid, "less than none is refused");
+    wd.hullReserve = 9;
+    CHECK(m3CreateWorld(&wd, &world) == m3_errorLimit, "and more than there are shapes");
+    wd.hullReserve = 8;
+    CHECK(m3CreateWorld(&wd, &world) == m3_success, "as many as there are shapes is not");
+    m3DestroyWorld(world);
+}
+
+// A shape without a hull does not pay for one. Equal hulls share theirs, and
+// what one leaves serves the next.
+static void TestMemoryOfHulls(void)
+{
+    int64_t bytes[2];
+    for (int32_t k = 0; k < 2; ++k)
+    {
+        m3WorldDef wd = m3DefaultWorldDef();
+        wd.shapeCapacity = 1000 + 1000 * k;
+        wd.pairCapacity = 1000;
+        m3World* world = NewWorld(&wd);
+        bytes[k] = m3World_GetMemoryUsage(world).persistentBytes;
+        m3DestroyWorld(world);
+    }
+    CHECK(bytes[1] - bytes[0] < 1000LL * 1000, "a shape of the capacity is under a kilobyte");
+    TestHullReserve();
+
+    Budget budget = {-1, 0};
+    m3World* world = BudgetWorld(&budget);
+    int32_t before = budget.live;
+    CHECK(m3World_GetMemoryUsage(world).contentBytes == 0, "a world begins without hulls");
+    m3BodyId boxes = AddBoxes(world, 3);
+    int64_t content = m3World_GetMemoryUsage(world).contentBytes;
+    CHECK(budget.live == before + 3 && content > 0 && content % 3 == 0,
+          "six boxes of three sizes hold three hulls");
+    DestroyBody(world, boxes);
+    budget.left = 0;
+    AddBoxes(world, 3);
+    budget.left = -1;
+    CHECK(m3World_GetMemoryUsage(world).contentBytes == content && budget.live == before + 3,
+          "boxes after them ask the allocator for nothing");
+    m3DestroyWorld(world);
+    CHECK(budget.live == 0, "and all of it goes back");
+}
+
 // A world with one static body, at x = 10 for the slab, and its shape
 // created with memory to spare when create is set.
 static m3World* CreateWorld(Budget* budget, bool slabNotFloor, bool create, m3BodyId* bodyOut)
@@ -466,6 +601,7 @@ static void TestWorldCreateUnderBudget(void)
     {
         Budget budget = {n, 0};
         m3WorldDef wd = m3DefaultWorldDef();
+        wd.hullReserve = 5;
         wd.allocator = (m3Allocator){BudgetAlloc, BudgetFree, &budget};
         m3World* world = NULL;
         result = m3CreateWorld(&wd, &world);
@@ -622,6 +758,8 @@ static void TestStepsNeverAllocate(void)
 int main(void)
 {
     TestRestoreUnderBudget();
+    TestHullsIntoAFreshWorld();
+    TestMemoryOfHulls();
     TestCreateUnderBudget();
     TestVoxelEditsUnderBudget();
     TestReplayUnderBudget();

@@ -38,7 +38,7 @@ m3MeshProbe m3MakeMeshProbe(const m3World* world, const m3Transform* xfM, int32_
     {
         // The hull kernel runs in the hull's frame: triangles go in,
         // results come back out.
-        probe.hull = &world->hulls.hullData[world->shapes.shapeHullIndex[otherShape]];
+        probe.hull = m3ShapeHull(world, otherShape);
         probe.qHull = (m3Quat){-probe.qRel.x, -probe.qRel.y, -probe.qRel.z, probe.qRel.w};
         probe.pHull = m3Neg3(m3InvRotateVec3(probe.qRel, probe.pRel));
         probe.radius = 0.0f;

@@ -13,6 +13,7 @@
 #include "cpu.h"
 #include "fpenv.h"
 #include "further.h"
+#include "hull.h"
 #include "journal.h"
 #include "misuse.h"
 #include "snapshot_walk.h"
@@ -68,6 +69,10 @@ static void FreeWorldContent(m3World* world)
     {
         m3MeshDataFree(&world->heap, &world->meshes.meshData[m]);
         m3MeshBvhFree(&world->heap, &world->meshes.meshBvh[m]);
+    }
+    for (int32_t h = 0; world->hulls.hullData != NULL && h < world->shapes.shapeCapacity; ++h)
+    {
+        m3Free(&world->heap, world->hulls.hullData[h]);
     }
     for (int32_t v = 0; world->voxels.voxelTrees != NULL && v < world->voxels.voxelCapacity; ++v)
     {
@@ -170,6 +175,7 @@ static m3Result CheckWorldDef(const m3WorldDef* def)
     result = m3BothChecks(result, m3CheckCount(def->shapeCapacity, M3_MAX_SHAPE_CAPACITY));
     result = m3BothChecks(result, m3CheckCount(def->pairCapacity, M3_MAX_PAIR_CAPACITY));
     result = m3BothChecks(result, m3CheckCount(def->furtherCapacity, M3_MAX_PAIR_CAPACITY));
+    result = m3BothChecks(result, m3CheckCount(def->hullReserve, def->shapeCapacity));
     result = m3BothChecks(result, m3CheckCount(def->voxelCapacity, M3_MAX_VOXEL_CAPACITY));
     result = m3BothChecks(result, m3GravityCheck(def->gravity));
     result = m3BothChecks(result, m3ContactTuningCheck(def->contactHertz, def->contactDampingRatio,
@@ -307,6 +313,17 @@ M3_NODISCARD static bool CreatePools(m3World* world)
            world->voxels.voxelStage != NULL;
 }
 
+// The first slots of the hull pool, which it hands out in ascending order.
+M3_NODISCARD static bool ReserveHulls(m3World* world, int32_t count)
+{
+    bool ok = true;
+    for (int32_t h = 0; h < count && ok; ++h)
+    {
+        ok = m3ReserveHull(world, h);
+    }
+    return ok;
+}
+
 static M3_NOINLINE m3Result CreateWorldWorker(const m3WorldDef* def, m3World** worldOut)
 {
     if (worldOut == NULL)
@@ -352,7 +369,7 @@ static M3_NOINLINE m3Result CreateWorldWorker(const m3WorldDef* def, m3World** w
     world->heap = heap;
     ApplyWorldDef(world, def);
     bool ok = m3StateAllocate(world);
-    ok = ok && CreatePools(world);
+    ok = ok && CreatePools(world) && ReserveHulls(world, def->hullReserve);
     if (!ok)
     {
         // Out of memory or an unrepresentable size: release what exists.

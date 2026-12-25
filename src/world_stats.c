@@ -52,6 +52,11 @@ static M3_NOINLINE m3MemoryUsage WorldGetMemoryUsageWorker(const m3World* world)
     {
         usage.contentBytes += world->voxels.voxelTrees[v] != NULL ? M3_VOXEL_TREE_BYTES : 0;
     }
+    for (int32_t h = 0; h < world->shapes.shapeCapacity; ++h)
+    {
+        usage.contentBytes +=
+            world->hulls.hullData[h] != NULL ? (int64_t)sizeof(m3HullData) : (int64_t)0;
+    }
     usage.contentBytes += world->contacts.furtherKeys != NULL ? m3FurtherBytes(world) : 0;
     usage.scratchCapacity = world->scratch.capacity;
     usage.scratchPeak = world->lastScratchPeak;

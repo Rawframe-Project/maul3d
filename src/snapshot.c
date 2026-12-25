@@ -339,6 +339,15 @@ M3_NODISCARD static m3Result MeshEdgesFit(m3World* world, const uint8_t* raw, in
     return m3_success;
 }
 
+// What follows the four counts of a hull slot that holds one.
+static int64_t HullContentBytes(int32_t vertices, int32_t faces, int32_t indices, int32_t edges)
+{
+    return 4 + 2LL * (int64_t)sizeof(m3Vec3) + (int64_t)sizeof(m3Mat3) +
+           (int64_t)vertices * (int64_t)sizeof(m3Vec3) +
+           (int64_t)faces * ((int64_t)sizeof(m3Vec3) + 4 + 1 + 2) + (int64_t)indices +
+           (int64_t)edges * (int64_t)sizeof(m3HullHalfEdge);
+}
+
 static int64_t HullTailEnd(const m3World* world, const uint8_t* raw, int64_t size, int64_t cursor)
 {
     // The hull tail: same pre-validation, four counts per
@@ -366,10 +375,7 @@ static int64_t HullTailEnd(const m3World* world, const uint8_t* raw, int64_t siz
         }
         if (vc > 0)
         {
-            int64_t content = 4 + 2LL * (int64_t)sizeof(m3Vec3) + (int64_t)sizeof(m3Mat3) +
-                              (int64_t)vc * (int64_t)sizeof(m3Vec3) +
-                              (int64_t)fc * ((int64_t)sizeof(m3Vec3) + 4 + 1 + 2) + (int64_t)ic +
-                              (int64_t)ec * (int64_t)sizeof(m3HullHalfEdge);
+            int64_t content = HullContentBytes(vc, fc, ic, ec);
             if (size - cursor < content)
             {
                 return -1;
@@ -554,6 +560,7 @@ static void FreeStageArrays(m3World* world, m3RestoreStage* stage)
     m3Free(&world->heap, stage->meshBvhs);
     m3Free(&world->heap, stage->heightFields);
     m3Free(&world->heap, (void*)stage->voxelTrees);
+    m3Free(&world->heap, (void*)stage->hulls);
     memset(stage, 0, sizeof(*stage));
 }
 
@@ -575,6 +582,10 @@ void m3RestoreDrop(m3World* world, m3RestoreStage* stage)
     for (int32_t v = 0; stage->voxelTrees != NULL && v < world->voxels.voxelCapacity; ++v)
     {
         m3Free(heap, stage->voxelTrees[v]);
+    }
+    for (int32_t h = 0; stage->hulls != NULL && h < world->shapes.shapeCapacity; ++h)
+    {
+        m3Free(heap, stage->hulls[h]);
     }
     FreeStageArrays(world, stage);
 }
@@ -612,6 +623,32 @@ M3_NODISCARD static bool VoxelSurfacesFit(m3World* world, const uint8_t* raw)
     return true;
 }
 
+// Takes the memory for every hull whose slot in the world has none.
+M3_NODISCARD static bool StageHulls(m3World* world, const uint8_t* raw, m3RestoreStage* stage)
+{
+    int64_t cursor = stage->hullCursor;
+    for (int32_t h = 0; h < world->shapes.shapeCapacity; ++h)
+    {
+        int32_t counts[4];
+        memcpy(counts, raw + cursor, sizeof(counts));
+        cursor += (int64_t)sizeof(counts);
+        if (counts[0] == 0)
+        {
+            continue;
+        }
+        cursor += HullContentBytes(counts[0], counts[1], counts[2], counts[3]);
+        if (stage->hulls != NULL && world->hulls.hullData[h] == NULL)
+        {
+            stage->hulls[h] = (m3HullData*)m3AllocZeroed(&world->heap, (int64_t)sizeof(m3HullData));
+            if (stage->hulls[h] == NULL)
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 // Fills the stage from a buffer whose every byte has been checked, so a
 // false return means only that the allocator refused.
 M3_NODISCARD static bool PrepareRestore(m3World* world, const uint8_t* raw, int64_t size,
@@ -626,7 +663,8 @@ M3_NODISCARD static bool PrepareRestore(m3World* world, const uint8_t* raw, int6
         !StageArray(heap, (void**)&stage->meshBvhs, meshCap, (int32_t)sizeof(m3MeshBvh)) ||
         !StageArray(heap, (void**)&stage->heightFields, shapeCap,
                     (int32_t)sizeof(m3HeightFieldData)) ||
-        !StageArray(heap, (void**)&stage->voxelTrees, voxelCap, (int32_t)sizeof(void*)))
+        !StageArray(heap, (void**)&stage->voxelTrees, voxelCap, (int32_t)sizeof(void*)) ||
+        !StageArray(heap, (void**)&stage->hulls, shapeCap, (int32_t)sizeof(m3HullData*)))
     {
         return false;
     }
@@ -640,6 +678,10 @@ M3_NODISCARD static bool PrepareRestore(m3World* world, const uint8_t* raw, int6
     }
     stage->hullCursor = walk.cursor;
     walk.cursor = HullTailEnd(world, raw, size, stage->hullCursor);
+    if (!StageHulls(world, raw, stage))
+    {
+        return false;
+    }
     for (int32_t h = 0; h < shapeCap; ++h)
     {
         if (!m3WalkHeightField(heap, &walk, &stage->heightFields[h]))
@@ -698,6 +740,21 @@ static void CommitFurther(m3World* world, const uint8_t* table)
     }
 }
 
+static void LandHulls(m3World* world, const m3RestoreStage* stage)
+{
+    m3Walk walk = {NULL, stage->data, m3_walkRead, stage->hullCursor};
+    for (int32_t i = 0; i < world->shapes.shapeCapacity; ++i)
+    {
+        if (stage->hulls != NULL && stage->hulls[i] != NULL)
+        {
+            world->hulls.hullData[i] = stage->hulls[i]; // the slot had none
+        }
+        bool landed = m3WalkHullSlot(&walk, world->hulls.hullData[i]);
+        M3_ASSERT(landed); // the counts were checked before the stage
+        (void)landed;
+    }
+}
+
 // Lands the checked buffer and the whole stage; allocates nothing. The
 // frozen-pair buffer came from a pair list the restore replaced, so the
 // next update requeries the whole tree. Mesh BVHs and voxel surfaces are
@@ -710,13 +767,7 @@ void m3RestoreCommit(m3World* world, m3RestoreStage* stage)
     m3Heap* heap = &world->heap;
     ClearEvents(world);
     m3StateWalk(world, NULL, raw + M3_SNAPSHOT_HEADER_BYTES, 1);
-    m3Walk walk = {NULL, raw, m3_walkRead, stage->hullCursor};
-    for (int32_t i = 0; i < world->shapes.shapeCapacity; ++i)
-    {
-        bool landed = m3WalkHull(&walk, &world->hulls.hullData[i]);
-        M3_ASSERT(landed); // the counts were checked before the stage
-        (void)landed;
-    }
+    LandHulls(world, stage);
     // Mass, center, inertia and extents are a function of each body's
     // type and shapes, rebuilt by the function every change to those
     // calls, so they match the source world's bit for bit.
