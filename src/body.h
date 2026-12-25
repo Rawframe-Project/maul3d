@@ -36,6 +36,7 @@ m3Result m3BodyParamCheck(int32_t param, float value);
 M3_NODISCARD bool m3SleepThresholdValid(float threshold);
 
 void m3ApplyForceInternal(m3World* world, int32_t index, m3Vec3 force);
+void m3ApplyForceKeepAsleepInternal(m3World* world, int32_t index, m3Vec3 force);
 
 void m3SetTransformInternal(m3World* world, int32_t index, m3Transform pose);
 

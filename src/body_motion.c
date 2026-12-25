@@ -32,9 +32,14 @@ static void ForceWake(m3World* world, int32_t index, m3Vec3 a, m3Vec3 b)
     }
 }
 
-void m3ApplyForceInternal(m3World* world, int32_t index, m3Vec3 force)
+void m3ApplyForceKeepAsleepInternal(m3World* world, int32_t index, m3Vec3 force)
 {
     world->bodies.bodyForce[index] = m3Add3(world->bodies.bodyForce[index], force);
+}
+
+void m3ApplyForceInternal(m3World* world, int32_t index, m3Vec3 force)
+{
+    m3ApplyForceKeepAsleepInternal(world, index, force);
     ForceWake(world, index, force, (m3Vec3){0.0f, 0.0f, 0.0f});
 }
 
@@ -198,7 +203,7 @@ void m3SetAngularVelocityInternal(m3World* world, int32_t index, m3Vec3 velocity
     world->bodies.angularVelocities[index] = velocity;
 }
 
-static M3_NOINLINE void BodyApplyForceWorker(m3World* world, m3BodyId body, m3Vec3 force)
+static M3_NOINLINE void BodyApplyForceWorker(m3World* world, m3BodyId body, m3Vec3 force, bool wake)
 {
     if (m3WorldBusy(world))
     {
@@ -215,21 +220,40 @@ static M3_NOINLINE void BodyApplyForceWorker(m3World* world, m3BodyId body, m3Ve
         m3Refuse(world, m3_errorInvalid);
         return;
     }
+    if (!wake && world->bodies.awake[index] == 0)
+    {
+        return; // taken, and nothing to do: no misuse and no record
+    }
     if (world->recorder.journalActive != 0)
     {
         m3OpBodyVector record;
         memset(&record, 0, sizeof(record));
         record.id = body;
         record.v = force;
-        m3JournalRecord(world, m3_opApplyForce, &record, (int32_t)sizeof(record));
+        m3JournalRecord(world, wake ? m3_opApplyForce : m3_opApplyForceKeepAsleep, &record,
+                        (int32_t)sizeof(record));
     }
-    m3ApplyForceInternal(world, index, force);
+    if (wake)
+    {
+        m3ApplyForceInternal(world, index, force);
+    }
+    else
+    {
+        m3ApplyForceKeepAsleepInternal(world, index, force);
+    }
 }
 
 void m3Body_ApplyForce(m3World* world, m3BodyId body, m3Vec3 force)
 {
     uint64_t env = m3FloatEnvEnter();
-    BodyApplyForceWorker(world, body, force);
+    BodyApplyForceWorker(world, body, force, true);
+    m3FloatEnvLeave(env);
+}
+
+void m3Body_ApplyForceKeepAsleep(m3World* world, m3BodyId body, m3Vec3 force)
+{
+    uint64_t env = m3FloatEnvEnter();
+    BodyApplyForceWorker(world, body, force, false);
     m3FloatEnvLeave(env);
 }
 

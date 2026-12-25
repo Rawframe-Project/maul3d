@@ -165,13 +165,18 @@ it.
   beside gravity, over every substep; the step then clears them. They
   are part of a snapshot, so a snapshot taken between a force and its
   step replays the same motion.
+- `m3Body_ApplyForceKeepAsleep` is for a force that acts in every step, as
+  a wind, a conveyor or a magnet: it wakes nothing and keeps nothing awake.
+  An awake body takes it as it takes `m3Body_ApplyForce`, and falls asleep
+  once it rests. A sleeping body takes nothing, so wake it with
+  `m3Body_SetAwake` when the force becomes strong enough to move it.
 - `m3Body_ApplyLinearImpulse`, `m3Body_ApplyAngularImpulse` and
   `m3Body_ApplyLinearImpulseAtPoint` change the velocity at once.
 - `m3Body_SetLinearVelocity` and `m3Body_SetAngularVelocity` set it.
 
 A point is given in world space; the arm runs from the centre of mass.
 Only dynamic bodies take forces and impulses, and anything that is not
-zero wakes the body. A disabled body takes no force or torque, since the
+zero wakes the body, except through `m3Body_ApplyForceKeepAsleep`. A disabled body takes no force or torque, since the
 step does not move it, and a body that stops moving before the step,
 turned static or kinematic, put to sleep or disabled, drops the force
 and torque it held. An impulse whose result would pass 1e5 m/s or
