@@ -58,19 +58,44 @@ static void KeepHit(m3ShapeCastContext* ctx, int32_t shape, float fraction, m3Ve
     ctx->bestShape = shape;
 }
 
+// The farthest point of a proxy from its origin.
+static float Farthest(const m3DistanceProxy* proxy)
+{
+    float farthest = 0.0f;
+    for (int32_t i = 0; i < proxy->count; ++i)
+    {
+        farthest = m3MaxF(farthest, m3Length3(proxy->points[i]));
+    }
+    return farthest;
+}
+
+// Whether every product of the search by distance stays finite. An infinite
+// one can pass there for an overlap. Its simplex has edges up to twice the two
+// shapes' sizes and corners as far off as they lie apart, and its largest
+// products are the squares of an edge's length to the fourth times a corner's
+// distance (a triangle's height, over its area) and a corner's distance cubed
+// (the volumes a tetrahedron forms with the origin).
+M3_NODISCARD static bool DistanceInRange(const m3TOIInput* input)
+{
+    float size = Farthest(&input->proxyA) + Farthest(&input->proxyB);
+    float away = size + m3Length3(m3Sub3(input->sweepB.c1, input->sweepA.c1)) +
+                 m3Length3(m3Sub3(input->sweepB.c2, input->sweepB.c1));
+    float edge = 16.0f * m3MaxF(size * size, 1.0f);
+    float span = 16.0f * away * away;
+    return m3FiniteF(edge * edge * span) && m3FiniteF(4.0f * span * away);
+}
+
 // When the cast meets one convex piece. Against a face hundreds of times the
 // cast's size the ray cast can circle in its rounding and end without an
-// answer; the slower search by distance then has one. The cast of a character
-// in a step (the only one that ignores a body) goes without it, so that the
-// step computes what it did: it takes it with the next solver revision. Nor
-// does a cast so large that the squares of its lengths overflow, twice its
-// size across: the search by distance would take an infinite gap for an
-// overlap.
+// answer; the slower search by distance then has one, but for sizes out of its
+// range, which miss as they did. The cast of a character in a step (the only
+// one that ignores a body) goes without it, so that the step computes what it
+// did: it takes it with the next solver revision.
 static m3TOIOutput PieceTime(const m3ShapeCastContext* ctx, const m3TOIInput* input, bool box)
 {
     m3TOIOutput out = m3CastTimeOfImpact(input, box);
-    bool again = ctx->ignoreBody < 0 && m3FiniteF(16.0f * ctx->reach * ctx->reach);
-    return out.state == m3_toiStateFailed && again ? m3TimeOfImpact(input) : out;
+    bool again = out.state == m3_toiStateFailed && ctx->ignoreBody < 0 && DistanceInRange(input);
+    return again ? m3TimeOfImpact(input) : out;
 }
 
 // A cast against a static surface's pieces: its triangles, or a voxel

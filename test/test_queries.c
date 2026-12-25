@@ -1133,6 +1133,17 @@ static void TestGenericCasts(void)
             found;
         CHECK(!found, "a cast that lies that far off misses");
     }
+    // Of these the areas or the volumes overflow, and not the lengths: a
+    // triangle that passes over the box, larger and larger.
+    static const float spans[5] = {1.0e6f, 1.0e8f, 1.0e10f, 1.0e13f, 1.0e18f};
+    for (int32_t i = 0; i < 5; ++i)
+    {
+        m3Vec3 plate[3] = {
+            {spans[i], 5.0f, 0.0f}, {-spans[i], 5.0f, spans[i]}, {-spans[i], 5.0f, -spans[i]}};
+        found = m3World_CastHullClosest(world, (m3Pos3){0.0, 0.0, 0.0}, plate, 3,
+                                        (m3Vec3){0.0f, -2.0f, 0.0f}, m3DefaultQueryFilter(), &hit);
+        CHECK(!found, "a wide plate that ends above the box misses it");
+    }
     found = m3World_CastRayClosest(world, (m3Pos3){0.0, 4.0, 0.0}, (m3Vec3){0.0f, -1.0e30f, 0.0f},
                                    m3DefaultQueryFilter(), &hit);
     CHECK(!found, "a planetary ray misses by contract");
