@@ -46,6 +46,18 @@ static void KeepHit(m3ShapeCastContext* ctx, int32_t shape, float fraction, m3Ve
     ctx->bestShape = shape;
 }
 
+// When the cast meets one convex piece. Against a face hundreds of times the
+// cast's size the ray cast can circle in its rounding and end without an
+// answer; the slower search by distance then has one. The cast of a character
+// in a step (the only one that ignores a body) goes without it, so that the
+// step computes what it did: it takes it with the next solver revision.
+static m3TOIOutput PieceTime(const m3ShapeCastContext* ctx, const m3TOIInput* input, bool box)
+{
+    m3TOIOutput out = m3CastTimeOfImpact(input, box);
+    bool query = ctx->ignoreBody < 0;
+    return out.state == m3_toiStateFailed && query ? m3TimeOfImpact(input) : out;
+}
+
 // A cast against a static surface's pieces: its triangles, or a voxel
 // chunk's boxes. The sweeps of the surface and of the cast are relative
 // to the cast's start, and the cast's path is kept in the surface's frame
@@ -134,7 +146,7 @@ static void CastPiece(SurfaceCast* sc, const m3Vec3* points, int32_t count, m3Ve
     input.sweepA = sc->surface;
     input.sweepB = sc->cast;
     input.maxFraction = ctx->best.hit ? ctx->best.fraction : 1.0f;
-    m3TOIOutput out = m3CastTimeOfImpact(&input, m3ProxyIsBox(&input.proxyA));
+    m3TOIOutput out = PieceTime(ctx, &input, m3ProxyIsBox(&input.proxyA));
     if (out.state == m3_toiStateHit &&
         (!ctx->best.hit || out.fraction < ctx->best.fraction ||
          (out.fraction == ctx->best.fraction && shape < ctx->bestShape)))
@@ -320,7 +332,7 @@ static void CastConvexTarget(m3ShapeCastContext* ctx, int32_t shape)
     input.sweepB.q2 = m3MakeIdentityQuat();
     input.maxFraction = maxFraction;
 
-    m3TOIOutput out = m3CastTimeOfImpact(&input, box);
+    m3TOIOutput out = PieceTime(ctx, &input, box);
     if (out.state == m3_toiStateHit &&
         (!ctx->best.hit || out.fraction < ctx->best.fraction ||
          (out.fraction == ctx->best.fraction && shape < ctx->bestShape)))

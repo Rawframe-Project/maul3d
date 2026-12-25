@@ -1780,6 +1780,94 @@ static void TestOverlapsSkipHiddenPlanes(void)
     m3DestroyWorld(world);
 }
 
+// A number from 0 to 1, the same on every run.
+static double NextShare(uint32_t* state)
+{
+    *state = *state * 1664525u + 1013904223u;
+    return (double)(*state >> 8) / 16777216.0;
+}
+
+static m3Quat NextTurn(uint32_t* state)
+{
+    float v[4];
+    float length = 0.0f;
+    for (int32_t k = 0; k < 4; ++k)
+    {
+        v[k] = (float)(2.0 * NextShare(state) - 1.0) + 0.001f;
+        length += v[k] * v[k];
+    }
+    length = 1.0f / sqrtf(length);
+    return (m3Quat){v[0] * length, v[1] * length, v[2] * length, v[3] * length};
+}
+
+// A drum of 32 points, 0.6 m wide and 0.8 m tall, and a box as 8, turned:
+// how many points, and in low how far the lowest lies below the base.
+static int32_t TurnedPoints(bool drum, m3Quat turn, m3Vec3 points[32], float* low)
+{
+    int32_t count = drum ? 32 : 8;
+    *low = 0.0f;
+    for (int32_t i = 0; i < count; ++i)
+    {
+        float angle = 0.3926991f * (float)(i / 2);
+        m3Vec3 p = drum
+                       ? (m3Vec3){0.3f * cosf(angle), i % 2 != 0 ? 0.4f : -0.4f, 0.3f * sinf(angle)}
+                       : (m3Vec3){(i & 1) != 0 ? 0.3f : -0.3f, (i & 2) != 0 ? 0.2f : -0.2f,
+                                  (i & 4) != 0 ? 0.25f : -0.25f};
+        points[i] = m3RotateVec3(turn, p);
+        *low = points[i].y < *low ? points[i].y : *low;
+    }
+    return count;
+}
+
+// Casts straight down at a floor 200 m wide: every one hits it, where it is.
+// The search for the moment of contact could circle there without an end, and
+// the cast called that a miss.
+static void TestCastsAtAWideFloor(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.rotation = (m3Quat){0.0f, 0.3826834f, 0.0f, 0.9238795f};
+    m3ShapeDef sd = m3DefaultShapeDef();
+    NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){100.0f, 0.5f, 100.0f});
+    const m3Vec3 down = {0.0f, -4.0f, 0.0f};
+    uint32_t state = 20260708u;
+    int32_t missed[3] = {0, 0, 0};
+    int32_t wrong = 0;
+    for (int32_t i = 0; i < 18000; ++i)
+    {
+        int32_t kind = i % 3; // a box, a drum, a capsule
+        m3Quat turn = NextTurn(&state);
+        m3Pos3 at = {80.0 * NextShare(&state) - 40.0, 1.5 + 2.0 * NextShare(&state),
+                     80.0 * NextShare(&state) - 40.0};
+        m3Vec3 points[32];
+        float low;
+        m3CastHit hit;
+        bool found;
+        if (kind == 2)
+        {
+            m3Vec3 end = m3RotateVec3(turn, (m3Vec3){0.0f, 0.3f, 0.0f});
+            low = -fabsf(end.y) - 0.25f;
+            found = m3World_CastCapsuleClosest(world, at, end, m3Neg3(end), 0.25f, down,
+                                               m3DefaultQueryFilter(), &hit);
+        }
+        else
+        {
+            int32_t count = TurnedPoints(kind == 1, turn, points, &low);
+            found = m3World_CastHullClosest(world, at, points, count, down, m3DefaultQueryFilter(),
+                                            &hit);
+        }
+        double gap = at.y + (double)low - 0.5 - 4.0 * (double)hit.fraction;
+        missed[kind] += found ? 0 : 1;
+        wrong += found && (gap > 0.02 || gap < -0.02) ? 1 : 0;
+    }
+    CHECK(missed[0] == 0, "every box finds the floor");
+    CHECK(missed[1] == 0, "every drum does");
+    CHECK(missed[2] == 0, "and every capsule");
+    CHECK(wrong == 0, "within two centimetres of where it is");
+    m3DestroyWorld(world);
+}
+
 int main(void)
 {
     TestOverlapBeyondTwoHundredFiftySix();
@@ -1809,6 +1897,7 @@ int main(void)
     TestFarRaysKeepTheirNormal();
     TestDiagonalFarRaysKeepTheirNormal();
     TestOverlapAabbRefusesInvertedBox();
+    TestCastsAtAWideFloor();
     if (s_failures == 0)
     {
         printf("test_queries: all checks passed\n");
