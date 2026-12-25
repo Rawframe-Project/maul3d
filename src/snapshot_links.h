@@ -8,12 +8,13 @@
 #define MAUL3D_SRC_SNAPSHOT_LINKS_H
 
 #include "world_internal.h"
+#include "world_state.h"
 
-// Checks the links and cross-references of the incoming fixed prefix in
-// (the bytes after the header), whose blocks m3StateValidate has passed:
+// Checks the links and cross-references of the incoming blocks in (the
+// bytes after the header), whose values m3StateValidate has passed:
 // m3_success, m3_errorInvalid for a structure the engine could not have
 // written, or m3_errorCapacity when the allocator refuses the scratch.
 // Reads only; nothing lands.
-m3Result m3SnapshotLinksCheck(m3World* world, const uint8_t* in);
+m3Result m3SnapshotLinksCheck(m3World* world, const m3StateLayout* layout, const uint8_t* in);
 
 #endif // MAUL3D_SRC_SNAPSHOT_LINKS_H

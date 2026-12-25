@@ -334,7 +334,7 @@ static void TestWheelTargetKeepsSteering(void)
     }
     CHECK(fabsf(m3WheelJoint_GetSteeringAngle(world, wheel) - 0.5f) < 0.05f,
           "a wheel given a translation target still steers");
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* snapshot = (uint8_t*)malloc((size_t)size);
     int64_t bytes = Snapshot(world, snapshot, size);
     m3World* restored = NewWorld(&wd);

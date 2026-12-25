@@ -191,6 +191,13 @@ static void TestHeldByBothSides(void)
     }
 }
 
+// The snapshot of one world into another.
+static bool HandOver(const m3World* from, m3World* to, void* bytes, int64_t room)
+{
+    int64_t size = Snapshot(from, bytes, room);
+    return size > 0 && Restore(to, bytes, size);
+}
+
 // Twins: serial, with the tasks run backward, and one restored before
 // every step into another world, with sleepers and without, go on to the same bits.
 static void TestTwins(void)
@@ -203,13 +210,13 @@ static void TestTwins(void)
         m3World* tasks = Dropped((Ground)g, backward, bodies);
         m3World* moved = Dropped((Ground)g, s_plenty, bodies);
         m3World* spare = Dropped((Ground)g, backward, bodies);
-        int64_t size = m3World_GetSnapshotSize(serial);
-        void* bytes = malloc((size_t)size);
+        int64_t room = m3World_GetSnapshotSize(serial);
+        void* bytes = malloc((size_t)room);
         bool same = bytes != NULL;
         int32_t most = 0;
         for (int32_t i = 0; i < 100 && same; ++i)
         {
-            same = Snapshot(moved, bytes, size) == size && Restore(spare, bytes, size);
+            same = HandOver(moved, spare, bytes, room);
             m3World* next = spare;
             spare = moved;
             moved = next;
@@ -250,8 +257,8 @@ static void TestNoRoom(void)
         backward.backward = true;
         m3World* world = Dropped((Ground)r, rooms[r], bodies);
         m3World* twin = Dropped((Ground)r, backward, bodies);
-        int64_t size = m3World_GetSnapshotSize(world);
-        void* bytes = malloc((size_t)size);
+        int64_t room = m3World_GetSnapshotSize(world);
+        void* bytes = malloc((size_t)room);
         bool same = bytes != NULL;
         bool within = true;
         for (int32_t i = 0; i < 100 && same; ++i)
@@ -264,7 +271,7 @@ static void TestNoRoom(void)
                      c->furtherCount + c->pairCount <= c->pairCapacity;
             if (i % 30 == 29)
             {
-                same = same && Snapshot(world, bytes, size) == size && Restore(twin, bytes, size);
+                same = same && HandOver(world, twin, bytes, room);
             }
         }
         CHECK(same, "the twins agree without room");
@@ -291,8 +298,8 @@ static void TestChangesBetweenSteps(void)
         m3BodyId bodies[BODIES];
         m3World* world = Dropped((Ground)g, s_plenty, bodies);
         m3World* twin = Dropped((Ground)g, s_plenty, bodies);
-        int64_t size = m3World_GetSnapshotSize(world);
-        void* bytes = malloc((size_t)size);
+        int64_t room = m3World_GetSnapshotSize(world);
+        void* bytes = malloc((size_t)room);
         bool same = bytes != NULL;
         StepN(world, 60);
         for (int32_t i = 0; i < BODIES && same; ++i)
@@ -323,7 +330,7 @@ static void TestChangesBetweenSteps(void)
                 DestroyShape(world, shape);
                 break;
             }
-            same = Snapshot(world, bytes, size) == size && Restore(twin, bytes, size);
+            same = HandOver(world, twin, bytes, room);
             StepN(world, 1);
             StepN(twin, 1);
             same = same && m3World_Hash(world) == m3World_Hash(twin);
@@ -511,8 +518,8 @@ static void TestKerbBeforeWall(void)
     m3BodyId ball = NewBody(world, &bd);
     m3Sphere round = {{0.0f, 0.0f, 0.0f}, 0.1f};
     NewSphereShape(world, ball, &sd, &round);
-    int64_t size = m3World_GetSnapshotSize(world);
-    void* bytes = malloc((size_t)size);
+    int64_t room = m3World_GetSnapshotSize(world);
+    void* bytes = malloc((size_t)room);
     bool taken = bytes != NULL;
     bool same = true;
     int32_t both = 0;
@@ -527,7 +534,7 @@ static void TestKerbBeforeWall(void)
         {
             StepN(world, 1);
             both += world->contacts.furtherCount > 0 ? 1 : 0;
-            taken = Snapshot(world, bytes, size) == size && Restore(twin, bytes, size);
+            taken = HandOver(world, twin, bytes, room);
             same = m3World_Hash(world) == m3World_Hash(twin);
         }
     }
@@ -577,8 +584,8 @@ static void TestTurnsApartOnTheWay(void)
     m3BodyId body = NewBody(world, &bd);
     m3Capsule round = {{0.0f, 0.0f, -0.3f}, {0.0f, 0.0f, 0.3f}, 0.1f};
     NewCapsuleShape(world, body, &sd, &round);
-    int64_t size = m3World_GetSnapshotSize(world);
-    void* bytes = malloc((size_t)size);
+    int64_t room = m3World_GetSnapshotSize(world);
+    void* bytes = malloc((size_t)room);
     bool taken = bytes != NULL;
     bool both = true;
     // The case of the review, and falls beside it.
@@ -592,8 +599,7 @@ static void TestTurnsApartOnTheWay(void)
         m3Body_SetAngularVelocity(world, body, (m3Vec3){turn, -0.4f, 0.0f});
         StepN(world, 1);
         both = both && world->contacts.furtherCount == 1;
-        taken = Snapshot(world, bytes, size) == size && Restore(twin, bytes, size) &&
-                m3World_Hash(world) == m3World_Hash(twin);
+        taken = HandOver(world, twin, bytes, room) && m3World_Hash(world) == m3World_Hash(twin);
     }
     CHECK(both, "the capsule is held by both ridges");
     CHECK(taken, "a world takes its own snapshot");

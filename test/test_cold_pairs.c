@@ -204,7 +204,7 @@ static void TestColdPairChangesSurviveRestore(void)
         }
         CHECK(CratesAsleep(&yard), "the crates fall asleep");
         Step(yard.world, 3);
-        int64_t size = m3World_GetSnapshotSize(yard.world);
+        int64_t size = SnapshotBytes(yard.world);
         void* bytes = malloc((size_t)size);
         CHECK(bytes != NULL && Snapshot(yard.world, bytes, size) == size, "the yard snapshots");
         Yard twin = BuildYard();

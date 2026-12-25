@@ -248,9 +248,9 @@ static m3World* NewLeafScene(int32_t which, m3BodyId* crate, m3BodyDef* ball)
 static uint8_t* SnapshotWithLeaf(const m3World* world, int32_t shape, size_t field,
                                  const void* value, size_t bytes)
 {
-    int64_t size = m3World_GetSnapshotSize(world);
-    uint8_t* snapshot = (uint8_t*)malloc((size_t)size);
-    CHECK(Snapshot(world, snapshot, size) == size, "the snapshot is taken");
+    int64_t room = m3World_GetSnapshotSize(world);
+    uint8_t* snapshot = (uint8_t*)malloc((size_t)room);
+    CHECK(Snapshot(world, snapshot, room) > 0, "the snapshot is taken");
     int64_t at = m3StateFieldAt(world, offsetof(m3World, broadphase.tree.nodes));
     size_t leaf = (size_t)world->broadphase.proxyIds[shape];
     memcpy(snapshot + M3_SNAPSHOT_HEADER_BYTES + at + sizeof(m3TreeNode) * leaf + field, value,
@@ -290,8 +290,7 @@ static void TestLeafSmallerThanItsShape(void)
         double end = 1.0;
         uint8_t* bytes = SnapshotWithLeaf(world, which != 0 ? 1 : 0, offsetof(m3TreeNode, hi), &end,
                                           sizeof(end));
-        CHECK(Restore(world, bytes, m3World_GetSnapshotSize(world)),
-              "a tree that fits together lands");
+        CHECK(Restore(world, bytes, SnapshotBytes(world)), "a tree that fits together lands");
         free(bytes);
         if (which == 2)
         {
@@ -325,7 +324,7 @@ static void TestLeafOfAnotherKind(void)
     {
         uint8_t* bytes =
             SnapshotWithLeaf(world, 0, offsetof(m3TreeNode, mask), &kinds[k], sizeof(kinds[k]));
-        m3Result result = m3World_Restore(world, bytes, m3World_GetSnapshotSize(world));
+        m3Result result = m3World_Restore(world, bytes, SnapshotBytes(world));
         free(bytes);
         CHECK(result == (k == 0 ? m3_success : m3_errorFormat), "only its own kind lands");
         CHECK(m3World_Hash(world) == before, "and a refusal changes nothing");

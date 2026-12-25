@@ -338,7 +338,7 @@ static void TestRestoreKeepsTheRatio(void)
     m3BodyId rod;
     m3ShapeId ball;
     m3World* world = RodWithBall(&rod, &ball);
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)size);
     CHECK(snap != NULL && Snapshot(world, snap, size) == size, "the world snapshots");
     if (snap != NULL)

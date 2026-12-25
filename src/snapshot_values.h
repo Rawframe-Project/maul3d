@@ -14,12 +14,13 @@
 #include <stddef.h>
 #include <string.h>
 
-// The world the snapshot restores into, the incoming fixed prefix (the
-// bytes after the header), whose blocks m3StateValidate has passed, and
-// scratch as long as the largest pool.
+// The world the snapshot restores into, how the incoming blocks lie, those
+// blocks (the bytes after the header), which m3StateValidate has passed, and
+// scratch as long as the largest pool's part in use.
 typedef struct m3Incoming
 {
     const m3World* world;
+    const m3StateLayout* layout;
     const uint8_t* in;
     int32_t* scratch;
 } m3Incoming;
@@ -27,9 +28,22 @@ typedef struct m3Incoming
 // The incoming block of the world field at offset (an m3World member).
 static inline const uint8_t* m3InField(const m3Incoming* inc, size_t offset)
 {
-    int64_t at = m3StateFieldAt(inc->world, offset);
+    int64_t at = m3StateBlockAt(inc->world, inc->layout, offset);
     M3_ASSERT(at >= 0); // every field read here is snapshot state
     return inc->in + at;
+}
+
+// How many places of a pool the snapshot holds.
+static inline int32_t m3InUsed(const m3Incoming* inc, m3StatePool pool)
+{
+    return inc->layout->counts.used[pool];
+}
+
+// Whether a link names a live place, alive being the pool's flags.
+M3_NODISCARD static inline bool m3InAlive(const m3Incoming* inc, m3StatePool pool,
+                                          const uint8_t* alive, int32_t place)
+{
+    return place >= 0 && place < m3InUsed(inc, pool) && alive[place] != 0;
 }
 
 static inline int32_t m3InI32(const uint8_t* block, int32_t i)

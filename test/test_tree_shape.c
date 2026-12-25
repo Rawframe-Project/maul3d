@@ -467,7 +467,7 @@ static void TestClosestCastsReachAWideTurnedBox(void)
 
 static unsigned char* TakeSnapshot(const m3World* world, int64_t* sizeOut)
 {
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     unsigned char* bytes = (unsigned char*)malloc((size_t)size);
     CHECK(bytes != NULL && Snapshot(world, bytes, size) == size, "the world snapshots");
     *sizeOut = size;

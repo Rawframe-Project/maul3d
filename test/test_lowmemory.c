@@ -107,7 +107,7 @@ static const m3Pos3 kOverSlab = {12.0, 5.0, 2.0};
 // Whether a world's snapshot equals the given bytes.
 static bool SnapshotIs(const m3World* world, const uint8_t* bytes, int64_t size)
 {
-    if (m3World_GetSnapshotSize(world) != size)
+    if (SnapshotBytes(world) != size)
     {
         return false;
     }
@@ -120,7 +120,7 @@ static bool SnapshotIs(const m3World* world, const uint8_t* bytes, int64_t size)
 
 static uint8_t* TakeSnapshot(const m3World* world, int64_t* sizeOut)
 {
-    *sizeOut = m3World_GetSnapshotSize(world);
+    *sizeOut = SnapshotBytes(world);
     uint8_t* bytes = (uint8_t*)malloc((size_t)*sizeOut);
     if (bytes != NULL && Snapshot(world, bytes, *sizeOut) != *sizeOut)
     {
@@ -160,8 +160,8 @@ static void TestRestoreUnderBudget(void)
     }
     int64_t laterSize = 0;
     uint8_t* later = TakeSnapshot(world, &laterSize);
-    CHECK(first != NULL && later != NULL && laterSize == size &&
-              memcmp(first, later, (size_t)size) != 0,
+    CHECK(first != NULL && later != NULL &&
+              (laterSize != size || memcmp(first, later, (size_t)size) != 0),
           "the two frames differ");
 
     bool refusedWhole = true;
@@ -179,8 +179,8 @@ static void TestRestoreUnderBudget(void)
         }
         refusals += 1;
         refusedWhole = refusedWhole && result == m3_errorCapacity &&
-                       SnapshotIs(world, later, size) && RayStrikes(world, kOverFloor, floor) &&
-                       RayStrikes(world, kOverSlab, slab);
+                       SnapshotIs(world, later, laterSize) &&
+                       RayStrikes(world, kOverFloor, floor) && RayStrikes(world, kOverSlab, slab);
     }
     CHECK(refusals > 0 && refusedWhole,
           "a restore the allocator refuses leaves the world as it was");

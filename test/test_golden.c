@@ -1211,7 +1211,7 @@ static void CheckRestoreBetweenCallsAndStep(uint64_t expected)
     for (int32_t frame = 0; frame < TOUR_FRAMES; ++frame)
     {
         TourCalls(&t, frame);
-        int64_t size = m3World_GetSnapshotSize(t.world);
+        int64_t size = SnapshotBytes(t.world);
         uint8_t* bytes = (uint8_t*)malloc((size_t)size);
         if (bytes == NULL || Snapshot(t.world, bytes, size) != size ||
             !Restore(t.world, bytes, size))
@@ -1244,7 +1244,7 @@ static uint64_t SceneRollback(void)
     {
         TourFrame(&t, frame);
     }
-    int64_t size = m3World_GetSnapshotSize(t.world);
+    int64_t size = SnapshotBytes(t.world);
     uint8_t* before = (uint8_t*)malloc((size_t)size);
     CHECK(Snapshot(t.world, before, size) == size, "the snapshot fits its size");
 
@@ -1253,7 +1253,7 @@ static uint64_t SceneRollback(void)
         TourFrame(&t, frame);
     }
     uint64_t first = m3World_Hash(t.world);
-    int64_t afterSize = m3World_GetSnapshotSize(t.world);
+    int64_t afterSize = SnapshotBytes(t.world);
     uint8_t* after = (uint8_t*)malloc((size_t)afterSize);
     Snapshot(t.world, after, afterSize);
 
@@ -1264,8 +1264,7 @@ static uint64_t SceneRollback(void)
     }
     CHECK(m3World_Hash(t.world) == first, "the rerun lands on the same bits");
     uint8_t* again = (uint8_t*)malloc((size_t)afterSize);
-    CHECK(m3World_GetSnapshotSize(t.world) == afterSize &&
-              Snapshot(t.world, again, afterSize) == afterSize &&
+    CHECK(SnapshotBytes(t.world) == afterSize && Snapshot(t.world, again, afterSize) == afterSize &&
               memcmp(after, again, (size_t)afterSize) == 0,
           "the rerun's snapshot is byte for byte the first one's");
 

@@ -11,6 +11,8 @@
 
 #include "maul3d/maul3d.h"
 
+#include <stdlib.h>
+
 static inline m3World* NewWorld(const m3WorldDef* def)
 {
     m3World* world = NULL;
@@ -234,6 +236,17 @@ static inline int64_t Snapshot(const m3World* world, void* buffer, int64_t capac
 {
     int64_t bytes = 0;
     return m3World_Snapshot(world, buffer, capacity, &bytes) == m3_success ? bytes : -1;
+}
+
+// The bytes of the world's snapshot as it is now, which m3World_GetSnapshotSize
+// bounds; 0 when none can be taken.
+static inline int64_t SnapshotBytes(const m3World* world)
+{
+    int64_t most = m3World_GetSnapshotSize(world);
+    void* buffer = most > 0 ? malloc((size_t)most) : NULL;
+    int64_t bytes = buffer != NULL ? Snapshot(world, buffer, most) : 0;
+    free(buffer);
+    return bytes > 0 ? bytes : 0;
 }
 
 static inline bool Restore(m3World* world, const void* data, int64_t size)

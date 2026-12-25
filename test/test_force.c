@@ -194,7 +194,7 @@ static void TestStoppedBodyDropsItsForce(void)
         m3Body_ApplyTorque(world, cube, (m3Vec3){0.0f, 60.0f, 0.0f});
         StopMoving(world, cube, (Stop)stop, true);
         // The engine wrote this state, so its own restore takes it.
-        int64_t size = m3World_GetSnapshotSize(world);
+        int64_t size = SnapshotBytes(world);
         uint8_t* snap = (uint8_t*)malloc((size_t)size);
         m3World* copy = FreeSpace();
         CHECK(snap != NULL && Snapshot(world, snap, size) == size && Restore(copy, snap, size),

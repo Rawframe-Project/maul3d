@@ -410,7 +410,8 @@ static void TestSnapshotRoundTrip(void)
     }
     free(buffer);
 
-    CHECK(result == m3_success && written == size, "the snapshot is taken and restored");
+    CHECK(result == m3_success && written > 0 && written <= size,
+          "the snapshot is taken and restored");
     CHECK(m3Body_GetPosition(world, ball).y == 3.0, "the restore puts the ball back");
     for (int32_t i = 0; i < 60; ++i)
     {

@@ -70,7 +70,7 @@ Console.WriteLine($"hash {Native.Hash(world):x16}");
 
 // Rollback: snapshot, run ahead, restore, run again: same hash.
 var snap = new byte[Native.GetSnapshotSize(world)];
-Native.Snapshot(world, snap, snap.Length, out long bytes);
+Native.Snapshot(world, snap, snap.Length, out long bytes); // keep and send so many
 // ... later ...
 Native.Restore(world, snap, bytes);
 

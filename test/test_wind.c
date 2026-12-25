@@ -198,7 +198,7 @@ static void TestRollbackAndReplay(void)
     m3World_SetWind(world, kEast, 4.0f, 1.0f, 0.4f);
     m3World_SetWindDrag(world, 0.7f);
     StepFor(world, 20);
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)size);
     CHECK(snap != NULL && Snapshot(world, snap, size) == size, "snapshot taken");
     StepFor(world, 30);
@@ -223,7 +223,7 @@ static void TestRestoreHoldsTheBound(void)
 {
     m3World* world = Calm();
     m3World_SetWindDrag(world, 0.5f);
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* clean = (uint8_t*)malloc((size_t)size);
     uint8_t* edited = (uint8_t*)malloc((size_t)size);
     CHECK(clean != NULL && edited != NULL && Snapshot(world, clean, size) == size,

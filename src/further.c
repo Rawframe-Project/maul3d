@@ -8,28 +8,27 @@
 
 #include <string.h>
 
-int64_t m3FurtherBytes(const m3World* world)
+int64_t m3FurtherBytes(int32_t entries)
 {
-    return (int64_t)world->contacts.furtherCapacity *
-           (int64_t)(sizeof(uint64_t) + sizeof(m3Manifold));
+    return (int64_t)entries * (int64_t)(sizeof(uint64_t) + sizeof(m3Manifold));
 }
 
-M3_NODISCARD static bool AnyAlive(const uint8_t* alive, int32_t capacity)
+M3_NODISCARD static bool AnyAlive(const uint8_t* alive, int32_t slots)
 {
     bool any = false;
-    for (int32_t i = 0; i < capacity && !any; ++i)
+    for (int32_t i = 0; i < slots && !any; ++i)
     {
         any = alive[i] != 0;
     }
     return any;
 }
 
-bool m3FurtherInUse(const m3World* world, const uint8_t* meshAlive, const uint8_t* fieldAlive,
-                    const uint8_t* voxelAlive)
+bool m3FurtherInUse(const m3StateCounts* counts, const uint8_t* meshAlive,
+                    const uint8_t* fieldAlive, const uint8_t* voxelAlive)
 {
-    return AnyAlive(meshAlive, world->meshes.meshCapacity) ||
-           AnyAlive(fieldAlive, world->shapes.shapeCapacity) ||
-           AnyAlive(voxelAlive, world->voxels.voxelCapacity);
+    return AnyAlive(meshAlive, counts->used[m3_pool_mesh]) ||
+           AnyAlive(fieldAlive, counts->used[m3_pool_heightField]) ||
+           AnyAlive(voxelAlive, counts->used[m3_pool_voxel]);
 }
 
 bool m3FurtherReserve(m3World* world)
@@ -181,10 +180,10 @@ M3_NODISCARD static bool EntriesValid(const m3FurtherTable* table)
     return true;
 }
 
-bool m3FurtherRestZero(const m3World* world, const m3FurtherTable* table)
+bool m3FurtherRestZero(const m3FurtherTable* table, int32_t room)
 {
     size_t count = (size_t)table->count;
-    size_t rest = (size_t)world->contacts.furtherCapacity - count;
+    size_t rest = (size_t)room - count;
     return AllZero(table->keys + count * sizeof(uint64_t), rest * sizeof(uint64_t)) &&
            AllZero(table->manifolds + count * sizeof(m3Manifold), rest * sizeof(m3Manifold));
 }

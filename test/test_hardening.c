@@ -285,7 +285,7 @@ static void TestRestoreRefusesBadMeshContent(void)
     paint[1].friction = 0.61f;
     uint8_t groups[2] = {0, 1};
     m3MeshShape_SetMaterials(world, floor, paint, 2, groups);
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* clean = (uint8_t*)malloc((size_t)size);
     uint8_t* poisoned = (uint8_t*)malloc((size_t)size);
     uint8_t* after = (uint8_t*)malloc((size_t)size);
@@ -418,7 +418,7 @@ static void TestRestoreRefusesBadHullContent(void)
     const m3Vec3 half = {0.37f, 0.41f, 0.53f};
     NewBoxShape(world, NewBody(world, &bd), &sd, half);
     (void)m3World_Step(world, 1.0f / 60.0f, 4);
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* clean = (uint8_t*)malloc((size_t)size);
     CHECK(clean != NULL && Snapshot(world, clean, size) == size, "the hull world is snapshotted");
 
@@ -533,7 +533,7 @@ static void TestRestoreAcceptsEveryCreatedHull(void)
     }
     printf("M3_HULL_RESTORE created=%d of 700\n", created);
     CHECK(created == 700, "every cloud creates, tight clusters included");
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)size);
     CHECK(snap != NULL && Snapshot(world, snap, size) == size, "the hull world is snapshotted");
     CHECK(snap != NULL && Restore(world, snap, size), "every created hull restores");
@@ -584,7 +584,7 @@ static void TestFarHullsCreate(void)
     }
     printf("M3_FAR_HULL refused=%d of 840\n", refused);
     CHECK(refused == 0, "a small hull far from its body's origin creates");
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)size);
     CHECK(snap != NULL && Snapshot(world, snap, size) == size, "the far hulls are snapshotted");
     CHECK(snap != NULL && Restore(world, snap, size), "every far hull restores");
@@ -615,7 +615,7 @@ static void TestRestoreRefusesBadHullDerived(void)
     bd.position = (m3Pos3){0.0, 0.85, 0.0};
     NewHullShape(world, NewBody(world, &bd), &sd, rock, 8);
     (void)m3World_Step(world, 1.0f / 60.0f, 4);
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* clean = (uint8_t*)malloc((size_t)size);
     CHECK(clean != NULL && Snapshot(world, clean, size) == size, "the rock world is snapshotted");
     // Before the vertices come the four counts, the unit mass, the
@@ -696,7 +696,7 @@ static void TestRestoreRefusesForgedNeedlePlane(void)
     bd.type = m3_dynamicBody;
     bd.position = (m3Pos3){0.0, 1.0, 0.0};
     NewHullShape(world, NewBody(world, &bd), &sd, pts, 9);
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* clean = (uint8_t*)malloc((size_t)size);
     CHECK(clean != NULL && Snapshot(world, clean, size) == size, "the needle world is snapshotted");
     int64_t vertsAt =
@@ -759,7 +759,7 @@ static void TestRestoreRefusesBadHeightFieldContent(void)
     bd.type = m3_dynamicBody;
     bd.position = (m3Pos3){1.0, 2.0, 1.0};
     NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){0.25f, 0.25f, 0.25f});
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* clean = (uint8_t*)malloc((size_t)size);
     CHECK(clean != NULL && Snapshot(world, clean, size) == size,
           "the height field world is snapshotted");
@@ -784,23 +784,26 @@ static void TestRestoreRefusesBadHeightFieldContent(void)
 
 static void TestRestoreRefusesBadCursors(void)
 {
-    // The body and shape pool cursors are the words that read 1 with one
-    // body and 2 with two. Pointed past their pools, they are refused
-    // before anything is overwritten.
+    // How many bodies and shapes the snapshot holds are the words of its
+    // header that read 1 with one body and 2 with two. Pointed past their
+    // pools, they are refused before anything is read by them.
     m3World* world = CursorWorld(1);
     m3World* twin = CursorWorld(2);
-    int64_t size = m3World_GetSnapshotSize(world);
-    CHECK(m3World_GetSnapshotSize(twin) == size, "one world shape, one snapshot size");
+    int64_t size = SnapshotBytes(world);
+    int64_t otherSize = SnapshotBytes(twin);
+    CHECK(otherSize > size, "a body more makes the snapshot longer");
     uint8_t* snap = (uint8_t*)malloc((size_t)size);
-    uint8_t* other = (uint8_t*)malloc((size_t)size);
+    uint8_t* other = (uint8_t*)malloc((size_t)otherSize);
     CHECK(Snapshot(world, snap, size) == size, "snapshot taken");
-    CHECK(Snapshot(twin, other, size) == size, "twin snapshot taken");
+    CHECK(Snapshot(twin, other, otherSize) == otherSize, "twin snapshot taken");
     (void)m3World_Step(world, 1.0f / 60.0f, 4);
     uint64_t before = m3World_Hash(world);
 
     int32_t poisoned = 0;
     int32_t hostile = 1 << 30;
-    for (int32_t at = 0; at + 4 <= size; ++at) // the stream is unaligned
+    uint32_t header = 0;
+    memcpy(&header, snap + 12, sizeof(header));
+    for (uint32_t at = 0; at + 4 <= header; at += 4)
     {
         int32_t one;
         int32_t two;
@@ -851,7 +854,7 @@ static void TestRestoreRefusesPoisonedWords(void)
     NewBoxShape(world, box, &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
     (void)m3World_Step(world, 1.0f / 60.0f, 4);
 
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* clean = (uint8_t*)malloc((size_t)size);
     uint8_t* poisoned = (uint8_t*)malloc((size_t)size);
     CHECK(clean != NULL && poisoned != NULL, "snapshot buffers");
@@ -932,7 +935,7 @@ static void TestUntrustedDataCountsNoMisuse(void)
 {
     m3World* world = CursorWorld(3);
     (void)m3World_Step(world, 1.0f / 60.0f, 4);
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)size);
     static uint8_t tape[4096];
     CHECK(snap != NULL && Snapshot(world, snap, size) == size, "the snapshot is taken");
@@ -955,7 +958,7 @@ static void TestUntrustedDataCountsNoMisuse(void)
     // version, not by layout.
     uint32_t format = 0;
     memcpy(&format, snap + 8, 4);
-    CHECK(format == 13u, "a snapshot is written in format 13");
+    CHECK(format == 14u, "a snapshot is written in format 14");
     format = 12u;
     memcpy(snap + 8, &format, 4);
     CHECK(m3World_Restore(world, snap, size) == m3_errorVersion, "a format 12 snapshot is refused");
@@ -1000,7 +1003,7 @@ static void TestOtherReleasesAreRefused(void)
 {
     m3World* world = CursorWorld(3);
     (void)m3World_Step(world, 1.0f / 60.0f, 4);
-    int64_t snapBytes = m3World_GetSnapshotSize(world);
+    int64_t snapBytes = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)snapBytes);
     uint8_t* bad = (uint8_t*)malloc((size_t)snapBytes + 8192);
     static uint8_t tape[4096];
@@ -1194,7 +1197,7 @@ static void TestReplayHoldsTheShapeRules(void)
     m3World* world = NewWorld(&def);
     m3BodyDef gd = m3DefaultBodyDef();
     m3BodyId ground = NewBody(world, &gd);
-    int64_t capacity = m3World_GetSnapshotSize(world);
+    int64_t capacity = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)capacity);
     int64_t snapBytes = Snapshot(world, snap, capacity);
     CHECK(snap != NULL && snapBytes > 0, "the empty ground is snapshotted");

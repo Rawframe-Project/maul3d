@@ -557,7 +557,7 @@ static void TestRopeRangeOnRestore(void)
 {
     Scene s = Build();
     m3World* world = s.world;
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* clean = (uint8_t*)malloc((size_t)size);
     uint8_t* edited = (uint8_t*)malloc((size_t)size);
     CHECK(clean != NULL && edited != NULL && Snapshot(world, clean, size) == size,
@@ -663,7 +663,7 @@ static void TestBoundsAtTheirEdges(void)
               world->softBodies.softAnchorCount[s.soft] == 1 &&
               world->vehicles.vehDtActive[s.vehicle] == 1,
           "the scene builds");
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* clean = (uint8_t*)malloc((size_t)size);
     uint8_t* edited = (uint8_t*)malloc((size_t)size);
     CHECK(clean != NULL && edited != NULL && Snapshot(world, clean, size) == size,
@@ -699,7 +699,7 @@ static void TestGroundNormalLength(void)
 {
     Scene s = Build();
     m3World* world = s.world;
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* clean = (uint8_t*)malloc((size_t)size);
     uint8_t* edited = (uint8_t*)malloc((size_t)size);
     CHECK(clean != NULL && edited != NULL && Snapshot(world, clean, size) == size,
@@ -732,7 +732,7 @@ static void TestWheelDirectionLength(void)
 {
     Scene s = Build();
     m3World* world = s.world;
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* clean = (uint8_t*)malloc((size_t)size);
     uint8_t* edited = (uint8_t*)malloc((size_t)size);
     CHECK(clean != NULL && edited != NULL && Snapshot(world, clean, size) == size,
@@ -773,7 +773,7 @@ static void TestFarRestValuesAreRefused(void)
 {
     Scene s = Build();
     m3World* world = s.world;
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* clean = (uint8_t*)malloc((size_t)size);
     uint8_t* edited = (uint8_t*)malloc((size_t)size);
     CHECK(clean != NULL && edited != NULL && Snapshot(world, clean, size) == size,
@@ -839,8 +839,9 @@ static void TestStepHoldsWithinTheLimit(void)
 {
     Scene s = Build();
     m3World* world = s.world;
-    int64_t size = m3World_GetSnapshotSize(world);
-    uint8_t* snap = (uint8_t*)malloc((size_t)size);
+    int64_t room = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
+    uint8_t* snap = (uint8_t*)malloc((size_t)room);
     CHECK(snap != NULL && Snapshot(world, snap, size) == size, "snapshot taken");
     if (snap == NULL)
     {
@@ -886,14 +887,15 @@ static void TestStepHoldsWithinTheLimit(void)
           "and the lone particle is held on it");
 
     Scene twin = Build();
-    CHECK(Snapshot(world, snap, size) == size && Restore(twin.world, snap, size),
+    size = Snapshot(world, snap, room);
+    CHECK(size > 0 && Restore(twin.world, snap, size),
           "the world the step made restores in a second world");
     CHECK(m3World_Hash(twin.world) == m3World_Hash(world), "to the same state");
     (void)m3World_Step(world, 1.0f, 2);
     (void)m3World_Step(twin.world, 1.0f, 2);
     CHECK(m3World_Hash(twin.world) == m3World_Hash(world), "and both step on alike");
-    CHECK(Snapshot(world, snap, size) == size && Restore(twin.world, snap, size),
-          "held on the limit, it restores again");
+    size = Snapshot(world, snap, room);
+    CHECK(size > 0 && Restore(twin.world, snap, size), "held on the limit, it restores again");
     free(snap);
     m3DestroyWorld(twin.world);
     m3DestroyWorld(world);
@@ -924,7 +926,7 @@ static void TestTargetReach(void)
 {
     Scene s = Build();
     m3World* world = s.world;
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* clean = (uint8_t*)malloc((size_t)size);
     uint8_t* edited = (uint8_t*)malloc((size_t)size);
     CHECK(clean != NULL && edited != NULL && Snapshot(world, clean, size) == size,
@@ -978,7 +980,7 @@ static void TestBodyMassLimit(void)
     m3Sphere sphere = {{0.0f, 0.0f, 0.0f}, 1.0f};
     m3ShapeId ball = NewSphereShape(world, heavy, &sd, &sphere);
     CHECK(m3Shape_IsValid(world, ball), "the body builds below the mass limit");
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)size);
     CHECK(snap != NULL && Snapshot(world, snap, size) == size, "snapshot taken");
     if (snap == NULL)
@@ -1009,7 +1011,7 @@ static m3Result RestoreInReverse(m3World* world, int32_t vehicle, float reverseR
     m3DrivetrainDef dd = m3DefaultDrivetrainDef();
     dd.reverseRatio = reverseRatio;
     m3Vehicle_SetDrivetrain(world, car, &dd);
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)size);
     CHECK(snap != NULL && Snapshot(world, snap, size) == size, "snapshot taken");
     if (snap == NULL)
@@ -1045,7 +1047,7 @@ static void TestTypeChangeMass(void)
     CHECK(m3Body_SetType(world, ball, m3_kinematicBody) == m3_success, "the ball turns kinematic");
     CHECK(m3Body_GetMass(world, ball) == 0.0f, "a body turned kinematic has no mass");
     Scene twin = Build();
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)size);
     CHECK(snap != NULL && Snapshot(world, snap, size) == size && Restore(twin.world, snap, size),
           "its world restores in a second world");

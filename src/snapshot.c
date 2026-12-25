@@ -20,9 +20,11 @@
 #include "hull.h"
 #include "misuse.h"
 #include "shape.h"
+#include "snapshot_header.h"
 #include "snapshot_links.h"
 #include "snapshot_mass.h"
 #include "snapshot_walk.h"
+#include "state_check.h"
 #include "state_prefix.h"
 #include "voxel_coverage.h"
 #include "world_internal.h"
@@ -39,74 +41,6 @@ _Static_assert(sizeof(m3Pos3) == 24, "m3Pos3 must be padding-free");
 _Static_assert(sizeof(m3Transform) == 40, "m3Transform must be padding-free");
 _Static_assert(sizeof(m3Mat3) == 36, "m3Mat3 must be padding-free");
 
-// The header says which release, which build and which world shape wrote
-// the bytes; everything else, pool cursors included, is the state table's.
-// It is the prefix, the configuration hash at 16 and the capacities at
-// 24, written field by field: as a struct its fields would need padding.
-#define M3_SNAPSHOT_CAPACITIES 10
-
-typedef struct m3SnapshotHeader
-{
-    m3StatePrefix prefix;
-    uint64_t configHash;
-    int32_t capacities[M3_SNAPSHOT_CAPACITIES];
-} m3SnapshotHeader;
-
-_Static_assert(sizeof(m3StatePrefix) + sizeof(uint64_t) +
-                       M3_SNAPSHOT_CAPACITIES * sizeof(int32_t) ==
-                   M3_SNAPSHOT_HEADER_BYTES,
-               "the snapshot header is its fields, with nothing between them");
-
-static void WriteHeader(uint8_t* out, const m3SnapshotHeader* header)
-{
-    memcpy(out, &header->prefix, sizeof(header->prefix));
-    memcpy(out + 16, &header->configHash, sizeof(header->configHash));
-    memcpy(out + 24, header->capacities, sizeof(header->capacities));
-}
-
-static void ReadHeader(const uint8_t* in, m3SnapshotHeader* header)
-{
-    memcpy(&header->prefix, in, sizeof(header->prefix));
-    memcpy(&header->configHash, in + 16, sizeof(header->configHash));
-    memcpy(header->capacities, in + 24, sizeof(header->capacities));
-}
-
-// Every capacity that sizes a block: the eight pools, the pair table and
-// the further manifolds.
-static void WorldCapacities(const m3World* world, int32_t capacities[M3_SNAPSHOT_CAPACITIES])
-{
-    capacities[0] = world->bodies.bodyCapacity;
-    capacities[1] = world->shapes.shapeCapacity;
-    capacities[2] = world->meshes.meshCapacity;
-    capacities[3] = world->joints.jointCapacity;
-    capacities[4] = world->voxels.voxelCapacity;
-    capacities[5] = world->characters.characterCapacity;
-    capacities[6] = world->vehicles.vehicleCapacity;
-    capacities[7] = world->softBodies.softBodyCapacity;
-    capacities[8] = world->contacts.pairCapacity;
-    capacities[9] = world->contacts.furtherCapacity;
-}
-
-static uint64_t ConfigHash(void)
-{
-    // Everything that changes what the serialized bytes MEAN within one
-    // minor version, and nothing that does not (SIMD backend and worker
-    // count are deliberately absent: the format is portable across them).
-    // The minor version itself is the prefix's abiVersion.
-    uint64_t h = M3_HASH_INIT;
-    int32_t version = (int32_t)M3_SNAPSHOT_VERSION;
-    int32_t solverRev = M3_SOLVER_REV;
-    int32_t realSize = (int32_t)sizeof(float);
-    int32_t posSize = (int32_t)sizeof(double);
-    const char* fpPolicy = "contract-off;no-fast-math;no-fuse-4wide";
-    h = m3Hash64(h, &version, 4);
-    h = m3Hash64(h, &solverRev, 4);
-    h = m3Hash64(h, &realSize, 4);
-    h = m3Hash64(h, &posSize, 4);
-    h = m3Hash64(h, fpPolicy, (int64_t)strlen(fpPolicy));
-    return h;
-}
-
 static M3_NOINLINE int64_t WorldSnapshotSizeWorker(const m3World* world)
 {
     if (world == NULL)
@@ -114,7 +48,7 @@ static M3_NOINLINE int64_t WorldSnapshotSizeWorker(const m3World* world)
         m3Refuse(world, m3_errorInvalid);
         return -1;
     }
-    return m3SnapshotBytes(world);
+    return m3SnapshotMostBytes(world);
 }
 
 int64_t m3World_GetSnapshotSize(const m3World* world)
@@ -148,7 +82,9 @@ static M3_NOINLINE m3Result WorldSnapshotWorker(const m3World* world, void* buff
         ClearSnapshotBuffer(buffer, capacity);
         return m3Refuse(world, m3_errorInvalid);
     }
-    int64_t size = m3SnapshotBytes(world);
+    m3StateLayout layout = m3StateLayoutOf(world);
+    int64_t size =
+        (int64_t)M3_SNAPSHOT_HEADER_BYTES + m3WalkOut(world, &layout, NULL, m3_walkMeasure);
     if (capacity < size)
     {
         // A buffer sized with m3World_GetSnapshotSize always fits, so a short
@@ -157,17 +93,9 @@ static M3_NOINLINE m3Result WorldSnapshotWorker(const m3World* world, void* buff
         m3Refuse(world, m3_errorInvalid);
         return m3_errorCapacity;
     }
-
-    m3SnapshotHeader header;
-    memset(&header, 0, sizeof(header));
-    header.prefix =
-        m3MakeStatePrefix(M3_SNAPSHOT_MAGIC, M3_SNAPSHOT_VERSION, M3_SNAPSHOT_HEADER_BYTES);
-    header.configHash = ConfigHash();
-    WorldCapacities(world, header.capacities);
-
     uint8_t* bytes = (uint8_t*)buffer;
-    WriteHeader(bytes, &header);
-    int64_t written = m3WalkOut(world, bytes + M3_SNAPSHOT_HEADER_BYTES, m3_walkWrite, 1);
+    m3WriteSnapshotHeader(world, &layout, size, bytes);
+    int64_t written = m3WalkOut(world, &layout, bytes + M3_SNAPSHOT_HEADER_BYTES, m3_walkWrite);
     // One walk measures and writes, so the write fills exactly the size the
     // capacity check used.
     M3_ASSERT((int64_t)M3_SNAPSHOT_HEADER_BYTES + written == size);
@@ -249,9 +177,12 @@ M3_NODISCARD static bool MeshContentFits(const uint8_t* content, int32_t vc, int
 // Each tail parser walks its section of the buffer from cursor and
 // returns where it ends, or -1 when a count is out of range or a section
 // runs past the buffer.
-static int64_t MeshTailEnd(const m3World* world, const uint8_t* raw, int64_t size, int64_t cursor)
+static int64_t MeshTailEnd(const m3World* world, const m3SnapshotView* view, int64_t cursor)
 {
-    for (int32_t m = 0; m < world->meshes.meshCapacity; ++m)
+    const uint8_t* raw = view->raw;
+    int64_t size = view->size;
+    int32_t slots = m3TailSlots(world, &view->layout, m3_pool_mesh);
+    for (int32_t m = 0; m < slots; ++m)
     {
         if (size - cursor < 8)
         {
@@ -265,7 +196,8 @@ static int64_t MeshTailEnd(const m3World* world, const uint8_t* raw, int64_t siz
         // A live mesh has the vertices and the triangle a create needs;
         // an empty slot has neither.
         if (vc < 0 || vc > M3_MAX_MESH_VERTICES || tc < 0 || tc > M3_MAX_MESH_TRIANGLES ||
-            (vc == 0) != (tc == 0) || (vc > 0 && vc < M3_MESH_MIN_VERTICES))
+            (vc == 0) != (tc == 0) || (vc > 0 && vc < M3_MESH_MIN_VERTICES) ||
+            (vc > 0 && m >= view->layout.counts.used[m3_pool_mesh]))
         {
             return -1; // corrupt counts refuse before any write
         }
@@ -296,9 +228,12 @@ static int64_t MeshTailEnd(const m3World* world, const uint8_t* raw, int64_t siz
 // flags differ is one the library never wrote. The tail is the one
 // MeshTailEnd checked, read from cursor; its arrays are copied to aligned
 // scratch for the bake.
-M3_NODISCARD static m3Result MeshEdgesFit(m3World* world, const uint8_t* raw, int64_t cursor)
+M3_NODISCARD static m3Result MeshEdgesFit(m3World* world, const m3SnapshotView* view)
 {
-    for (int32_t m = 0; m < world->meshes.meshCapacity; ++m)
+    const uint8_t* raw = view->raw;
+    int64_t cursor = view->tail;
+    int32_t slots = m3TailSlots(world, &view->layout, m3_pool_mesh);
+    for (int32_t m = 0; m < slots; ++m)
     {
         m3MeshData mesh;
         memset(&mesh, 0, sizeof(mesh));
@@ -349,11 +284,14 @@ static int64_t HullContentBytes(int32_t vertices, int32_t faces, int32_t indices
            (int64_t)edges * (int64_t)sizeof(m3HullHalfEdge);
 }
 
-static int64_t HullTailEnd(const m3World* world, const uint8_t* raw, int64_t size, int64_t cursor)
+static int64_t HullTailEnd(const m3World* world, const m3SnapshotView* view, int64_t cursor)
 {
+    const uint8_t* raw = view->raw;
+    int64_t size = view->size;
+    int32_t slots = m3TailSlots(world, &view->layout, m3_pool_hull);
     // The hull tail: same pre-validation, four counts per
     // slot, content only where vertices exist.
-    for (int32_t hIdx = 0; hIdx < world->shapes.shapeCapacity; ++hIdx)
+    for (int32_t hIdx = 0; hIdx < slots; ++hIdx)
     {
         if (size - cursor < 16)
         {
@@ -370,7 +308,8 @@ static int64_t HullTailEnd(const m3World* world, const uint8_t* raw, int64_t siz
         cursor += 16;
         if (vc < 0 || vc > M3_HULL_MAX_VERTS || fc < 0 || fc > M3_HULL_MAX_FACES || ic < 0 ||
             ic > M3_HULL_MAX_FACE_INDICES || ec < 0 || ec > M3_HULL_MAX_HALF_EDGES ||
-            (vc == 0 && (fc | ic | ec) != 0))
+            (vc == 0 && (fc | ic | ec) != 0) ||
+            (vc > 0 && hIdx >= view->layout.counts.used[m3_pool_hull]))
         {
             return -1; // corrupt counts refuse before any write
         }
@@ -413,12 +352,14 @@ M3_NODISCARD static bool HeightFieldPaintFits(const uint8_t* paint, int32_t cell
     return BytesZero(paint + sizeof(materialCount) + used, sizeof(materials) - used);
 }
 
-static int64_t HeightFieldTailEnd(const m3World* world, const uint8_t* raw, int64_t size,
-                                  int64_t cursor)
+static int64_t HeightFieldTailEnd(const m3World* world, const m3SnapshotView* view, int64_t cursor)
 {
+    const uint8_t* raw = view->raw;
+    int64_t size = view->size;
+    int32_t slots = m3TailSlots(world, &view->layout, m3_pool_heightField);
     // The heightfield tail: three count words per slot,
     // samples only where a grid lives.
-    for (int32_t hfIdx = 0; hfIdx < world->shapes.shapeCapacity; ++hfIdx)
+    for (int32_t hfIdx = 0; hfIdx < slots; ++hfIdx)
     {
         if (size - cursor < 12)
         {
@@ -432,7 +373,8 @@ static int64_t HeightFieldTailEnd(const m3World* world, const uint8_t* raw, int6
         memcpy(&hcell, raw + cursor + 8, 4);
         cursor += 12;
         if (hnx < 0 || hnx > M3_MAX_HEIGHTFIELD_SIZE || hnz < 0 || hnz > M3_MAX_HEIGHTFIELD_SIZE ||
-            (hnx == 0) != (hnz == 0) || (hnx > 0 && (hnx < 2 || hnz < 2)))
+            (hnx == 0) != (hnz == 0) || (hnx > 0 && (hnx < 2 || hnz < 2)) ||
+            (hnx > 0 && hfIdx >= view->layout.counts.used[m3_pool_heightField]))
         {
             return -1;
         }
@@ -470,53 +412,59 @@ static int64_t HeightFieldTailEnd(const m3World* world, const uint8_t* raw, int6
     return cursor;
 }
 
+// The incoming block of a world field.
+#define M3_IN(field) (view->blocks + m3StateBlockAt(world, &view->layout, offsetof(m3World, field)))
+
 // Whether an incoming world has ground in many pieces, and so a table of
 // further manifolds at the end of its tail.
-M3_NODISCARD static bool HoldsFurther(const m3World* world, const uint8_t* raw)
+M3_NODISCARD static bool HoldsFurther(const m3World* world, const m3SnapshotView* view)
 {
-    const uint8_t* prefix = raw + M3_SNAPSHOT_HEADER_BYTES;
-    return m3FurtherInUse(
-        world, prefix + m3StateFieldAt(world, offsetof(m3World, meshes.meshPool.alive)),
-        prefix + m3StateFieldAt(world, offsetof(m3World, heightFields.hfPool.alive)),
-        prefix + m3StateFieldAt(world, offsetof(m3World, voxels.voxelPool.alive)));
+    return m3FurtherInUse(&view->layout.counts, M3_IN(meshes.meshPool.alive),
+                          M3_IN(heightFields.hfPool.alive), M3_IN(voxels.voxelPool.alive));
 }
 
 // Where the table of further manifolds ends, or -1 for one no step can have
 // left.
-static int64_t FurtherTailEnd(const m3World* world, const uint8_t* raw, int64_t size,
-                              int64_t cursor)
+static int64_t FurtherTailEnd(const m3World* world, const m3SnapshotView* view, int64_t cursor)
 {
-    const uint8_t* prefix = raw + M3_SNAPSHOT_HEADER_BYTES;
-    if (!HoldsFurther(world, raw))
+    if (!HoldsFurther(world, view))
     {
         return cursor;
     }
-    int64_t bytes = 4 + m3FurtherBytes(world);
-    if (size - cursor < bytes)
+    const uint8_t* raw = view->raw;
+    m3FurtherTable table;
+    if (view->size - cursor < 4)
     {
         return -1;
     }
-    m3FurtherTable table;
     memcpy(&table.count, raw + cursor, 4);
+    if (table.count < 0 || table.count > world->contacts.furtherCapacity)
+    {
+        return -1;
+    }
+    int32_t room = view->layout.whole ? world->contacts.furtherCapacity : table.count;
+    int64_t bytes = 4 + m3FurtherBytes(room);
+    if (view->size - cursor < bytes)
+    {
+        return -1;
+    }
     table.keys = raw + cursor + 4;
-    table.manifolds = table.keys + (size_t)world->contacts.furtherCapacity * sizeof(uint64_t);
-    memcpy(&table.pairCount, prefix + m3StateFieldAt(world, offsetof(m3World, contacts.pairCount)),
-           4);
-    table.pairKeys = prefix + m3StateFieldAt(world, offsetof(m3World, contacts.pairKeys));
-    table.firsts = prefix + m3StateFieldAt(world, offsetof(m3World, contacts.manifolds));
-    table.types = prefix + m3StateFieldAt(world, offsetof(m3World, shapes.shapeType));
-    table.sensors = prefix + m3StateFieldAt(world, offsetof(m3World, shapes.shapeSensor));
-    return m3FurtherValid(world, &table) && m3FurtherRestZero(world, &table) ? cursor + bytes : -1;
+    table.manifolds = table.keys + (size_t)room * sizeof(uint64_t);
+    table.pairCount = view->layout.counts.pairs;
+    table.pairKeys = M3_IN(contacts.pairKeys);
+    table.firsts = M3_IN(contacts.manifolds);
+    table.types = M3_IN(shapes.shapeType);
+    table.sensors = M3_IN(shapes.shapeSensor);
+    return m3FurtherValid(world, &table) && m3FurtherRestZero(&table, room) ? cursor + bytes : -1;
 }
 
-M3_NODISCARD static bool TailFits(const m3World* world, const uint8_t* raw, int64_t size,
-                                  int64_t cursor)
+M3_NODISCARD static bool TailFits(const m3World* world, const m3SnapshotView* view)
 {
-    cursor = MeshTailEnd(world, raw, size, cursor);
-    cursor = cursor < 0 ? -1 : HullTailEnd(world, raw, size, cursor);
-    cursor = cursor < 0 ? -1 : HeightFieldTailEnd(world, raw, size, cursor);
-    cursor = cursor < 0 ? -1 : FurtherTailEnd(world, raw, size, cursor);
-    return cursor == size;
+    int64_t cursor = MeshTailEnd(world, view, view->tail);
+    cursor = cursor < 0 ? -1 : HullTailEnd(world, view, cursor);
+    cursor = cursor < 0 ? -1 : HeightFieldTailEnd(world, view, cursor);
+    cursor = cursor < 0 ? -1 : FurtherTailEnd(world, view, cursor);
+    return cursor == view->size;
 }
 
 // Events are transient observers: a restore clears them.
@@ -568,23 +516,23 @@ static void FreeStageArrays(m3World* world, m3RestoreStage* stage)
 void m3RestoreDrop(m3World* world, m3RestoreStage* stage)
 {
     m3Heap* heap = &world->heap;
-    for (int32_t m = 0; stage->meshes != NULL && m < world->meshes.meshCapacity; ++m)
+    for (int32_t m = 0; stage->meshes != NULL && m < stage->meshSlots; ++m)
     {
         m3MeshDataFree(heap, &stage->meshes[m]);
     }
-    for (int32_t m = 0; stage->meshBvhs != NULL && m < world->meshes.meshCapacity; ++m)
+    for (int32_t m = 0; stage->meshBvhs != NULL && m < stage->meshSlots; ++m)
     {
         m3MeshBvhFree(heap, &stage->meshBvhs[m]);
     }
-    for (int32_t h = 0; stage->heightFields != NULL && h < world->shapes.shapeCapacity; ++h)
+    for (int32_t h = 0; stage->heightFields != NULL && h < stage->fieldSlots; ++h)
     {
         m3HeightFieldDataFree(heap, &stage->heightFields[h]);
     }
-    for (int32_t v = 0; stage->voxelTrees != NULL && v < world->voxels.voxelCapacity; ++v)
+    for (int32_t v = 0; stage->voxelTrees != NULL && v < stage->voxelSlots; ++v)
     {
         m3Free(heap, stage->voxelTrees[v]);
     }
-    for (int32_t h = 0; stage->hulls != NULL && h < world->shapes.shapeCapacity; ++h)
+    for (int32_t h = 0; stage->hulls != NULL && h < stage->hullSlots; ++h)
     {
         m3Free(heap, stage->hulls[h]);
     }
@@ -602,13 +550,11 @@ M3_NODISCARD static bool StageArray(m3Heap* heap, void** out, int32_t count, int
 // Whether every live incoming chunk's surface stays within the box
 // limit, as every chunk this build lands does. Each is copied out first,
 // since the buffer need not be aligned for a chunk.
-M3_NODISCARD static bool VoxelSurfacesFit(m3World* world, const uint8_t* raw)
+M3_NODISCARD static bool VoxelSurfacesFit(m3World* world, const m3SnapshotView* view)
 {
-    const uint8_t* prefix = raw + M3_SNAPSHOT_HEADER_BYTES;
-    const uint8_t* alive =
-        prefix + m3StateFieldAt(world, offsetof(m3World, voxels.voxelPool.alive));
-    const uint8_t* chunks = prefix + m3StateFieldAt(world, offsetof(m3World, voxels.voxelData));
-    for (int32_t v = 0; v < world->voxels.voxelCapacity; ++v)
+    const uint8_t* alive = M3_IN(voxels.voxelPool.alive);
+    const uint8_t* chunks = M3_IN(voxels.voxelData);
+    for (int32_t v = 0; v < view->layout.counts.used[m3_pool_voxel]; ++v)
     {
         if (alive[v] == 0)
         {
@@ -625,20 +571,20 @@ M3_NODISCARD static bool VoxelSurfacesFit(m3World* world, const uint8_t* raw)
 }
 
 // Takes the memory for every hull whose slot in the world has none.
-M3_NODISCARD static bool StageHulls(m3World* world, const uint8_t* raw, m3RestoreStage* stage)
+M3_NODISCARD static bool StageHulls(m3World* world, m3RestoreStage* stage)
 {
     int64_t cursor = stage->hullCursor;
-    for (int32_t h = 0; h < world->shapes.shapeCapacity; ++h)
+    for (int32_t h = 0; stage->hulls != NULL && h < stage->hullSlots; ++h)
     {
         int32_t counts[4];
-        memcpy(counts, raw + cursor, sizeof(counts));
+        memcpy(counts, stage->view.raw + cursor, sizeof(counts));
         cursor += (int64_t)sizeof(counts);
         if (counts[0] == 0)
         {
             continue;
         }
         cursor += HullContentBytes(counts[0], counts[1], counts[2], counts[3]);
-        if (stage->hulls != NULL && world->hulls.hullData[h] == NULL)
+        if (world->hulls.hullData[h] == NULL)
         {
             stage->hulls[h] = (m3HullData*)m3AllocZeroed(&world->heap, (int64_t)sizeof(m3HullData));
             if (stage->hulls[h] == NULL)
@@ -650,60 +596,21 @@ M3_NODISCARD static bool StageHulls(m3World* world, const uint8_t* raw, m3Restor
     return true;
 }
 
-// Fills the stage from a buffer whose every byte has been checked, so a
-// false return means only that the allocator refused.
-M3_NODISCARD static bool PrepareRestore(m3World* world, const uint8_t* raw, int64_t size,
-                                        int64_t fixed, m3RestoreStage* stage)
+// The trees that follow from the incoming pools and content.
+M3_NODISCARD static bool StageTrees(m3World* world, m3RestoreStage* stage)
 {
+    const m3SnapshotView* view = &stage->view;
     m3Heap* heap = &world->heap;
-    int32_t meshCap = world->meshes.meshCapacity;
-    int32_t shapeCap = world->shapes.shapeCapacity;
-    int32_t voxelCap = world->voxels.voxelCapacity;
-    memset(stage, 0, sizeof(*stage));
-    if (!StageArray(heap, (void**)&stage->meshes, meshCap, (int32_t)sizeof(m3MeshData)) ||
-        !StageArray(heap, (void**)&stage->meshBvhs, meshCap, (int32_t)sizeof(m3MeshBvh)) ||
-        !StageArray(heap, (void**)&stage->heightFields, shapeCap,
-                    (int32_t)sizeof(m3HeightFieldData)) ||
-        !StageArray(heap, (void**)&stage->voxelTrees, voxelCap, (int32_t)sizeof(void*)) ||
-        !StageArray(heap, (void**)&stage->hulls, shapeCap, (int32_t)sizeof(m3HullData*)))
-    {
-        return false;
-    }
-    m3Walk walk = {NULL, raw, m3_walkRead, fixed};
-    for (int32_t m = 0; m < meshCap; ++m)
-    {
-        if (!m3WalkMesh(heap, &walk, &stage->meshes[m]))
-        {
-            return false;
-        }
-    }
-    stage->hullCursor = walk.cursor;
-    walk.cursor = HullTailEnd(world, raw, size, stage->hullCursor);
-    if (!StageHulls(world, raw, stage))
-    {
-        return false;
-    }
-    for (int32_t h = 0; h < shapeCap; ++h)
-    {
-        if (!m3WalkHeightField(heap, &walk, &stage->heightFields[h]))
-        {
-            return false;
-        }
-    }
-    // The derived trees follow the incoming pools, read from the prefix.
-    const uint8_t* prefix = raw + M3_SNAPSHOT_HEADER_BYTES;
-    const uint8_t* meshAlive =
-        prefix + m3StateFieldAt(world, offsetof(m3World, meshes.meshPool.alive));
-    for (int32_t m = 0; m < meshCap; ++m)
+    const uint8_t* meshAlive = M3_IN(meshes.meshPool.alive);
+    for (int32_t m = 0; m < stage->meshSlots; ++m)
     {
         if (meshAlive[m] != 0 && !m3MeshBvhBuild(heap, &stage->meshBvhs[m], &stage->meshes[m]))
         {
             return false;
         }
     }
-    const uint8_t* voxelAlive =
-        prefix + m3StateFieldAt(world, offsetof(m3World, voxels.voxelPool.alive));
-    for (int32_t v = 0; v < voxelCap; ++v)
+    const uint8_t* voxelAlive = M3_IN(voxels.voxelPool.alive);
+    for (int32_t v = 0; v < stage->voxelSlots; ++v)
     {
         if (voxelAlive[v] != 0 && world->voxels.voxelTrees[v] == NULL)
         {
@@ -714,45 +621,152 @@ M3_NODISCARD static bool PrepareRestore(m3World* world, const uint8_t* raw, int6
             }
         }
     }
+    return true;
+}
+
+// Fills the stage from a snapshot whose every byte has been checked, so a
+// false return means only that the allocator refused. What lies past the
+// slots in use is empty, in the whole form too.
+M3_NODISCARD static bool PrepareRestore(m3World* world, m3RestoreStage* stage)
+{
+    const m3SnapshotView* view = &stage->view;
+    m3Heap* heap = &world->heap;
+    stage->meshSlots = view->layout.counts.used[m3_pool_mesh];
+    stage->fieldSlots = view->layout.counts.used[m3_pool_heightField];
+    stage->voxelSlots = view->layout.counts.used[m3_pool_voxel];
+    stage->hullSlots = view->layout.counts.used[m3_pool_hull];
+    if (!StageArray(heap, (void**)&stage->meshes, stage->meshSlots, (int32_t)sizeof(m3MeshData)) ||
+        !StageArray(heap, (void**)&stage->meshBvhs, stage->meshSlots, (int32_t)sizeof(m3MeshBvh)) ||
+        !StageArray(heap, (void**)&stage->heightFields, stage->fieldSlots,
+                    (int32_t)sizeof(m3HeightFieldData)) ||
+        !StageArray(heap, (void**)&stage->voxelTrees, stage->voxelSlots, (int32_t)sizeof(void*)) ||
+        !StageArray(heap, (void**)&stage->hulls, stage->hullSlots, (int32_t)sizeof(m3HullData*)))
+    {
+        return false;
+    }
+    m3Walk walk = {NULL, view->raw, m3_walkRead, view->tail};
+    for (int32_t m = 0; m < stage->meshSlots; ++m)
+    {
+        if (!m3WalkMesh(heap, &walk, &stage->meshes[m]))
+        {
+            return false;
+        }
+    }
+    stage->hullCursor = MeshTailEnd(world, view, view->tail);
+    walk.cursor = HullTailEnd(world, view, stage->hullCursor);
+    int64_t fieldsEnd = HeightFieldTailEnd(world, view, walk.cursor);
+    for (int32_t h = 0; h < stage->fieldSlots; ++h)
+    {
+        if (!m3WalkHeightField(heap, &walk, &stage->heightFields[h]))
+        {
+            return false;
+        }
+    }
+    if (!StageHulls(world, stage) || !StageTrees(world, stage))
+    {
+        return false;
+    }
     // The world takes the table here, before anything lands: one it has and
     // does not use changes nothing.
-    stage->further = HoldsFurther(world, raw) ? raw + walk.cursor : NULL;
+    stage->further = HoldsFurther(world, view) ? view->raw + fieldsEnd : NULL;
     return stage->further == NULL || m3FurtherReserve(world);
 }
 
 // Lands the further manifolds. A world without ground in many pieces has
 // none, whether it has the table or not.
-static void CommitFurther(m3World* world, const uint8_t* table)
+static void CommitFurther(m3World* world, const m3RestoreStage* stage)
 {
     m3Contacts* contacts = &world->contacts;
-    size_t room = (size_t)contacts->furtherCapacity;
+    int32_t before = contacts->furtherCount;
     contacts->furtherCount = 0;
-    if (table != NULL)
+    if (stage->further != NULL)
     {
-        memcpy(&contacts->furtherCount, table, 4);
-        memcpy(contacts->furtherKeys, table + 4, room * sizeof(uint64_t));
-        memcpy(contacts->furtherManifolds, table + 4 + room * sizeof(uint64_t),
-               room * sizeof(m3Manifold));
+        int32_t count;
+        memcpy(&count, stage->further, 4);
+        size_t room = (size_t)(stage->view.layout.whole ? contacts->furtherCapacity : count);
+        contacts->furtherCount = count;
+        memcpy(contacts->furtherKeys, stage->further + 4, (size_t)count * sizeof(uint64_t));
+        memcpy(contacts->furtherManifolds, stage->further + 4 + room * sizeof(uint64_t),
+               (size_t)count * sizeof(m3Manifold));
     }
-    else if (contacts->furtherKeys != NULL)
+    if (contacts->furtherKeys != NULL)
     {
-        memset(contacts->furtherKeys, 0, room * sizeof(uint64_t));
-        memset(contacts->furtherManifolds, 0, room * sizeof(m3Manifold));
+        m3FurtherClear(world, contacts->furtherCount, before);
     }
 }
 
-static void LandHulls(m3World* world, const m3RestoreStage* stage)
+static int32_t Larger(int32_t a, int32_t b)
 {
-    m3Walk walk = {NULL, stage->data, m3_walkRead, stage->hullCursor};
-    for (int32_t i = 0; i < world->shapes.shapeCapacity; ++i)
+    return a > b ? a : b;
+}
+
+// Lands the hulls, and empties the slots past them that the world had in use.
+static void LandHulls(m3World* world, const m3RestoreStage* stage, int32_t before)
+{
+    m3Walk walk = {NULL, stage->view.raw, m3_walkRead, stage->hullCursor};
+    for (int32_t i = 0; stage->hulls != NULL && i < stage->hullSlots; ++i)
     {
-        if (stage->hulls != NULL && stage->hulls[i] != NULL)
+        if (stage->hulls[i] != NULL)
         {
             world->hulls.hullData[i] = stage->hulls[i]; // the slot had none
         }
         bool landed = m3WalkHullSlot(&walk, world->hulls.hullData[i]);
         M3_ASSERT(landed); // the counts were checked before the stage
         (void)landed;
+    }
+    for (int32_t i = stage->hullSlots; i < before; ++i)
+    {
+        if (world->hulls.hullData[i] != NULL)
+        {
+            memset(world->hulls.hullData[i], 0, sizeof(m3HullData));
+        }
+    }
+}
+
+// Moves the staged meshes and height fields in, and frees what the world had.
+static void LandGrounds(m3World* world, const m3RestoreStage* stage, const m3StateCounts* before)
+{
+    m3Heap* heap = &world->heap;
+    const m3MeshData noMesh = {0};
+    const m3MeshBvh noTree = {0};
+    const m3HeightFieldData noField = {0};
+    int32_t meshes = Larger(before->used[m3_pool_mesh], stage->meshSlots);
+    for (int32_t m = 0; m < meshes; ++m)
+    {
+        bool staged = m < stage->meshSlots;
+        m3MeshDataFree(heap, &world->meshes.meshData[m]);
+        world->meshes.meshData[m] = staged ? stage->meshes[m] : noMesh;
+        m3MeshBvhFree(heap, &world->meshes.meshBvh[m]);
+        world->meshes.meshBvh[m] = staged ? stage->meshBvhs[m] : noTree;
+    }
+    int32_t fields = Larger(before->used[m3_pool_heightField], stage->fieldSlots);
+    for (int32_t h = 0; h < fields; ++h)
+    {
+        m3HeightFieldDataFree(heap, &world->heightFields.hfData[h]);
+        world->heightFields.hfData[h] = h < stage->fieldSlots ? stage->heightFields[h] : noField;
+    }
+}
+
+// Rebuilds the surface of every live chunk, in storage the world keeps for
+// them, and empties the others'.
+static void LandChunks(m3World* world, const m3RestoreStage* stage, int32_t before)
+{
+    int32_t chunks = Larger(before, stage->voxelSlots);
+    for (int32_t v = 0; v < chunks; ++v)
+    {
+        if (v < stage->voxelSlots && stage->voxelTrees[v] != NULL)
+        {
+            world->voxels.voxelTrees[v] = stage->voxelTrees[v]; // the slot had none
+        }
+        world->voxels.voxelShape[v] = -1;
+        if (world->voxels.voxelPool.alive[v] != 0)
+        {
+            m3VoxelSurfaceBuild(world, v);
+        }
+        else
+        {
+            memset(&world->voxels.voxelSurface[v], 0, sizeof(m3VoxelSurface));
+        }
     }
 }
 
@@ -764,11 +778,10 @@ static void LandHulls(m3World* world, const m3RestoreStage* stage)
 // them.
 void m3RestoreCommit(m3World* world, m3RestoreStage* stage)
 {
-    const uint8_t* raw = stage->data;
-    m3Heap* heap = &world->heap;
+    m3StateCounts before = m3StateLayoutOf(world).counts;
     ClearEvents(world);
-    m3StateWalk(world, NULL, raw + M3_SNAPSHOT_HEADER_BYTES, 1);
-    LandHulls(world, stage);
+    m3StateLand(world, &stage->view.layout, &before, stage->view.blocks);
+    LandHulls(world, stage, before.used[m3_pool_hull]);
     // Mass, center, inertia and extents are a function of each body's
     // type and shapes, rebuilt by the function every change to those
     // calls, so they match the source world's bit for bit.
@@ -779,48 +792,13 @@ void m3RestoreCommit(m3World* world, m3RestoreStage* stage)
             m3RecomputeMass(world, b);
         }
     }
-    // A stage array is NULL only for a pool of capacity zero, which the
-    // loops then never enter.
-    for (int32_t m = 0;
-         stage->meshes != NULL && stage->meshBvhs != NULL && m < world->meshes.meshCapacity; ++m)
-    {
-        m3MeshDataFree(heap, &world->meshes.meshData[m]);
-        world->meshes.meshData[m] = stage->meshes[m];
-        m3MeshBvhFree(heap, &world->meshes.meshBvh[m]);
-        world->meshes.meshBvh[m] = stage->meshBvhs[m];
-    }
-    for (int32_t h = 0; stage->heightFields != NULL && h < world->shapes.shapeCapacity; ++h)
-    {
-        m3HeightFieldDataFree(heap, &world->heightFields.hfData[h]);
-        world->heightFields.hfData[h] = stage->heightFields[h];
-    }
-    for (int32_t v = 0; stage->voxelTrees != NULL && v < world->voxels.voxelCapacity; ++v)
-    {
-        if (stage->voxelTrees[v] != NULL)
-        {
-            world->voxels.voxelTrees[v] = stage->voxelTrees[v]; // the slot had none
-        }
-    }
-    CommitFurther(world, stage->further);
+    LandGrounds(world, stage, &before);
+    CommitFurther(world, stage);
+    LandChunks(world, stage, before.used[m3_pool_voxel]);
     FreeStageArrays(world, stage);
-    for (int32_t v = 0; v < world->voxels.voxelCapacity; ++v)
-    {
-        if (world->voxels.voxelPool.alive[v] != 0)
-        {
-            m3VoxelSurfaceBuild(world, v);
-        }
-        else
-        {
-            memset(&world->voxels.voxelSurface[v], 0, sizeof(m3VoxelSurface));
-        }
-    }
     ForgetPairMemory(world);
     world->broadphase.candidatesFresh = 0;
     m3RebuildPlaneList(world);
-    for (int32_t v = 0; v < world->voxels.voxelPool.maxIndex; ++v)
-    {
-        world->voxels.voxelShape[v] = -1;
-    }
     for (int32_t s = 0; s < world->shapes.shapePool.maxIndex; ++s)
     {
         if (world->shapes.shapePool.alive[s] != 0 && world->shapes.shapeVoxelIndex[s] >= 0)
@@ -837,68 +815,41 @@ void m3RestoreCommit(m3World* world, m3RestoreStage* stage)
 m3Result m3RestorePrepare(m3World* world, const void* data, int64_t size, m3RestoreStage* stage)
 {
     memset(stage, 0, sizeof(*stage));
-    if (data == NULL)
+    m3SnapshotView* view = &stage->view;
+    m3Result header = m3ReadSnapshotHeader(world, data, size, view);
+    if (header != m3_success)
     {
-        return m3_errorFormat;
-    }
-    m3Result prefix = m3CheckStatePrefix(data, size, M3_SNAPSHOT_MAGIC, M3_SNAPSHOT_VERSION,
-                                         M3_SNAPSHOT_HEADER_BYTES);
-    if (prefix != m3_success)
-    {
-        return prefix;
-    }
-    m3SnapshotHeader header;
-    ReadHeader((const uint8_t*)data, &header);
-    if (header.configHash != ConfigHash())
-    {
-        return m3_errorVersion; // another build, or another solver revision
-    }
-    int32_t capacities[M3_SNAPSHOT_CAPACITIES];
-    WorldCapacities(world, capacities);
-    if (memcmp(header.capacities, capacities, sizeof(capacities)) != 0)
-    {
-        return m3_errorFormat; // another world shape
+        return header;
     }
     // Every byte is checked before any lands, so a refusal is atomic: the
-    // fixed prefix against its table entries (indices and cursors in
-    // range, flags that are flags, finite floats), then the variable
-    // tail parsed straight from the buffer.
-    int64_t fixed =
-        (int64_t)M3_SNAPSHOT_HEADER_BYTES + m3WalkBlocks(world, NULL, NULL, m3_walkMeasure, 0);
-    if (size < fixed)
-    {
-        return m3_errorFormat;
-    }
-    const uint8_t* raw = (const uint8_t*)data;
-    if (!m3StateValidate(world, raw + M3_SNAPSHOT_HEADER_BYTES) ||
-        !TailFits(world, raw, size, fixed) || !VoxelSurfacesFit(world, raw))
+    // blocks against their table entries (indices and cursors in range,
+    // flags that are flags, finite floats), then the variable tail parsed
+    // straight from the buffer.
+    if (!m3StateValidate(world, &view->layout, view->blocks) || !TailFits(world, view) ||
+        !VoxelSurfacesFit(world, view))
     {
         return m3_errorFormat;
     }
     // Then the structures as wholes, which the block checks make safe to
     // walk: what a step follows must be what the engine could have written.
-    m3Result links = m3SnapshotLinksCheck(world, raw + M3_SNAPSHOT_HEADER_BYTES);
-    if (links != m3_success)
+    m3Result checked = m3SnapshotLinksCheck(world, &view->layout, view->blocks);
+    if (checked == m3_success)
     {
-        return links;
+        checked = m3SnapshotMassesFit(world, view, MeshTailEnd(world, view, view->tail));
     }
-    m3Result masses = m3SnapshotMassesFit(world, raw, raw + M3_SNAPSHOT_HEADER_BYTES,
-                                          MeshTailEnd(world, raw, size, fixed));
-    if (masses != m3_success)
+    if (checked == m3_success)
     {
-        return masses;
+        checked = MeshEdgesFit(world, view);
     }
-    m3Result edges = MeshEdgesFit(world, raw, fixed);
-    if (edges != m3_success)
+    if (checked != m3_success)
     {
-        return edges;
+        return checked;
     }
-    if (!PrepareRestore(world, raw, size, fixed, stage))
+    if (!PrepareRestore(world, stage))
     {
         m3RestoreDrop(world, stage);
         return m3_errorCapacity; // the world is as it was
     }
-    stage->data = raw;
     return m3_success;
 }
 

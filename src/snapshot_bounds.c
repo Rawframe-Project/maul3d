@@ -91,7 +91,7 @@ M3_NODISCARD static bool BodiesValid(const m3Incoming* inc)
     const uint8_t* sleepTimes = M3_IN(bodies.sleepTimes);
     const uint8_t* hasTarget = M3_IN(bodies.bodyHasTarget);
     const uint8_t* targets = M3_IN(bodies.bodyTarget);
-    for (int32_t b = 0; b < inc->world->bodies.bodyPool.capacity; ++b)
+    for (int32_t b = 0; b < m3InUsed(inc, m3_pool_body); ++b)
     {
         if (alive[b] == 0)
         {
@@ -135,7 +135,7 @@ M3_NODISCARD static bool ShapesValid(const m3Incoming* inc)
     const uint8_t* rolling = M3_IN(shapes.shapeRollingResistance);
     const uint8_t* surface = M3_IN(shapes.shapeSurfaceVel);
     const uint8_t* offsets = M3_IN(shapes.shapeLocalPos);
-    for (int32_t s = 0; s < inc->world->shapes.shapePool.capacity; ++s)
+    for (int32_t s = 0; s < m3InUsed(inc, m3_pool_shape); ++s)
     {
         if (alive[s] != 0 &&
             (!m3DensityF(m3InF32(density, s)) ||
@@ -371,7 +371,7 @@ M3_NODISCARD static bool JointsValid(const m3Incoming* inc)
         M3_IN(joints.jointType),   M3_IN(joints.jointFlags),   M3_IN(joints.jointMotor),
         M3_IN(joints.jointLimits), M3_IN(joints.jointSpring),  M3_IN(joints.jointTargetQ),
         M3_IN(joints.jointBreak),  M3_IN(joints.jointGroundA), M3_IN(joints.jointGroundB)};
-    for (int32_t j = 0; j < inc->world->joints.jointPool.capacity; ++j)
+    for (int32_t j = 0; j < m3InUsed(inc, m3_pool_joint); ++j)
     {
         if (alive[j] == 0)
         {
@@ -409,7 +409,7 @@ M3_NODISCARD static bool CharactersValid(const m3Incoming* inc)
     const uint8_t* pushMax = M3_IN(characters.charPushMax);
     const uint8_t* cosSlope = M3_IN(characters.charCosSlope);
     const uint8_t* ground = M3_IN(characters.charGroundNormal);
-    for (int32_t c = 0; c < inc->world->characters.charPool.capacity; ++c)
+    for (int32_t c = 0; c < m3InUsed(inc, m3_pool_character); ++c)
     {
         m3Vec3 n = InV3(ground, c);
         if (alive[c] != 0 && (!(m3InF32(radius, c) > 0.0f && m3LocalF(m3InF32(radius, c))) ||
@@ -516,7 +516,7 @@ M3_NODISCARD static bool VehiclesValid(const m3Incoming* inc)
                        M3_IN(vehicles.vehWheelZeta),       M3_IN(vehicles.vehWheelRadius),
                        M3_IN(vehicles.vehWheelBrake),      M3_IN(vehicles.vehWheelLon),
                        M3_IN(vehicles.vehWheelCompression)};
-    for (int32_t v = 0; v < inc->world->vehicles.vehPool.capacity; ++v)
+    for (int32_t v = 0; v < m3InUsed(inc, m3_pool_vehicle); ++v)
     {
         if (alive[v] == 0)
         {
@@ -585,7 +585,7 @@ M3_NODISCARD static bool SoftBodiesValid(const m3Incoming* inc)
     const uint8_t* kicks = M3_IN(softBodies.softKick);
     const uint8_t* anchorCount = M3_IN(softBodies.softAnchorCount);
     const uint8_t* anchorLocal = M3_IN(softBodies.softAnchorLocal);
-    for (int32_t s = 0; s < inc->world->softBodies.softPool.capacity; ++s)
+    for (int32_t s = 0; s < m3InUsed(inc, m3_pool_soft); ++s)
     {
         if (alive[s] == 0)
         {
@@ -629,7 +629,7 @@ M3_NODISCARD static bool SoftBodiesValid(const m3Incoming* inc)
 M3_NODISCARD static bool WaterValid(const m3Incoming* inc)
 {
     const uint8_t* alive = M3_IN(water.waterPool.alive);
-    for (int32_t v = 0; v < inc->world->water.waterPool.capacity; ++v)
+    for (int32_t v = 0; v < m3InUsed(inc, m3_pool_water); ++v)
     {
         if (alive[v] == 0)
         {

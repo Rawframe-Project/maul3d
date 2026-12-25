@@ -80,11 +80,14 @@ static void Put(m3World* world, int32_t at, int32_t pair, m3Vec3 normal)
     contacts->furtherCount = at + 1 > contacts->furtherCount ? at + 1 : contacts->furtherCount;
 }
 
+// The bytes of one entry in a snapshot.
+#define ENTRY (int64_t)(sizeof(uint64_t) + sizeof(m3Manifold))
+
 static const m3Vec3 s_ways[4] = {
     {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}};
 
-// A world takes the table with its first shape of many pieces, and its
-// snapshot grows then and not from step to step.
+// A world takes the table with its first shape of many pieces, and the most
+// its snapshot takes grows then and not from step to step.
 static void TestTakenWithGround(void)
 {
     static uint8_t cells[4096] = {1};
@@ -107,7 +110,7 @@ static void TestTakenWithGround(void)
         CHECK((world->contacts.furtherKeys != NULL) == (kind != 0), "ground in pieces brings it");
         int64_t with = m3World_GetSnapshotSize(world);
         (void)m3World_Step(world, 1.0f / 60.0f, 4);
-        CHECK(m3World_GetSnapshotSize(world) == with, "a step leaves the snapshot's size");
+        CHECK(m3World_GetSnapshotSize(world) == with, "a step leaves the most a snapshot takes");
         DestroyShape(world, ground);
         CHECK(m3World_GetSnapshotSize(world) == before, "a world without ground writes none");
         m3DestroyWorld(world);
@@ -129,18 +132,20 @@ static void TestTakenWithGround(void)
 static void TestIsState(void)
 {
     Scene s = MakeScene();
-    int64_t size = m3World_GetSnapshotSize(s.world);
-    uint8_t* bare = (uint8_t*)malloc((size_t)size);
-    uint8_t* full = (uint8_t*)malloc((size_t)size);
+    int64_t room = m3World_GetSnapshotSize(s.world);
+    uint8_t* bare = (uint8_t*)malloc((size_t)room);
+    uint8_t* full = (uint8_t*)malloc((size_t)room);
     CHECK(bare != NULL && full != NULL, "room for two snapshots");
     uint64_t without = m3World_Hash(s.world);
-    CHECK(Snapshot(s.world, bare, size) == size, "one without entries");
+    int64_t bareSize = Snapshot(s.world, bare, room);
+    CHECK(bareSize > 0, "one without entries");
     Put(s.world, 0, 0, s_ways[0]);
     Put(s.world, 1, 1, s_ways[1]);
     CHECK(m3World_GetCounters(s.world).furtherCount == 2, "the counters show them");
     uint64_t with = m3World_Hash(s.world);
     CHECK(with != without, "they count in the hash");
-    CHECK(Snapshot(s.world, full, size) == size, "one with two");
+    int64_t size = Snapshot(s.world, full, room);
+    CHECK(size == bareSize + 2 * ENTRY, "one with two is two longer");
     m3WorldDef def = SceneDef();
     m3World* other = NewWorld(&def);
     CHECK(Restore(other, full, size) && m3World_Hash(other) == with, "it lands in a new world");
@@ -148,9 +153,10 @@ static void TestIsState(void)
               memcmp(&other->contacts.furtherManifolds[1], &s.world->contacts.furtherManifolds[1],
                      sizeof(m3Manifold)) == 0,
           "with its entries");
-    CHECK(Restore(other, bare, size) && m3World_Hash(other) == without, "and leaves with the next");
+    CHECK(Restore(other, bare, bareSize) && m3World_Hash(other) == without,
+          "and leaves with the next");
     m3World* empty = NewWorld(&def);
-    int64_t emptySize = m3World_GetSnapshotSize(empty);
+    int64_t emptySize = SnapshotBytes(empty);
     CHECK(Restore(other, full, size) && Snapshot(empty, bare, size) == emptySize &&
               Restore(other, bare, emptySize) && other->contacts.furtherCount == 0 &&
               m3World_Hash(other) == m3World_Hash(empty),
@@ -179,7 +185,7 @@ static void TestDestroyForgets(void)
     DestroyShape(s.world, (m3ShapeId){crate + 1, s.world->shapes.shapePool.generations[crate]});
     CHECK(s.world->contacts.furtherCount == 1 && s.world->contacts.furtherKeys[0] == second,
           "the other crate's stays");
-    int64_t size = m3World_GetSnapshotSize(s.world);
+    int64_t size = SnapshotBytes(s.world);
     uint8_t* bytes = (uint8_t*)malloc((size_t)size);
     CHECK(bytes != NULL && Snapshot(s.world, bytes, size) == size && Restore(s.world, bytes, size),
           "the rest is zero");
@@ -203,7 +209,6 @@ typedef enum Forgery
     FORGE_NOT_FINITE,
     FORGE_NO_PAIR,
     FORGE_UNTOUCHED_PAIR,
-    FORGE_BEHIND_COUNT,
     FORGE_COUNT_OVER_ROOM,
     FORGE_COUNT_BELOW_NONE,
     FORGERIES
@@ -252,15 +257,6 @@ static void Forge(m3World* world, Forgery forgery)
     case FORGE_UNTOUCHED_PAIR:
         memset(&contacts->manifolds[1], 0, sizeof(m3Manifold));
         break;
-    case FORGE_BEHIND_COUNT:
-        contacts->furtherCount = 1;
-        break;
-    case FORGE_COUNT_OVER_ROOM:
-        contacts->furtherCount = ROOM + 1;
-        break;
-    case FORGE_COUNT_BELOW_NONE:
-        contacts->furtherCount = -1;
-        break;
     default:
         break;
     }
@@ -273,9 +269,15 @@ static void TestForgedTablesRefused(void)
         Scene s = MakeScene();
         Scene target = MakeScene();
         Forge(s.world, (Forgery)f);
-        int64_t size = m3World_GetSnapshotSize(s.world);
+        int64_t size = SnapshotBytes(s.world);
         uint8_t* bytes = (uint8_t*)malloc((size_t)size);
         CHECK(bytes != NULL && Snapshot(s.world, bytes, size) == size, "the bytes are written");
+        int64_t table = 4 + s.world->contacts.furtherCount * ENTRY; // the last of them
+        int32_t count = f == FORGE_COUNT_OVER_ROOM ? ROOM + 1 : -1;
+        if (f == FORGE_COUNT_OVER_ROOM || f == FORGE_COUNT_BELOW_NONE)
+        {
+            memcpy(bytes + size - table, &count, sizeof(count));
+        }
         uint64_t before = m3World_Hash(target.world);
         bool fits = f == FORGE_NOTHING || f == FORGE_THREE;
         m3Result result = m3World_Restore(target.world, bytes, size);
@@ -285,10 +287,8 @@ static void TestForgedTablesRefused(void)
         }
         CHECK(result == (fits ? m3_success : m3_errorFormat), "only a table a step can leave");
         CHECK(fits || m3World_Hash(target.world) == before, "a refusal changes nothing");
-        int64_t table = 4 + ROOM * (int64_t)(sizeof(uint64_t) + sizeof(m3Manifold));
         CHECK(m3World_Restore(target.world, bytes, size - table) == m3_errorFormat,
               "nor may the table be missing");
-        s.world->contacts.furtherCount = 0;
         free(bytes);
         m3DestroyWorld(target.world);
         m3DestroyWorld(s.world);
@@ -315,7 +315,7 @@ static void TestSharesPairRoom(void)
         {
             Put(s.world, i, i, s_ways[i]);
         }
-        int64_t size = m3World_GetSnapshotSize(s.world);
+        int64_t size = SnapshotBytes(s.world);
         uint8_t* bytes = (uint8_t*)malloc((size_t)size);
         CHECK(bytes != NULL && Snapshot(s.world, bytes, size) == size, "the bytes are written");
         CHECK(m3World_Restore(target, bytes, size) == (count == 1 ? m3_success : m3_errorFormat),

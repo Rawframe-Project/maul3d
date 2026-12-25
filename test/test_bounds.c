@@ -1020,7 +1020,7 @@ static void CheckSite(const Site* site)
     m3DestroyWorld(s.world);
 
     BuildScene(&s);
-    int64_t snapshotBytes = m3World_GetSnapshotSize(s.world);
+    int64_t snapshotBytes = SnapshotBytes(s.world);
     uint8_t* snapshot = (uint8_t*)malloc((size_t)snapshotBytes);
     Snapshot(s.world, snapshot, snapshotBytes);
     StartJournal(s.world, s_journal, (int32_t)sizeof(s_journal));
@@ -1279,7 +1279,7 @@ static void CheckReplayState(const char* name, StateFunction* call, StateFunctio
     char what[192];
     Scene s;
     BuildScene(&s);
-    int64_t snapshotBytes = m3World_GetSnapshotSize(s.world);
+    int64_t snapshotBytes = SnapshotBytes(s.world);
     uint8_t* snapshot = (uint8_t*)malloc((size_t)snapshotBytes);
     Snapshot(s.world, snapshot, snapshotBytes);
     uint64_t misuse = Misuse(s.world);
@@ -1295,7 +1295,7 @@ static void CheckReplayState(const char* name, StateFunction* call, StateFunctio
     BuildScene(&s);
     refusing(&s);
     misuse = Misuse(s.world);
-    snapshotBytes = m3World_GetSnapshotSize(s.world);
+    snapshotBytes = SnapshotBytes(s.world);
     uint8_t* changed = (uint8_t*)realloc(snapshot, (size_t)snapshotBytes);
     CHECK(changed != NULL, "the snapshot buffer grows");
     Snapshot(s.world, changed, snapshotBytes);

@@ -400,7 +400,7 @@ static void TestMovedAndTurnedFields(void)
         CHECK(fabsf(height - 1.25f) < 0.02f, "a ball lands on it");
         CHECK(QueriesThatFind(world, at) == 20, "queries find it after steps too");
 
-        int64_t size = m3World_GetSnapshotSize(world);
+        int64_t size = SnapshotBytes(world);
         uint8_t* snap = (uint8_t*)malloc((size_t)size);
         m3World* again = NewWorld(&wd);
         CHECK(snap != NULL && Snapshot(world, snap, size) == size && Restore(again, snap, size),

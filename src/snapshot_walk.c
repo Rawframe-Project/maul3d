@@ -164,65 +164,65 @@ bool m3WalkHeightField(m3Heap* heap, m3Walk* walk, m3HeightFieldData* hf)
     return true;
 }
 
-// The further manifolds: their count, then the whole table with zeros past
-// the count, only where the world has ground in many pieces.
-static void WalkFurther(m3Walk* walk, m3World* world)
+// The further manifolds: their count, then the entries, only where the world
+// has ground in many pieces; in the whole form, the whole table.
+static void WalkFurther(m3Walk* walk, m3World* world, const m3StateLayout* layout)
 {
     m3Contacts* contacts = &world->contacts;
-    if (m3FurtherInUse(world, world->meshes.meshPool.alive, world->heightFields.hfPool.alive,
-                       world->voxels.voxelPool.alive))
+    if (m3FurtherInUse(&layout->counts, world->meshes.meshPool.alive,
+                       world->heightFields.hfPool.alive, world->voxels.voxelPool.alive))
     {
+        int32_t room = layout->whole ? contacts->furtherCapacity : contacts->furtherCount;
         Block(walk, &contacts->furtherCount, 4);
-        Block(walk, contacts->furtherKeys, contacts->furtherCapacity * (int32_t)sizeof(uint64_t));
-        Block(walk, contacts->furtherManifolds,
-              contacts->furtherCapacity * (int32_t)sizeof(m3Manifold));
+        Block(walk, contacts->furtherKeys, room * (int32_t)sizeof(uint64_t));
+        Block(walk, contacts->furtherManifolds, room * (int32_t)sizeof(m3Manifold));
     }
 }
 
-// The snapshot byte stream: the state table's fixed prefix, then the
-// variable-size per-slot content (meshes, hulls, heightfields) and the
-// further manifolds last, so
-// the prefix stays state-independent and restore can pre-validate sizes
-// straight from the buffer. Returns the byte total, or -1 when a read
-// meets corrupt counts or runs out of memory.
-int64_t m3WalkBlocks(m3World* world, uint8_t* out, const uint8_t* in, m3WalkMode mode,
-                     int includeMesh)
+int32_t m3TailSlots(const m3World* world, const m3StateLayout* layout, m3StatePool pool)
 {
-    m3Walk walk = {out, in, mode, 0};
-    walk.cursor = m3StateWalk(world, out, in,
-                              mode == m3_walkWrite  ? 0
-                              : mode == m3_walkRead ? 1
-                                                    : 2);
-    bool ok = true;
-    for (int32_t m = 0; includeMesh && ok && m < world->meshes.meshCapacity; ++m)
-    {
-        ok = m3WalkMesh(&world->heap, &walk, &world->meshes.meshData[m]);
-    }
-    for (int32_t i = 0; includeMesh && ok && i < world->shapes.shapeCapacity; ++i)
-    {
-        ok = m3WalkHullSlot(&walk, world->hulls.hullData[i]);
-    }
-    for (int32_t i = 0; includeMesh && ok && i < world->shapes.shapeCapacity; ++i)
-    {
-        ok = m3WalkHeightField(&world->heap, &walk, &world->heightFields.hfData[i]);
-    }
-    if (includeMesh && ok)
-    {
-        M3_ASSERT(mode != m3_walkRead); // a restore reads the tail in stages
-        WalkFurther(&walk, world);
-    }
-    return ok ? walk.cursor : -1;
+    return layout->whole ? m3StatePoolOf(world, pool)->capacity : layout->counts.used[pool];
 }
 
-// The walk for the readers: measure and write only read the world, which
-// the walk takes writable because a restore reads into it.
-int64_t m3WalkOut(const m3World* world, uint8_t* out, m3WalkMode mode, int includeMesh)
+// The snapshot byte stream: the state table's blocks, then the variable-size
+// per-slot content (meshes, hulls, height fields) and the further manifolds
+// last, so that a restore can place every block and check every size straight
+// from the buffer. The walk takes the world writable because a restore reads
+// single slots through it.
+int64_t m3WalkOut(const m3World* world, const m3StateLayout* layout, uint8_t* out, m3WalkMode mode)
 {
     M3_ASSERT(mode != m3_walkRead);
-    return m3WalkBlocks((m3World*)world, out, NULL, mode, includeMesh);
+    m3World* w = (m3World*)world;
+    m3Walk walk = {out, NULL, mode, 0};
+    walk.cursor =
+        mode == m3_walkWrite ? m3StateWrite(world, layout, out) : m3StateBytes(world, layout);
+    bool ok = true;
+    for (int32_t m = 0; ok && m < m3TailSlots(world, layout, m3_pool_mesh); ++m)
+    {
+        ok = m3WalkMesh(&w->heap, &walk, &w->meshes.meshData[m]);
+    }
+    for (int32_t i = 0; ok && i < m3TailSlots(world, layout, m3_pool_hull); ++i)
+    {
+        ok = m3WalkHullSlot(&walk, w->hulls.hullData[i]);
+    }
+    for (int32_t i = 0; ok && i < m3TailSlots(world, layout, m3_pool_heightField); ++i)
+    {
+        ok = m3WalkHeightField(&w->heap, &walk, &w->heightFields.hfData[i]);
+    }
+    M3_ASSERT(ok); // only a read refuses
+    WalkFurther(&walk, w, layout);
+    return ok ? walk.cursor : -1;
 }
 
 int64_t m3SnapshotBytes(const m3World* world)
 {
-    return (int64_t)M3_SNAPSHOT_HEADER_BYTES + m3WalkOut(world, NULL, m3_walkMeasure, 1);
+    m3StateLayout layout = m3StateLayoutOf(world);
+    return (int64_t)M3_SNAPSHOT_HEADER_BYTES + m3WalkOut(world, &layout, NULL, m3_walkMeasure);
+}
+
+int64_t m3SnapshotMostBytes(const m3World* world)
+{
+    m3StateLayout layout = m3StateLayoutOf(world);
+    layout.whole = true;
+    return (int64_t)M3_SNAPSHOT_HEADER_BYTES + m3WalkOut(world, &layout, NULL, m3_walkMeasure);
 }

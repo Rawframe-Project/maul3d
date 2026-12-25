@@ -114,6 +114,12 @@ typedef struct m3IdPool
     int32_t retiredCount;
 } m3IdPool;
 
+// Where the free ring holds its k-th entry.
+static inline int32_t m3IdPoolRingAt(const m3IdPool* pool, int32_t k)
+{
+    return (int32_t)(((int64_t)pool->freeHead + k) % pool->capacity);
+}
+
 m3IdPool m3IdPoolCreate(m3Heap* heap, int32_t capacity);
 void m3IdPoolDestroy(m3Heap* heap, m3IdPool* pool);
 /// Returns a slot index, or -1 when the pool is exhausted (loud

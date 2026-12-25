@@ -132,7 +132,7 @@ static void TestRebuildWithoutMemory(void)
     // holds. With memory the op is recorded and replays to the same tree.
     bool refuse = false;
     m3World* world = City(&refuse);
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* start = (uint8_t*)malloc((size_t)size);
     uint8_t* rebuilt = (uint8_t*)malloc((size_t)size);
     CHECK(start != NULL && rebuilt != NULL && Snapshot(world, start, size) == size,

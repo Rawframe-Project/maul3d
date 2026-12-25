@@ -263,7 +263,7 @@ static void TestRollbackAndReplay(void)
     m3GenericJoint_SetLimitSoftness(world, rig.joint, AXIS_SLIDE, 3.0f, 0.2f);
     m3Body_SetLinearVelocity(world, rig.crate, (m3Vec3){0.0f, 0.0f, 3.0f});
     StepFor(world, 10);
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)size);
     CHECK(snap != NULL && Snapshot(world, snap, size) == size, "snapshot taken");
     StepFor(world, 30);
@@ -318,7 +318,7 @@ static void TestRestoreHoldsTheRules(void)
          true},
         {"a soft limit on a revolute joint is refused", true, hertz + 4 * AXIS_SLIDE, 1.0f, true},
     };
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* clean = (uint8_t*)malloc((size_t)size);
     uint8_t* edited = (uint8_t*)malloc((size_t)size);
     CHECK(clean != NULL && edited != NULL && Snapshot(world, clean, size) == size,

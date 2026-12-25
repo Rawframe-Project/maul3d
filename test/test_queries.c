@@ -75,7 +75,7 @@ static void TestContactEvents(void)
     CHECK(ends == 1, "one end event for the launch");
 
     // Events are transient: a snapshot restore clears them.
-    int64_t snapBytes = m3World_GetSnapshotSize(world);
+    int64_t snapBytes = SnapshotBytes(world);
     void* snap = malloc((size_t)snapBytes);
     CHECK(Snapshot(world, snap, snapBytes) == snapBytes, "snapshot writes");
     CHECK(Restore(world, snap, snapBytes), "snapshot restores");
@@ -583,15 +583,16 @@ static void TestMovedBoxesRollBack(void)
         bd.linearVelocity = (m3Vec3){side * (float)(4 + i), 0.0f, 0.0f};
         NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){0.4f, 0.4f, 0.4f});
     }
-    int64_t bytes = m3World_GetSnapshotSize(world);
-    void* image = malloc((size_t)bytes);
+    int64_t room = m3World_GetSnapshotSize(world);
+    void* image = malloc((size_t)room);
     CHECK(image != NULL, "room for the snapshot");
     for (int32_t i = 0; i < 90 && image != NULL; ++i)
     {
         (void)m3World_Step(world, 1.0f / 60.0f, 4);
         if (i % 9 == 0)
         {
-            CHECK(Snapshot(world, image, bytes) == bytes, "a snapshot after the step");
+            int64_t bytes = Snapshot(world, image, room);
+            CHECK(bytes > 0, "a snapshot after the step");
             CHECK(Restore(twin, image, bytes), "restores");
         }
         else

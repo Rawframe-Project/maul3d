@@ -185,8 +185,8 @@ another minor version's headers is refused at `m3CreateWorld` with
 `m3_errorVersion`. Defs carry a cookie, so a def that was not set up
 with its `m3Default...Def` function is refused. A snapshot, a journal
 tape and a replay file are read only within the minor version that
-wrote them, and a snapshot only by a release with the same results;
-any other release refuses them with `m3_errorVersion`, so a host keeps
+wrote them, and a snapshot only by a release with the same results,
+though 1.13 opens one of 1.12.1 too; any other release refuses them with `m3_errorVersion`, so a host keeps
 assets, not state, across an upgrade.
 
 ## Documentation

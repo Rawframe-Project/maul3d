@@ -103,8 +103,9 @@ godot::PackedByteArray M3World3D::snapshot() const
     out.resize(size);
     if (m3World_Snapshot(world_, out.ptrw(), size, &written) != m3_success)
     {
-        out.resize(0);
+        written = 0;
     }
+    out.resize(written); // the size asked for is the most it takes
     return out;
 }
 

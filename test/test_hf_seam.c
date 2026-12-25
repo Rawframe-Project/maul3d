@@ -433,7 +433,7 @@ static void TestNeighborsComeAndGo(void)
             CHECK(!m3Body_IsAwake(world, boxes[0]) && !m3Body_IsAwake(world, boxes[1]),
                   "boxes fall asleep across the seam");
         }
-        int64_t size = m3World_GetSnapshotSize(world);
+        int64_t size = SnapshotBytes(world);
         uint8_t* snap = (uint8_t*)malloc((size_t)size);
         CHECK(snap != NULL && Snapshot(world, snap, size) == size, "a snapshot is taken");
         m3World* again = NewWorld(&def);

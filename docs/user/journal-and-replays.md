@@ -70,7 +70,7 @@ To back out without needing memory at the worst moment, the replay
 takes what it needs before the first call: a snapshot of the world, a
 second copy of the world's mesh and height field content and mesh
 trees (about `contentBytes` of `m3World_GetMemoryUsage`), and a few
-arrays sized by the mesh, shape and voxel capacities. With an
+arrays sized by the mesh, hull, height field and voxel slots in use. With an
 allocator too tight for that, the replay is refused with
 `m3_errorCapacity` before any call runs.
 
