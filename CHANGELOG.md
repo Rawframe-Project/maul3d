@@ -7,6 +7,84 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.13.1](https://github.com/Rawframe-Project/maul3d/compare/v1.13.0...v1.13.1) (2026-12-25)
+
+In this release a step is faster, most of all on several threads. On eight threads
+of a Mac a pyramid of boxes went from 1.47 to 1.08 times Jolt's time, and 160
+ragdolls from 3.17 to 1.52. Still behind: 10,000 boxes that fall asleep, at 3.54
+times, and on one thread the pyramid at 1.51 and the ragdolls at 2.13; ragdolls on
+one thread take as long as before. No result changes: a world steps to the same bits
+as in 1.13.0.
+
+Snapshots, journal tapes and replay containers of 1.13.0 open, and programs built
+with its headers keep working.
+
+A step in ms on a Mac, and how many times
+[Jolt's](https://github.com/Rawframe-Project/maul3d/blob/main/docs/internals/performance.md)
+that is:
+
+| Scene | Threads | 1.13.0 | 1.13.1 | times Jolt's, 1.13.0 | 1.13.1 |
+|---|---|---|---|---|---|
+| 160 ragdolls | 1 | 5.0 | 5.0 | 2.15 | 2.13 |
+| | 2 | 4.5 | 3.2 | 2.62 | 1.89 |
+| | 4 | 4.0 | 2.1 | 3.52 | 1.84 |
+| | 8 | 4.3 | 2.1 | 3.17 | 1.52 |
+| pyramid of 1,240 boxes | 1 | 8.6 | 6.4 | 2.00 | 1.51 |
+| | 2 | 5.6 | 4.1 | 1.77 | 1.31 |
+| | 4 | 3.8 | 2.7 | 1.76 | 1.25 |
+| | 8 | 3.5 | 2.6 | 1.47 | 1.08 |
+| 10,000 boxes that fall asleep | 1 | 8.4 | 6.9 | 2.90 | 2.34 |
+| | 2 | 5.9 | 4.6 | 3.26 | 2.54 |
+| | 4 | 4.4 | 3.3 | 4.26 | 3.17 |
+| | 8 | 4.3 | 3.1 | 4.97 | 3.54 |
+| 100 vehicles | 1 | 0.16 | 0.16 | 0.54 | 0.54 |
+| | 8 | 0.18 | 0.16 | 0.57 | 0.52 |
+
+### Known
+
+- The entries under Known of 1.13.0 still hold.
+
+### Faster
+
+- **Joints, bodies and the preparation of contacts are solved on your workers
+  too.** Before, only the contacts were. A step hands over up to five tasks now, one
+  after the other. ([#633](https://github.com/Rawframe-Project/maul3d/pull/633),
+  [#465](https://github.com/Rawframe-Project/maul3d/issues/465))
+- **The test of two hulls that touch is about twice as fast.** Two boxes take 48 to
+  63 % of the instructions they took, and drums of 48 corners 27 to 46 %.
+  ([#634](https://github.com/Rawframe-Project/maul3d/pull/634),
+  [#464](https://github.com/Rawframe-Project/maul3d/issues/464),
+  [#466](https://github.com/Rawframe-Project/maul3d/issues/466))
+- **A small world no longer pays for your task hooks.** Work too small to be worth
+  waking a worker stays on the calling thread: a world of 10 crates takes 12 µs a
+  step with or without hooks, where it took 34 with a pool whose threads sleep.
+  ([#633](https://github.com/Rawframe-Project/maul3d/pull/633))
+- **A long rope no longer pays for workers it cannot use.** One made link by link
+  has to be solved in order and stays on the calling thread: 1,000 links take 976 µs
+  a step on eight threads in place of 1,016. **Make every other joint first and then
+  the rest, and it takes 589**; the order is part of the results, so it has to be the
+  same on every machine.
+  ([#636](https://github.com/Rawframe-Project/maul3d/pull/636),
+  [joints](https://github.com/Rawframe-Project/maul3d/blob/main/docs/user/joints.md#ropes-and-worker-threads))
+
+### Cost
+
+Beside [Jolt](https://github.com/Rawframe-Project/maul3d/blob/main/docs/internals/performance.md),
+instructions of a step on one thread, x86:
+
+| Scene | 1.13.0 | 1.13.1 | times Jolt's |
+|---|---|---|---|
+| pyramid of 1,240 boxes | 164.9 M | 114.8 M | 2.11 |
+| 160 ragdolls | 79.3 M | 78.1 M | 3.03 |
+| 10,000 boxes that fall asleep | 150.8 M | 113.8 M | 3.83 |
+| 100 vehicles | 2.51 M | 2.49 M | 0.83 |
+| a ray | 2,963 | 2,963 | 1.29 |
+| a sphere cast | 9,987 | 10,018 | 1.45 |
+
+In the benchmark's own scenes a step takes from 13 % fewer instructions to 0.1 %
+more, on one thread. A world takes up to 5 bytes a joint and 1 byte a body more for
+a step's own work.
+
 ## [1.13.0](https://github.com/Rawframe-Project/maul3d/compare/v1.12.1...v1.13.0) (2026-12-25)
 
 In this release a world pays for what is in it. The arrays of a wood of 100,000
