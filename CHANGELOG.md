@@ -9,10 +9,54 @@ API, and an entry says what each changed result changes.
 
 ## [1.12.1](https://github.com/Rawframe-Project/maul3d/compare/v1.12.0...v1.12.1) (2026-12-25)
 
+In this release crates slide over level floors made of several pieces.
+
+**Snapshots of 1.12.0 are refused** with `m3_errorVersion`, since a step can
+come out otherwise. A replay container of 1.12.0 still opens, but the snapshot
+in it is refused. Journal tapes of 1.12.0 replay and can lead to another state.
+Programs built with the headers of 1.12.0 keep working.
+
+**Results change** where a box or a hull slides over an edge that is level with
+the floor it stands on. Everything else steps as in 1.12.0.
+
+### Known
+
+- **A thin plate can get over a ledge it used to stop at.** A box goes over a
+  ledge of up to 5 mm that is no higher than half the box: one of 8 mm over a
+  ledge of 3 mm. A wedge that is thin at its front does so over up to 5 mm of a
+  mesh from 8 mm of height on.
+- **Voxel chunks side by side that differ in height by 3 mm still stop crates,**
+  143 of 256 in the measurement below. Chunks that are level do not.
+  ([#562](https://github.com/Rawframe-Project/maul3d/issues/562))
+- The other entries under Known of 1.12.0 still hold, but the one on crates that
+  slide over a level floor.
 
 ### Fixed
 
-* **collision:** crates and hulls slide over level seams ([#619](https://github.com/Rawframe-Project/maul3d/issues/619)) ([57f137c](https://github.com/Rawframe-Project/maul3d/commit/57f137cccd0c31e08cb98cba6db68941f9575adb))
+- **A crate slides over a level floor made of several pieces, or over the inner
+  edges of a mesh, as over one box.** It could stop dead or hop there. Crates
+  that slide without friction over 12 m of level floor, 0.5 to 20 m/s, 256 runs
+  on each floor; stopped, and lost more than 5 % of their speed:
+
+  | The floor | 1.12.0 | 1.12.1 |
+  |---|---|---|
+  | Boxes of 1 m side by side | 103 and 119 | 0 and 0 |
+  | Meshes of 1 m side by side | 33 and 47 | 0 and 0 |
+  | One mesh with squares of 1 m | 4 and 55 | 0 and 0 |
+  | Boxes of 1 m, every other one 3 mm higher | 144 and 146 | 0 and 5 |
+  | Boxes of 1 m, every other one 10 mm higher | 164 and 167 | 164 and 167 |
+
+  It holds for every hull, and for ground that moves, as a lift, a raft or
+  planks. Walls and banks stop what they stopped.
+  ([#619](https://github.com/Rawframe-Project/maul3d/pull/619),
+  [#562](https://github.com/Rawframe-Project/maul3d/issues/562))
+
+### Cost
+
+Beside [Jolt](https://github.com/Rawframe-Project/maul3d/blob/main/docs/internals/performance.md),
+instructions of a step on one thread, x86: 10,000 boxes that fall asleep take
+2.7 % more than in 1.12.0, a pyramid of 1,240 boxes 1.5 % more and 160 ragdolls
+0.7 % more. In the benchmark's own scenes it is up to 1.5 % more.
 
 ## [1.12.0](https://github.com/Rawframe-Project/maul3d/compare/v1.11.0...v1.12.0) (2026-12-25)
 
