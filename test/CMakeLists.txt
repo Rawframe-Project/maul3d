@@ -99,6 +99,9 @@ maul_add_test(destroy)
 # The snippets of docs/user/, as the pages show them.
 maul_add_test(guide)
 maul_add_test(heightfield)
+# Most of the suite's time, on its own like edges_fast.
+add_test(NAME heightfield_fine COMMAND test_heightfield fine)
+set_tests_properties(heightfield_fine PROPERTIES LABELS heightfield_fine)
 maul_add_test(mover)
 maul_add_test(hostile)
 maul_add_test(bounds)

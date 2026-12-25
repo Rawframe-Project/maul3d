@@ -990,20 +990,26 @@ static void TestFineGroundHolds(void)
     }
 }
 
-int main(void)
+int main(int argc, char** argv)
 {
-    TestCreateAndWalls();
-    TestContacts();
-    TestRayAndOverlap();
-    TestRaysMeetSharedEdges();
-    TestRaysAtAHolesEdge();
-    TestSmallFastThingsStayUp();
-    TestFineGroundHolds();
-    TestFastBallCoversItsWay();
-    TestCastsMeetTheGrid();
-    TestFastBodiesAndCharactersStayOnTheGrid();
-    TestMovedAndTurnedFields();
-    TestOverlapsReachEveryTriangle();
+    if (argc > 1 && strcmp(argv[1], "fine") == 0)
+    {
+        TestFineGroundHolds();
+    }
+    else
+    {
+        TestCreateAndWalls();
+        TestContacts();
+        TestRayAndOverlap();
+        TestRaysMeetSharedEdges();
+        TestRaysAtAHolesEdge();
+        TestSmallFastThingsStayUp();
+        TestFastBallCoversItsWay();
+        TestCastsMeetTheGrid();
+        TestFastBodiesAndCharactersStayOnTheGrid();
+        TestMovedAndTurnedFields();
+        TestOverlapsReachEveryTriangle();
+    }
     if (s_failures == 0)
     {
         printf("test_heightfield: all passed\n");

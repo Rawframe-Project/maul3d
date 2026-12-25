@@ -94,6 +94,7 @@ labels_for() {
     bench/* | test/test_bench.c) ;; # the bench scenes run in Release only: tools/check.sh full
     test/test_golden.c) echo "golden golden_hostile" ;;
     test/test_edges.c) echo "edges edges_fast" ;;
+    test/test_heightfield.c) echo "heightfield heightfield_fine" ;;
     test/test_*.c) [ ! -f "$1" ] || basename "$1" .c | sed 's/^test_//' ;;
     *) echo all ;;
     esac
