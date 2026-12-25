@@ -1365,10 +1365,10 @@ static m3WorldDef s_recordDef; // the probe recipe for verify
 static void RecordArm(m3World* world, m3WorldDef def)
 {
     s_recordDef = def;
-    s_recordSnapBytes = m3World_GetSnapshotSize(world);
+    int64_t room = m3World_GetSnapshotSize(world);
     free(s_recordSnap);
-    s_recordSnap = (uint8_t*)malloc((size_t)s_recordSnapBytes);
-    Snapshot(world, s_recordSnap, s_recordSnapBytes);
+    s_recordSnap = (uint8_t*)malloc((size_t)room);
+    s_recordSnapBytes = Snapshot(world, s_recordSnap, room);
     s_recording = StartJournal(world, s_journal, TB_JOURNAL_BYTES);
     snprintf(s_recordStatus, sizeof(s_recordStatus), s_recording ? "recording..." : "arm failed");
 }
@@ -1905,7 +1905,7 @@ int main(void)
             {
                 // The rewind ring pauses while a recording runs: a
                 // restore would fork the journaled timeline.
-                if (Snapshot(scene.world, ring[ringHead], snapBytes) == snapBytes)
+                if (Snapshot(scene.world, ring[ringHead], snapBytes) > 0)
                 {
                     ringHead = (ringHead + 1) % RING;
                     if (ringCount < RING)
@@ -2110,7 +2110,7 @@ int main(void)
                                tc.treeHeight),
                     (Color){170, 190, 220, 255});
             UiLabel(&ui,
-                    TextFormat("scratch %dk/%dk snap %lldk", tm.scratchPeak / 1024,
+                    TextFormat("scratch %dk/%dk snap up to %lldk", tm.scratchPeak / 1024,
                                tm.scratchCapacity / 1024,
                                (long long)(m3World_GetSnapshotSize(scene.world) / 1024)),
                     (Color){170, 190, 220, 255});

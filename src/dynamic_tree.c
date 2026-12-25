@@ -72,28 +72,52 @@ static int32_t MaxHeight(const m3TreeNode* nodes, int32_t a, int32_t b)
     return nodes[a].height > nodes[b].height ? nodes[a].height : nodes[b].height;
 }
 
-// Puts every node on the free chain in ascending order.
-static void ResetNodes(m3Tree* tree)
-{
-    memset(tree->nodes, 0, (size_t)tree->capacity * sizeof(m3TreeNode));
-    for (int32_t i = 0; i < tree->capacity; ++i)
-    {
-        tree->nodes[i].parent = i + 1 < tree->capacity ? i + 1 : M3_TREE_NULL;
-        tree->nodes[i].height = -1;
-        tree->nodes[i].child1 = M3_TREE_NULL;
-        tree->nodes[i].child2 = M3_TREE_NULL;
-    }
-    tree->freeList = tree->capacity > 0 ? 0 : M3_TREE_NULL;
-    tree->root = M3_TREE_NULL;
-    tree->nodeCount = 0;
-    tree->wear = 0;
-}
-
 // Each leaf change wears the tree: its boxes overlap more after every
 // greedy insertion, until a rebuild.
 static void Wear(m3Tree* tree)
 {
     tree->wear += tree->wear < tree->capacity ? 1 : 0;
+}
+
+int32_t m3TreeNodesUsed(const m3Tree* tree)
+{
+    int32_t used = tree->capacity;
+    int32_t next = M3_TREE_NULL;
+    while (used > 0 && tree->nodes[used - 1].height == -1 && tree->nodes[used - 1].parent == next)
+    {
+        used -= 1;
+        next = used;
+    }
+    return used;
+}
+
+m3TreeNode m3TreeFreshNode(int32_t id, int32_t capacity)
+{
+    m3TreeNode node;
+    memset(&node, 0, sizeof(node));
+    node.parent = id + 1 < capacity ? id + 1 : M3_TREE_NULL;
+    node.child1 = M3_TREE_NULL;
+    node.child2 = M3_TREE_NULL;
+    node.height = -1;
+    return node;
+}
+
+void m3TreeChainRest(m3Tree* tree, int32_t from, int32_t to)
+{
+    for (int32_t i = from; i < to; ++i)
+    {
+        tree->nodes[i] = m3TreeFreshNode(i, tree->capacity);
+    }
+}
+
+// Puts every node on the free chain in ascending order.
+static void ResetNodes(m3Tree* tree)
+{
+    m3TreeChainRest(tree, 0, tree->capacity);
+    tree->freeList = tree->capacity > 0 ? 0 : M3_TREE_NULL;
+    tree->root = M3_TREE_NULL;
+    tree->nodeCount = 0;
+    tree->wear = 0;
 }
 
 m3Tree m3TreeCreate(m3Heap* heap, int32_t capacity)

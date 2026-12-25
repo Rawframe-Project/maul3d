@@ -10,6 +10,7 @@
 #define MAUL3D_SRC_SNAPSHOT_WALK_H
 
 #include "world_internal.h"
+#include "world_state.h"
 
 typedef enum m3WalkMode
 {
@@ -39,16 +40,22 @@ M3_NODISCARD bool m3WalkHull(m3Walk* walk, m3HullData* hull);
 M3_NODISCARD bool m3WalkHullSlot(m3Walk* walk, m3HullData* hull);
 M3_NODISCARD bool m3WalkHeightField(m3Heap* heap, m3Walk* walk, m3HeightFieldData* hf);
 
-// The stream after the header: the state table's fixed prefix, then, with
-// includeMesh, the mesh, hull and height field tails. Returns the byte
-// total, or -1 when a read meets corrupt counts or runs out of memory.
-int64_t m3WalkBlocks(m3World* world, uint8_t* out, const uint8_t* in, m3WalkMode mode,
-                     int includeMesh);
+// The slots of a pool whose content the tail holds: those in use, or in the
+// whole form all of them.
+int32_t m3TailSlots(const m3World* world, const m3StateLayout* layout, m3StatePool pool);
 
-// The walk for the readers: measure or write only.
-int64_t m3WalkOut(const m3World* world, uint8_t* out, m3WalkMode mode, int includeMesh);
+// Measures or writes the stream after the header: the state table's blocks,
+// then the mesh, hull and height field tails and the further manifolds.
+// Returns the byte total.
+int64_t m3WalkOut(const m3World* world, const m3StateLayout* layout, uint8_t* out, m3WalkMode mode);
 
-// The size of the world's snapshot in bytes, its own walk's measure.
+// The size of the world's snapshot in bytes, its own walk's measure, and the
+// most one takes with the content the world has now, however many places,
+// pairs and nodes come into use.
 int64_t m3SnapshotBytes(const m3World* world);
+int64_t m3SnapshotMostBytes(const m3World* world);
+
+// The latter from the world's own layout and size.
+int64_t m3SnapshotMostOf(const m3World* world, const m3StateLayout* layout, int64_t size);
 
 #endif // MAUL3D_SRC_SNAPSHOT_WALK_H

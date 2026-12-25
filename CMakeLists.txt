@@ -148,6 +148,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/shape_params.c
     src/shape_state.c
     src/snapshot.c
+    src/snapshot_header.c
     src/snapshot_links.c
     src/snapshot_mass.c
     src/snapshot_bounds.c
@@ -160,7 +161,9 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/solver.c
     src/solver_math.c
     src/spherical_joint_params.c
+    src/state_check.c
     src/state_prefix.c
+    src/state_table.c
     src/step_scratch.c
     src/submerged.c
     src/tree_rebuild.c

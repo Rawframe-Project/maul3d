@@ -34,7 +34,7 @@ static uint8_t* RecordSession(int64_t* outBytes, uint64_t* outHash, int64_t* out
 {
     m3WorldDef def = Def();
     m3World* world = NewWorld(&def);
-    int64_t snapBytes = m3World_GetSnapshotSize(world);
+    int64_t snapBytes = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)snapBytes);
     Snapshot(world, snap, snapBytes);
 
@@ -345,7 +345,7 @@ static void TestPreSolveReplay(void)
 {
     m3WorldDef def = Def();
     m3World* world = NewWorld(&def);
-    int64_t snapBytes = m3World_GetSnapshotSize(world);
+    int64_t snapBytes = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)snapBytes);
     Snapshot(world, snap, snapBytes);
     static uint8_t journal[262144];
@@ -391,7 +391,7 @@ static void TestReplayIgnoresInstalledCallback(void)
 {
     m3WorldDef def = Def();
     m3World* world = NewWorld(&def);
-    int64_t snapBytes = m3World_GetSnapshotSize(world);
+    int64_t snapBytes = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)snapBytes);
     Snapshot(world, snap, snapBytes);
     static uint8_t journal[262144];
@@ -515,13 +515,15 @@ static void TestSizesPastInt32(void)
 
     m3WorldDef def = Def();
     world = NewWorld(&def);
-    int64_t size = m3World_GetSnapshotSize(world);
-    uint8_t* snap = (uint8_t*)malloc((size_t)size);
+    int64_t size = SnapshotBytes(world);
+    int64_t room = m3World_GetSnapshotSize(world);
+    uint8_t* snap = (uint8_t*)malloc((size_t)room + 1);
+    CHECK(snap != NULL, "room for a snapshot");
+    snap[room] = 0xA5;
     int64_t written = 0;
-    CHECK(snap != NULL &&
-              m3World_Snapshot(world, snap, (int64_t)INT32_MAX + 1, &written) == m3_success &&
-              written == size,
-          "a capacity past INT32_MAX takes the snapshot, which writes its own size");
+    CHECK(m3World_Snapshot(world, snap, (int64_t)INT32_MAX + 1, &written) == m3_success &&
+              written == size && snap[room] == 0xA5,
+          "a capacity past INT32_MAX takes the snapshot, which touches no more than its bound");
     static uint8_t tape[4096];
     CHECK(m3World_StartJournal(world, tape, (int64_t)INT32_MAX + 1) == m3_success,
           "a journal capacity past INT32_MAX starts");
@@ -601,7 +603,7 @@ static void TestCutAfterVetoes(void)
     bd.position = (m3Pos3){0.0, 0.4, 0.0};
     m3BodyId box = NewBody(world, &bd);
     NewBoxShape(world, box, &sd, (m3Vec3){0.4f, 0.4f, 0.4f});
-    int64_t snapBytes = m3World_GetSnapshotSize(world);
+    int64_t snapBytes = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)snapBytes);
     Snapshot(world, snap, snapBytes);
     int vetoes = 0;

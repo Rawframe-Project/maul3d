@@ -4,7 +4,7 @@
 // The world's state table: every array the world owns or snapshots,
 // with its element size, its length and whether it is snapshot state.
 // Allocation, release, the snapshot walk and the memory footprint all
-// come from the one table in world_state.c, so a new array is one struct
+// come from the one table in state_table.c, so a new array is one struct
 // field and one table row.
 //
 // A world's snapshot is the header, the fixed prefix this table walks,
@@ -16,6 +16,7 @@
 #ifndef MAUL3D_SRC_WORLD_STATE_H
 #define MAUL3D_SRC_WORLD_STATE_H
 
+#include "state_table.h"
 #include "world_internal.h"
 
 // Allocates every owned array, sized from the capacities already set in
@@ -24,23 +25,39 @@
 M3_NODISCARD bool m3StateAllocate(m3World* world);
 void m3StateFree(m3World* world);
 
-// The bytes of the fixed snapshot prefix, from the capacities already set
-// in the world alone, so a def is measured before anything is allocated.
-int64_t m3StateSnapshotBytes(const m3World* world);
+// How a snapshot's blocks lie. Each array holds what is in use of it by the
+// counts, and a free ring its entries in their order; or, in the whole form of
+// the releases of 1.12, every place of the capacities, of which the counts say
+// what is read.
+typedef struct m3StateLayout
+{
+    m3StateCounts counts;
+    bool whole;
+} m3StateLayout;
 
-// Walks the snapshot state in byte order: direction 0 copies into out,
-// 1 copies from in, and any other value only measures. Returns the
-// number of bytes, m3StateSnapshotBytes' count.
-int64_t m3StateWalk(m3World* world, uint8_t* out, const uint8_t* in, int direction);
+// The layout of the world's own snapshot.
+m3StateLayout m3StateLayoutOf(const m3World* world);
 
-// Where the snapshot prefix holds a field (its offset in m3World): the
-// byte position of its block, or -1 when the field is not snapshot state.
-// Restore reads incoming state through it before any of it lands.
+// The bytes of all blocks, and of one array.
+int64_t m3StateBytes(const m3World* world, const m3StateLayout* layout);
+int64_t m3StateArrayBytes(const m3World* world, const m3StateLayout* layout,
+                          const m3StateArray* entry);
+
+// Where the blocks hold a field (its offset in m3World): the byte position of
+// its own, or -1 when the field is not snapshot state. Restore reads incoming
+// state through it before any of it lands.
+int64_t m3StateBlockAt(const m3World* world, const m3StateLayout* layout, size_t fieldOffset);
+
+// The same in the world's own snapshot.
 int64_t m3StateFieldAt(const m3World* world, size_t fieldOffset);
 
-// Checks the incoming fixed snapshot prefix against the table before any
-// of it lands: every index in range, every flag a flag, every count
-// within its bound, every float finite.
-M3_NODISCARD bool m3StateValidate(const m3World* world, const uint8_t* in);
+// Writes the world's blocks and returns their bytes.
+int64_t m3StateWrite(const m3World* world, const m3StateLayout* layout, uint8_t* out);
+
+// Lands checked blocks. before is what the world has in use: the places past
+// the new counts go back to what they hold before a create reaches them, so
+// that the world is the one that wrote the snapshot, there too.
+void m3StateLand(m3World* world, const m3StateLayout* layout, const m3StateCounts* before,
+                 const uint8_t* in);
 
 #endif // MAUL3D_SRC_WORLD_STATE_H

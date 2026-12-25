@@ -112,7 +112,7 @@ static void TestReplayRefusesAZeroLengthCapsule(void)
 // world, and restores it into the world.
 static m3Result RestoreCollapsed(m3World* world, m3ShapeId shape)
 {
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)size);
     CHECK(snap != NULL && Snapshot(world, snap, size) == size, "snapshot taken");
     if (snap == NULL)
@@ -158,7 +158,7 @@ static void TestCharacterKeepsZeroHeight(void)
     CHECK(capsule >= 0 && !m3CapsuleHasLength(&world->shapes.shapeGeom[capsule]),
           "the character's capsule has zero height");
     uint64_t hash = m3World_Hash(world);
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)size);
     CHECK(snap != NULL && Snapshot(world, snap, size) == size, "snapshot taken");
     if (snap != NULL)

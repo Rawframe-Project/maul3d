@@ -17,10 +17,10 @@
 
 // Where each hull slot's content starts in the tail, or -1 for an empty
 // slot; TailFits has checked every count and size.
-static void HullContentStarts(const m3World* world, const uint8_t* raw, int64_t cursor,
-                              int64_t* starts)
+static void HullContentStarts(const m3SnapshotView* view, int64_t cursor, int64_t* starts)
 {
-    for (int32_t h = 0; h < world->shapes.shapeCapacity; ++h)
+    const uint8_t* raw = view->raw;
+    for (int32_t h = 0; h < view->layout.counts.used[m3_pool_hull]; ++h)
     {
         int32_t counts[4];
         memcpy(counts, raw + cursor, sizeof(counts));
@@ -35,6 +35,9 @@ static void HullContentStarts(const m3World* world, const uint8_t* raw, int64_t 
         }
     }
 }
+
+// The incoming block of a world field.
+#define M3_IN(field) (view->blocks + m3StateBlockAt(world, &view->layout, offsetof(m3World, field)))
 
 // The incoming shape arrays, and the hull records' starts, that the mass
 // computation reads; hull holds the unit mass properties and the vertices
@@ -100,10 +103,9 @@ static void ReadIncomingShape(const void* context, int32_t s, m3MassShape* out)
 // Whether every incoming dynamic body keeps its contact lever ratio, and
 // every incoming joint its lever ratio, at the masses the incoming bodies
 // take from their shapes, as restore will compute them.
-M3_NODISCARD static bool IncomingLeversFit(m3World* world, const uint8_t* prefix,
+M3_NODISCARD static bool IncomingLeversFit(m3World* world, const m3SnapshotView* view,
                                            const IncomingShapes* shapes, bool* fits)
 {
-#define M3_IN(field) (prefix + m3StateFieldAt(world, offsetof(m3World, field)))
     const uint8_t* bodyAlive = M3_IN(bodies.bodyPool.alive);
     const uint8_t* bodyTypes = M3_IN(bodies.types);
     const uint8_t* heads = M3_IN(bodies.bodyShapeHead);
@@ -113,8 +115,7 @@ M3_NODISCARD static bool IncomingLeversFit(m3World* world, const uint8_t* prefix
     const uint8_t* bodiesB = M3_IN(joints.jointBodyB);
     const uint8_t* localsA = M3_IN(joints.jointLocalA);
     const uint8_t* localsB = M3_IN(joints.jointLocalB);
-#undef M3_IN
-    int32_t bodyCap = world->bodies.bodyPool.capacity;
+    int32_t bodyCap = view->layout.counts.used[m3_pool_body];
     m3LeverBody* levers =
         (m3LeverBody*)m3AllocArray(&world->heap, bodyCap > 0 ? bodyCap : 1, sizeof(m3LeverBody));
     if (levers == NULL)
@@ -137,7 +138,7 @@ M3_NODISCARD static bool IncomingLeversFit(m3World* world, const uint8_t* prefix
                                                 &inertia, massive);
         }
     }
-    for (int32_t j = 0; *fits && j < world->joints.jointPool.capacity; ++j)
+    for (int32_t j = 0; *fits && j < view->layout.counts.used[m3_pool_joint]; ++j)
     {
         if (jointAlive[j] == 0)
         {
@@ -162,18 +163,17 @@ M3_NODISCARD static bool IncomingLeversFit(m3World* world, const uint8_t* prefix
 // kept, through the check they ask, and every joint its lever ratio. The
 // links check has made the shape lists, joint bodies and content indices
 // safe to follow.
-m3Result m3SnapshotMassesFit(m3World* world, const uint8_t* raw, const uint8_t* prefix,
-                             int64_t hullCursor)
+m3Result m3SnapshotMassesFit(m3World* world, const m3SnapshotView* view, int64_t hullCursor)
 {
-    int64_t* starts = (int64_t*)m3AllocArray(
-        &world->heap, world->shapes.shapeCapacity > 0 ? world->shapes.shapeCapacity : 1,
-        (int64_t)sizeof(int64_t));
+    const uint8_t* raw = view->raw;
+    int32_t hulls = view->layout.counts.used[m3_pool_hull];
+    int64_t* starts =
+        (int64_t*)m3AllocArray(&world->heap, hulls > 0 ? hulls : 1, (int64_t)sizeof(int64_t));
     if (starts == NULL)
     {
         return m3_errorCapacity;
     }
-    HullContentStarts(world, raw, hullCursor, starts);
-#define M3_IN(field) (prefix + m3StateFieldAt(world, offsetof(m3World, field)))
+    HullContentStarts(view, hullCursor, starts);
     const uint8_t* alive = M3_IN(bodies.bodyPool.alive);
     const uint8_t* types = M3_IN(bodies.types);
     const uint8_t* heads = M3_IN(bodies.bodyShapeHead);
@@ -182,11 +182,10 @@ m3Result m3SnapshotMassesFit(m3World* world, const uint8_t* raw, const uint8_t* 
     const uint8_t* geoms = M3_IN(shapes.shapeGeom);
     const uint8_t* densities = M3_IN(shapes.shapeDensity);
     const uint8_t* hullIndices = M3_IN(shapes.shapeHullIndex);
-#undef M3_IN
     m3HullData hull; // only the unit mass properties are read
     memset(&hull, 0, sizeof(hull));
     bool fits = true;
-    for (int32_t b = 0; fits && b < world->bodies.bodyPool.capacity; ++b)
+    for (int32_t b = 0; fits && b < view->layout.counts.used[m3_pool_body]; ++b)
     {
         if (alive[b] == 0 || types[b] != (uint8_t)m3_dynamicBody)
         {
@@ -219,23 +218,22 @@ m3Result m3SnapshotMassesFit(m3World* world, const uint8_t* raw, const uint8_t* 
         }
         fits = fits && total <= (double)M3_MASS_LIMIT;
     }
-    IncomingShapes shapes = {
-        next,
-        shapeTypes,
-        geoms,
-        densities,
-        hullIndices,
-        prefix + m3StateFieldAt(world, offsetof(m3World, shapes.shapeHasOffset)),
-        prefix + m3StateFieldAt(world, offsetof(m3World, shapes.shapeLocalPos)),
-        prefix + m3StateFieldAt(world, offsetof(m3World, shapes.shapeLocalRot)),
-        prefix + m3StateFieldAt(world, offsetof(m3World, shapes.shapeSensor)),
-        prefix + m3StateFieldAt(world, offsetof(m3World, shapes.shapeCategory)),
-        prefix + m3StateFieldAt(world, offsetof(m3World, shapes.shapeMask)),
-        prefix + m3StateFieldAt(world, offsetof(m3World, shapes.shapeGroup)),
-        raw,
-        starts,
-        &hull};
-    bool allocated = !fits || IncomingLeversFit(world, prefix, &shapes, &fits);
+    IncomingShapes shapes = {next,
+                             shapeTypes,
+                             geoms,
+                             densities,
+                             hullIndices,
+                             M3_IN(shapes.shapeHasOffset),
+                             M3_IN(shapes.shapeLocalPos),
+                             M3_IN(shapes.shapeLocalRot),
+                             M3_IN(shapes.shapeSensor),
+                             M3_IN(shapes.shapeCategory),
+                             M3_IN(shapes.shapeMask),
+                             M3_IN(shapes.shapeGroup),
+                             raw,
+                             starts,
+                             &hull};
+    bool allocated = !fits || IncomingLeversFit(world, view, &shapes, &fits);
     m3Free(&world->heap, starts);
     if (!allocated)
     {

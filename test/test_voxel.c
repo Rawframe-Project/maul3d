@@ -224,7 +224,7 @@ static void TestSnapshotJournalAndDerivedRebuild(void)
 
     // Snapshot, scrub the derived surface, restore: bit-identical
     // state AND a byte-identical rebuilt surface (the derived law).
-    int64_t snapBytes = m3World_GetSnapshotSize(world);
+    int64_t snapBytes = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)snapBytes);
     CHECK(Snapshot(world, snap, snapBytes) == snapBytes, "the voxel snapshot writes");
     m3VoxelSurface* before = (m3VoxelSurface*)malloc(sizeof(m3VoxelSurface));
@@ -355,7 +355,7 @@ static void TestSnapshotRefusesInconsistentChunk(void)
     m3VoxelChunkData* chunk =
         &wp->voxels.voxelData[wp->shapes.shapeVoxelIndex[chunkShape.index1 - 1]];
     chunk->occupancy[M3_VOXEL_COUNT / 8 - 1] ^= 1; // a bit the count does not know
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     void* snap = malloc((size_t)size);
     CHECK(Snapshot(world, snap, size) == size, "the damaged world still snapshots");
     chunk->occupancy[M3_VOXEL_COUNT / 8 - 1] ^= 1;
@@ -601,7 +601,7 @@ static void TestFractureBridge(void)
     CHECK(count == 0, "a span anchored through one pillar drops nothing");
 
     // Snapshot here: the rollback must re-derive the same fracture.
-    int64_t snapBytes = m3World_GetSnapshotSize(world);
+    int64_t snapBytes = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)snapBytes);
     CHECK(Snapshot(world, snap, snapBytes) == snapBytes, "the pre-cut snapshot writes");
 
@@ -845,7 +845,7 @@ static void TestWeldsFollowTheChunks(void)
         m3Body_SetTransform(world, next, (m3Pos3){16.0, 0.0, step == 0 ? -5.0 : 40.0},
                             m3MakeIdentityQuat());
         CHECK(WeldedTowardX(world, a) == (step == 0), "a weld follows a moved chunk");
-        int64_t size = m3World_GetSnapshotSize(world);
+        int64_t size = SnapshotBytes(world);
         uint8_t* snap = (uint8_t*)malloc((size_t)size);
         CHECK(snap != NULL && Snapshot(world, snap, size) == size, "a snapshot is taken");
         m3World* again = SmallWorld();
@@ -2265,7 +2265,7 @@ static void TestSetFillContracts(void)
           "fill is not geometry: the surface is untouched");
 
     // And it rides the snapshot like every other bit of state.
-    int64_t snapBytes = m3World_GetSnapshotSize(world);
+    int64_t snapBytes = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)snapBytes);
     CHECK(Snapshot(world, snap, snapBytes) == snapBytes, "the fill snapshot writes");
     uint64_t at77 = m3World_Hash(world);
@@ -2505,7 +2505,7 @@ static void TestJournalCompositionRefusal(void)
     }
     m3ShapeId chunkShape = NewVoxelChunkShape(world, ground, &sd, voxels, NULL, 1.0f);
 
-    int64_t snapBytes = m3World_GetSnapshotSize(world);
+    int64_t snapBytes = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)snapBytes);
     CHECK(Snapshot(world, snap, snapBytes) == snapBytes, "the seed snapshot writes");
 
@@ -2670,7 +2670,7 @@ static void TestBoxLimitRefusesEdits(void)
     m3BodyId ball = NewBody(world, &dd);
     m3Sphere sphere = {{0.0f, 0.0f, 0.0f}, 0.5f};
     NewSphereShape(world, ball, &sd, &sphere);
-    int64_t seedBytes = m3World_GetSnapshotSize(world);
+    int64_t seedBytes = SnapshotBytes(world);
     uint8_t* seed = (uint8_t*)malloc((size_t)seedBytes);
     CHECK(Snapshot(world, seed, seedBytes) == seedBytes, "the seed snapshot writes");
 
@@ -2755,7 +2755,7 @@ static void TestBoxLimitRefusesEdits(void)
 
     // A snapshot whose chunk passes the limit is not one this world
     // could have taken.
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)size);
     CHECK(Snapshot(world, snap, size) == size, "the two-box world snapshots");
     CHECK(m3World_Restore(twin, snap, size) == m3_errorFormat,
@@ -2823,7 +2823,7 @@ static void TestCheckerboardFillsTheTree(void)
     // A restore rebuilds the full surface into the same slot. No clear
     // here: past the base layer every voxel is its own island, so a
     // clear would fracture them all away.
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)size);
     CHECK(Snapshot(world, snap, size) == size, "the checkerboard snapshots");
     uint64_t hash = m3World_Hash(world);

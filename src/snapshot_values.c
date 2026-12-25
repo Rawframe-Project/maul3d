@@ -53,7 +53,7 @@ M3_NODISCARD static bool BodiesValid(const m3Incoming* inc)
     const uint8_t* enabled = m3InField(inc, offsetof(m3World, bodies.bodyEnabled));
     const uint8_t* forces = m3InField(inc, offsetof(m3World, bodies.bodyForce));
     const uint8_t* torques = m3InField(inc, offsetof(m3World, bodies.bodyTorque));
-    for (int32_t b = 0; b < inc->world->bodies.bodyPool.capacity; ++b)
+    for (int32_t b = 0; b < m3InUsed(inc, m3_pool_body); ++b)
     {
         if (alive[b] == 0)
         {
@@ -84,7 +84,7 @@ M3_NODISCARD static bool CharacterOwns(const m3Incoming* inc, int32_t bodyIndex)
 {
     const uint8_t* alive = m3InField(inc, offsetof(m3World, characters.charPool.alive));
     const uint8_t* body = m3InField(inc, offsetof(m3World, characters.charBody));
-    for (int32_t c = 0; c < inc->world->characters.charPool.capacity; ++c)
+    for (int32_t c = 0; c < m3InUsed(inc, m3_pool_character); ++c)
     {
         if (alive[c] != 0 && m3InI32(body, c) == bodyIndex)
         {
@@ -106,7 +106,7 @@ M3_NODISCARD static bool ShapeGeomValid(const m3Incoming* inc)
     const uint8_t* shapeBody = m3InField(inc, offsetof(m3World, shapes.shapeBody));
     const uint8_t* voxelIndex = m3InField(inc, offsetof(m3World, shapes.shapeVoxelIndex));
     const uint8_t* voxelData = m3InField(inc, offsetof(m3World, voxels.voxelData));
-    for (int32_t s = 0; s < inc->world->shapes.shapePool.capacity; ++s)
+    for (int32_t s = 0; s < m3InUsed(inc, m3_pool_shape); ++s)
     {
         if (alive[s] == 0)
         {
@@ -153,7 +153,7 @@ M3_NODISCARD static bool StaticGeometryValid(const m3Incoming* inc)
     const uint8_t* sensors = m3InField(inc, offsetof(m3World, shapes.shapeSensor));
     const uint8_t* shapeBody = m3InField(inc, offsetof(m3World, shapes.shapeBody));
     const uint8_t* bodyTypes = m3InField(inc, offsetof(m3World, bodies.types));
-    for (int32_t s = 0; s < inc->world->shapes.shapePool.capacity; ++s)
+    for (int32_t s = 0; s < m3InUsed(inc, m3_pool_shape); ++s)
     {
         uint8_t type = types[s];
         if (alive[s] == 0 || !m3ShapeIsStaticOnly(type))
@@ -211,14 +211,13 @@ M3_NODISCARD static bool TargetRotationValid(uint8_t type, const uint8_t* block,
 // shape's offset; every live joint's frames and target rotation.
 M3_NODISCARD static bool RotationsValid(const m3Incoming* inc)
 {
-    const m3World* w = inc->world;
     const uint8_t* bodyAlive = m3InField(inc, offsetof(m3World, bodies.bodyPool.alive));
     const uint8_t* poses = m3InField(inc, offsetof(m3World, bodies.transforms));
     const uint8_t* hasTarget = m3InField(inc, offsetof(m3World, bodies.bodyHasTarget));
     const uint8_t* targets = m3InField(inc, offsetof(m3World, bodies.bodyTarget));
     size_t xf = sizeof(m3Transform);
     size_t rot = offsetof(m3Transform, q);
-    for (int32_t b = 0; b < w->bodies.bodyPool.capacity; ++b)
+    for (int32_t b = 0; b < m3InUsed(inc, m3_pool_body); ++b)
     {
         if (bodyAlive[b] != 0 &&
             (!UnitQuat(poses, xf, rot, b) || (hasTarget[b] != 0 && !UnitQuat(targets, xf, rot, b))))
@@ -228,7 +227,7 @@ M3_NODISCARD static bool RotationsValid(const m3Incoming* inc)
     }
     const uint8_t* shapeAlive = m3InField(inc, offsetof(m3World, shapes.shapePool.alive));
     const uint8_t* offsets = m3InField(inc, offsetof(m3World, shapes.shapeLocalRot));
-    for (int32_t s = 0; s < w->shapes.shapePool.capacity; ++s)
+    for (int32_t s = 0; s < m3InUsed(inc, m3_pool_shape); ++s)
     {
         if (shapeAlive[s] != 0 && !UnitQuat(offsets, sizeof(m3Quat), 0, s))
         {
@@ -240,7 +239,7 @@ M3_NODISCARD static bool RotationsValid(const m3Incoming* inc)
     const uint8_t* frameB = m3InField(inc, offsetof(m3World, joints.jointFrameQB));
     const uint8_t* target = m3InField(inc, offsetof(m3World, joints.jointTargetQ));
     const uint8_t* types = m3InField(inc, offsetof(m3World, joints.jointType));
-    for (int32_t j = 0; j < w->joints.jointPool.capacity; ++j)
+    for (int32_t j = 0; j < m3InUsed(inc, m3_pool_joint); ++j)
     {
         if (jointAlive[j] != 0 &&
             (!UnitQuat(frameA, sizeof(m3Quat), 0, j) || !UnitQuat(frameB, sizeof(m3Quat), 0, j) ||
@@ -315,7 +314,7 @@ M3_NODISCARD static bool CharactersValid(const m3Incoming* inc)
     const uint8_t* shapeHead = m3InField(inc, offsetof(m3World, bodies.bodyShapeHead));
     const uint8_t* shapeType = m3InField(inc, offsetof(m3World, shapes.shapeType));
     const uint8_t* shapeNext = m3InField(inc, offsetof(m3World, shapes.shapeNext));
-    for (int32_t c = 0; c < inc->world->characters.charPool.capacity; ++c)
+    for (int32_t c = 0; c < m3InUsed(inc, m3_pool_character); ++c)
     {
         if (alive[c] == 0)
         {
@@ -324,10 +323,11 @@ M3_NODISCARD static bool CharactersValid(const m3Incoming* inc)
         int32_t b = m3InI32(body, c);
         int32_t under = m3InI32(ground, c);
         int32_t capsule = b < 0 ? -1 : m3InI32(shapeHead, b);
-        if (b < 0 || bodyAlive[b] == 0 || bodyTypes[b] != (uint8_t)m3_kinematicBody ||
-            capsule < 0 || shapeType[capsule] != (uint8_t)m3_capsuleShape ||
-            m3InI32(shapeNext, capsule) != -1 || !CapsuleMatchesStance(inc, c, capsule) ||
-            (under != -1 && bodyAlive[under] == 0))
+        if (!m3InAlive(inc, m3_pool_body, bodyAlive, b) ||
+            bodyTypes[b] != (uint8_t)m3_kinematicBody || capsule < 0 ||
+            shapeType[capsule] != (uint8_t)m3_capsuleShape || m3InI32(shapeNext, capsule) != -1 ||
+            !CapsuleMatchesStance(inc, c, capsule) ||
+            (under != -1 && !m3InAlive(inc, m3_pool_body, bodyAlive, under)))
         {
             return false;
         }
@@ -363,7 +363,7 @@ M3_NODISCARD static bool VehiclesValid(const m3Incoming* inc)
     const uint8_t* chassisGen = m3InField(inc, offsetof(m3World, vehicles.vehChassisGen));
     const uint8_t* bodyAlive = m3InField(inc, offsetof(m3World, bodies.bodyPool.alive));
     const uint8_t* bodyGen = m3InField(inc, offsetof(m3World, bodies.bodyPool.generations));
-    for (int32_t v = 0; v < inc->world->vehicles.vehPool.capacity; ++v)
+    for (int32_t v = 0; v < m3InUsed(inc, m3_pool_vehicle); ++v)
     {
         if (alive[v] == 0)
         {
@@ -371,7 +371,7 @@ M3_NODISCARD static bool VehiclesValid(const m3Incoming* inc)
         }
         int32_t wheels = m3InI32(wheelCount, v);
         int32_t body = m3InI32(chassis, v);
-        if (wheels < 1 || body < 0 || bodyAlive[body] == 0 ||
+        if (wheels < 1 || !m3InAlive(inc, m3_pool_body, bodyAlive, body) ||
             m3InU32(bodyGen, body) != m3InU32(chassisGen, v))
         {
             return false;
@@ -541,7 +541,7 @@ M3_NODISCARD static bool SoftAnchorsValid(const SoftFields* f, int32_t s)
 M3_NODISCARD static bool SoftBodiesValid(const m3Incoming* inc)
 {
     SoftFields f = SoftFieldsOf(inc);
-    for (int32_t s = 0; s < inc->world->softBodies.softPool.capacity; ++s)
+    for (int32_t s = 0; s < m3InUsed(inc, m3_pool_soft); ++s)
     {
         if (f.alive[s] != 0 && (!SoftShapeValid(&f, s) || !SoftAnchorsValid(&f, s)))
         {
@@ -566,7 +566,7 @@ M3_NODISCARD static bool JointModesValid(const m3Incoming* inc)
     const uint8_t* modes = m3InField(inc, offsetof(m3World, joints.jointGenericModes));
     const uint8_t* motors = m3InField(inc, offsetof(m3World, joints.jointMotor));
     uint32_t known = M3_JOINT_LIMIT | M3_JOINT_MOTOR | M3_JOINT_STEER | M3_JOINT_SPRING;
-    for (int32_t j = 0; j < inc->world->joints.jointPool.capacity; ++j)
+    for (int32_t j = 0; j < m3InUsed(inc, m3_pool_joint); ++j)
     {
         if (alive[j] == 0)
         {

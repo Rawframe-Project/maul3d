@@ -218,9 +218,10 @@ static int Record(const char* path)
     m3WorldDef def = DemoDef();
     m3World* world = NewWorld(&def);
 
-    int64_t snapBytes = m3World_GetSnapshotSize(world);
-    uint8_t* snap = (uint8_t*)malloc((size_t)snapBytes);
-    if (snap == NULL || Snapshot(world, snap, snapBytes) != snapBytes)
+    int64_t room = m3World_GetSnapshotSize(world);
+    uint8_t* snap = (uint8_t*)malloc((size_t)room);
+    int64_t snapBytes = snap != NULL ? Snapshot(world, snap, room) : -1;
+    if (snapBytes < 0)
     {
         fprintf(stderr, "m3replay: initial snapshot failed\n");
         return 1;
@@ -461,6 +462,15 @@ static bool ReplaySegment(Scrub* s, int32_t i)
     return ReplayJournal(s->world, s->segment, M3_SCRUB_PREFIX + to - from);
 }
 
+// Keeps the scrub world's snapshot as one of its keys.
+static bool TakeKey(Scrub* s, int32_t key)
+{
+    int64_t room = m3World_GetSnapshotSize(s->world);
+    s->keys[key] = (uint8_t*)malloc((size_t)room);
+    s->keySizes[key] = s->keys[key] != NULL ? Snapshot(s->world, s->keys[key], room) : -1;
+    return s->keySizes[key] > 0;
+}
+
 static bool ScrubBuild(Scrub* s, const m3ReplayView* view)
 {
     s->journal = (const uint8_t*)view->journal;
@@ -486,9 +496,7 @@ static bool ScrubBuild(Scrub* s, const m3ReplayView* view)
     s->keys = (uint8_t**)calloc((size_t)s->keyCount, sizeof(uint8_t*));
     s->keySizes = (int64_t*)calloc((size_t)s->keyCount, sizeof(int64_t));
     // Key 0 is the pre-step world (creates land inside segment 0).
-    s->keySizes[0] = m3World_GetSnapshotSize(s->world);
-    s->keys[0] = (uint8_t*)malloc((size_t)s->keySizes[0]);
-    if (Snapshot(s->world, s->keys[0], s->keySizes[0]) != s->keySizes[0])
+    if (!TakeKey(s, 0))
     {
         return false;
     }
@@ -500,10 +508,7 @@ static bool ScrubBuild(Scrub* s, const m3ReplayView* view)
         }
         if ((i + 1) % M3_SCRUB_INTERVAL == 0 && (i + 1) / M3_SCRUB_INTERVAL < s->keyCount)
         {
-            int32_t k = (i + 1) / M3_SCRUB_INTERVAL;
-            s->keySizes[k] = m3World_GetSnapshotSize(s->world);
-            s->keys[k] = (uint8_t*)malloc((size_t)s->keySizes[k]);
-            if (Snapshot(s->world, s->keys[k], s->keySizes[k]) != s->keySizes[k])
+            if (!TakeKey(s, (i + 1) / M3_SCRUB_INTERVAL))
             {
                 return false;
             }
@@ -651,9 +656,9 @@ static uint8_t* RecordBlob(int32_t steps, int32_t injectStep, int64_t* outBytes)
 {
     m3WorldDef def = DemoDef();
     m3World* world = NewWorld(&def);
-    int64_t snapBytes = m3World_GetSnapshotSize(world);
-    uint8_t* snap = (uint8_t*)malloc((size_t)snapBytes);
-    Snapshot(world, snap, snapBytes);
+    int64_t room = m3World_GetSnapshotSize(world);
+    uint8_t* snap = (uint8_t*)malloc((size_t)room);
+    int64_t snapBytes = Snapshot(world, snap, room);
     int32_t journalCap = 4 * 1024 * 1024;
     uint8_t* journal = (uint8_t*)malloc((size_t)journalCap);
     StartJournal(world, journal, journalCap);
@@ -864,9 +869,9 @@ static int SelfTest(void)
 {
     m3WorldDef def = DemoDef();
     m3World* world = NewWorld(&def);
-    int64_t snapBytes = m3World_GetSnapshotSize(world);
-    uint8_t* snap = (uint8_t*)malloc((size_t)snapBytes);
-    Snapshot(world, snap, snapBytes);
+    int64_t room = m3World_GetSnapshotSize(world);
+    uint8_t* snap = (uint8_t*)malloc((size_t)room);
+    int64_t snapBytes = Snapshot(world, snap, room);
     int32_t journalCap = 4 * 1024 * 1024;
     uint8_t* journal = (uint8_t*)malloc((size_t)journalCap);
     StartJournal(world, journal, journalCap);

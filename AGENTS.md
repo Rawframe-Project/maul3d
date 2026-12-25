@@ -25,7 +25,7 @@ CI is the full check: before a push, run the tests the change reaches, not a who
 
 - **A moved line in `test/hashes.txt` is a determinism bug** until the pull request says which change moved it and why, and the scalar and AVX2 builds agree. [release.md](docs/operations/release.md) says which release may carry one and when `M3_SOLVER_REV` rises.
 - **Order.** Every pass walks slots in ascending order, pairs stay sorted by key, ties break to the lower index, freed slots are reused first in, first out. Parallel work writes only per-item slots.
-- **State.** A new array a world owns goes into the table in `src/world_state.c` with its check, and into `src/world_hash.c` when the step reads it. Otherwise rollback or the hash silently breaks.
+- **State.** A new array a world owns goes into the table in `src/state_table.c` with its check, and into `src/world_hash.c` when the step reads it. Otherwise rollback or the hash silently breaks.
 - **Restore and replay** hold a value to the same rule as the setter or create that makes it, unused slots included. A new setter rule goes into both in the same pull request.
 - **Floating point.** No contraction; fused multiply-add only through `src/simd.h`, and min, max and abs through `m3MinF`, `m3MaxF` and `m3AbsF`.
 - **Formats.** A change of bytes raises `M3_SNAPSHOT_VERSION`, `M3_JOURNAL_VERSION` or `M3_REPLAY_VERSION`; changing a struct `src/format_layout.c` pins is one. Every public writer records itself in the journal after its checks pass.

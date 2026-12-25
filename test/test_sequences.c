@@ -112,7 +112,7 @@ static void TestSnapshotRefusals(void)
         (void)m3World_Step(world, 1.0f / 60.0f, 4);
     }
 
-    int64_t bytes = m3World_GetSnapshotSize(world);
+    int64_t bytes = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)bytes);
     CHECK(Snapshot(world, snap, bytes - 1) == -1, "a short buffer refuses, loudly");
     CHECK(Snapshot(world, snap, bytes) == bytes, "the right buffer writes");

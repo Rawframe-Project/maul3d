@@ -171,7 +171,7 @@ static void TestRollbackAndReplay(void)
     m3Body_SetLinearVelocity(world, mover, (m3Vec3){4.0f, 0.0f, 0.0f});
     m3Body_SetDominance(world, mover, 0);
     StepFor(world, 10);
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)size);
     CHECK(snap != NULL && Snapshot(world, snap, size) == size, "snapshot taken");
     m3Body_SetDominance(world, still, -4);

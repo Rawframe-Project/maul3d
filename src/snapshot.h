@@ -9,6 +9,7 @@
 #ifndef MAUL3D_SRC_SNAPSHOT_H
 #define MAUL3D_SRC_SNAPSHOT_H
 
+#include "snapshot_header.h"
 #include "world_internal.h"
 
 // What a restore takes from the allocator, all of it before any byte
@@ -19,12 +20,16 @@
 // its slots keep.
 typedef struct m3RestoreStage
 {
-    const uint8_t* data;             // the checked snapshot
+    m3SnapshotView view; // the checked snapshot
+    int32_t meshSlots;   // the slots it holds of each kind of content
+    int32_t fieldSlots;
+    int32_t voxelSlots;
+    int32_t hullSlots;
     m3MeshData* meshes;              // per mesh slot
     m3MeshBvh* meshBvhs;             // per mesh slot, built for live meshes
-    m3HeightFieldData* heightFields; // per shape slot
+    m3HeightFieldData* heightFields; // per height field slot
     void** voxelTrees;               // per voxel slot, for live slots with none
-    m3HullData** hulls;              // per shape slot, for hulls whose slot has no memory
+    m3HullData** hulls;              // per hull slot, for hulls whose slot has no memory
     int64_t hullCursor;              // where the hull tail starts in the buffer
     const uint8_t* further;          // the further manifolds in the buffer, or NULL
 } m3RestoreStage;

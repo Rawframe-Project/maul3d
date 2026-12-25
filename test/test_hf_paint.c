@@ -234,7 +234,7 @@ static void TestRollbackAndReplay(void)
     StepFor(world, 20);
     PaintHole(world, field); // the second crate falls
     StepFor(world, 10);
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)size);
     CHECK(snap != NULL && Snapshot(world, snap, size) == size, "snapshot taken");
     StepFor(world, 30);
@@ -256,20 +256,19 @@ static void TestRollbackAndReplay(void)
 }
 
 // The height field's paint sits near the end of a snapshot: its count, its
-// table and its cell bytes, then one empty height field record of 12
-// bytes for every later shape slot and the table of further manifolds.
+// table and its cell bytes, then the count of further manifolds and their
+// entries.
 static void TestRestoreHoldsThePaint(void)
 {
     Terrain t = BuildTerrain(false);
     PaintIceAndGrip(t.world, t.field);
-    int64_t size = m3World_GetSnapshotSize(t.world);
+    int64_t size = SnapshotBytes(t.world);
     uint8_t* clean = (uint8_t*)malloc((size_t)size);
     uint8_t* edited = (uint8_t*)malloc((size_t)size);
     CHECK(clean != NULL && edited != NULL && Snapshot(t.world, clean, size) == size,
           "snapshot taken");
-    int32_t slot = t.world->shapes.shapeHfIndex[t.field.index1 - 1];
-    size_t after = 12 * (size_t)(t.world->shapes.shapeCapacity - slot - 1) + 4 +
-                   (size_t)t.world->contacts.furtherCapacity * (8 + sizeof(m3Manifold));
+    CHECK(t.world->heightFields.hfPool.maxIndex == 1, "it is the only height field");
+    size_t after = 4 + (size_t)t.world->contacts.furtherCount * (8 + sizeof(m3Manifold));
     size_t cellsAt = (size_t)size - after - CELLS;
     size_t tableAt = cellsAt - sizeof(m3MeshSurfaceMaterial) * M3_MAX_MESH_MATERIALS;
     const struct

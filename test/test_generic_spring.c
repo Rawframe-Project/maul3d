@@ -263,7 +263,7 @@ static void TestRollbackAndReplay(void)
     m3GenericJoint_SetTarget(world, rig.joint, AXIS_TWIST, -1.0f);
     m3GenericJoint_EnableSpring(world, rig.joint, AXIS_TWIST, true);
     StepFor(world, 20);
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)size);
     CHECK(snap != NULL && Snapshot(world, snap, size) == size, "snapshot taken");
     StepFor(world, 20);
@@ -320,7 +320,7 @@ static void TestRestoreHoldsTheRules(void)
         {"a spring on a revolute joint is refused", true, false, hertz + 4 * AXIS_SLIDE, 1.0f,
          true},
     };
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* clean = (uint8_t*)malloc((size_t)size);
     uint8_t* edited = (uint8_t*)malloc((size_t)size);
     CHECK(clean != NULL && edited != NULL && Snapshot(world, clean, size) == size,

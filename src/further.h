@@ -10,6 +10,7 @@
 #ifndef MAUL3D_SRC_FURTHER_H
 #define MAUL3D_SRC_FURTHER_H
 
+#include "state_table.h"
 #include "world_internal.h"
 
 enum
@@ -75,13 +76,12 @@ static inline int32_t m3FurtherRoom(const m3Contacts* contacts, int32_t pairCoun
 // The first further manifold of a pair, or where it would be.
 int32_t m3FirstFurther(const m3Contacts* contacts, uint64_t key);
 
-// Bytes of a whole table of this world.
-int64_t m3FurtherBytes(const m3World* world);
+// Bytes of so many entries.
+int64_t m3FurtherBytes(int32_t entries);
 
 // Whether a world has ground in many pieces, by the live flags of its mesh,
-// height field and voxel slots. A snapshot holds the table exactly then, so
-// its size changes with the shapes and never from step to step.
-M3_NODISCARD bool m3FurtherInUse(const m3World* world, const uint8_t* meshAlive,
+// height field and voxel slots in use. A snapshot holds the table exactly then.
+M3_NODISCARD bool m3FurtherInUse(const m3StateCounts* counts, const uint8_t* meshAlive,
                                  const uint8_t* fieldAlive, const uint8_t* voxelAlive);
 
 // Takes the table where the world has none. False only when the allocator
@@ -89,8 +89,8 @@ M3_NODISCARD bool m3FurtherInUse(const m3World* world, const uint8_t* meshAlive,
 M3_NODISCARD bool m3FurtherReserve(m3World* world);
 void m3FurtherFree(m3World* world);
 
-// Zeroes the entries from one to before another: a snapshot holds the whole
-// table, so what is behind the last one is zero.
+// Zeroes the entries from one to before another: what is behind the last one
+// is zero.
 void m3FurtherClear(m3World* world, int32_t from, int32_t to);
 
 // Drops what a shape's pairs hold, when it goes.
@@ -117,9 +117,8 @@ typedef struct m3FurtherTable
 // others. The pairs' keys are in range and ascend.
 M3_NODISCARD bool m3FurtherValid(const m3World* world, const m3FurtherTable* table);
 
-// Whether nothing is behind the entries of a table that is valid. It reads
-// the whole room, so a step does not ask it of its own table.
-M3_NODISCARD bool m3FurtherRestZero(const m3World* world, const m3FurtherTable* table);
+// Whether nothing is behind the entries of a valid table with this room.
+M3_NODISCARD bool m3FurtherRestZero(const m3FurtherTable* table, int32_t room);
 
 // Whether the world's own table is valid, at a cost by its entries: a step
 // asserts it, so it leaves what a restore takes.

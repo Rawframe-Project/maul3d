@@ -240,7 +240,7 @@ static void TestRestoreKeepsTheRatio(void)
     m3BodyId body = CoreBody(world, m3_dynamicBody);
     m3ShapeId shell;
     CHECK(AddShell(world, body, s_far, 0, &shell) == m3_success, "the silent far shell creates");
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)size);
     CHECK(snap != NULL && Snapshot(world, snap, size) == size, "the world snapshots");
     if (snap != NULL)

@@ -144,9 +144,14 @@ counts what was left out.
 A hull takes 5.8 KB when a shape first needs it, and equal hulls share one:
 a thousand boxes of one size hold one hull, and spheres and capsules none.
 What a destroyed hull held serves the next, so a world keeps the memory of as
-many different hulls as it ever had at one time. A game that must not ask its
-allocator while it runs sets `hullReserve` to the most different hulls it will
-hold, or to `shapeCapacity`: the world then takes them when it is created.
+many different hulls as it ever had at one time. `hullReserve` takes the memory
+of so many hulls when the world is created, up to `shapeCapacity`, and
+`m3MemoryUsage.contentBytes` counts it from then on. With enough of them a new
+box asks the allocator for nothing. That is so for boxes, spheres, capsules and
+planes alone. These still ask while a game runs, whatever is reserved: a create
+of a hull or a cylinder, for the work of building it; a mesh, a height field and
+a voxel chunk, for their content, and the first of them for the table of further
+directions above; and a restore or a replay, for its checks and for what it lands.
 
 The pairs are the larger part of a world, about 1.5 KB each and 12 KB for each
 shape when `pairCapacity` is left 0. A world of many shapes that stand and

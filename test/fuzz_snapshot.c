@@ -30,8 +30,8 @@ static uint8_t* SnapshotOf(const m3World* world, int64_t* bytesOut)
     uint8_t* bytes = (uint8_t*)malloc((size_t)size);
     Require(bytes != NULL);
     int64_t written = 0;
-    Require(m3World_Snapshot(world, bytes, size, &written) == m3_success && written == size);
-    *bytesOut = size;
+    Require(m3World_Snapshot(world, bytes, size, &written) == m3_success && written <= size);
+    *bytesOut = written;
     return bytes;
 }
 

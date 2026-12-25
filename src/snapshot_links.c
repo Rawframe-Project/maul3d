@@ -59,48 +59,47 @@ typedef struct PoolFields
     }
 // NOLINTEND(bugprone-macro-parentheses)
 
-// A pool the allocator could have left: no slot at or past maxIndex is
-// alive; the free ring holds freeCount distinct dead slots below
-// maxIndex; every other dead slot below it is retired, with its
-// generation spent, and there are retiredCount of them.
-M3_NODISCARD static bool PoolValid(const m3Incoming* inc, int32_t capacity, PoolFields f)
+// A pool the allocator could have left: the free ring holds distinct dead
+// slots; every other dead slot is retired, with its generation spent, and
+// there are retiredCount of them; and the cursors among the blocks are the
+// ones the layout goes by.
+M3_NODISCARD static bool PoolValid(const m3Incoming* inc, m3StatePool pool, PoolFields f)
 {
     const uint8_t* alive = m3InField(inc, f.alive);
     const uint8_t* generations = m3InField(inc, f.generations);
     const uint8_t* queue = m3InField(inc, f.freeQueue);
-    int32_t maxIndex = m3InI32(m3InField(inc, f.maxIndex), 0);
     int32_t freeHead = m3InI32(m3InField(inc, f.freeHead), 0);
-    int32_t freeCount = m3InI32(m3InField(inc, f.freeCount), 0);
     int32_t retiredCount = m3InI32(m3InField(inc, f.retiredCount), 0);
-    if (capacity == 0)
+    int32_t capacity = m3StatePoolOf(inc->world, pool)->capacity;
+    int32_t used = m3InUsed(inc, pool);
+    int32_t freeCount = inc->layout->counts.queued[pool];
+    if (m3InI32(m3InField(inc, f.maxIndex), 0) != used ||
+        m3InI32(m3InField(inc, f.freeCount), 0) != freeCount)
     {
-        return maxIndex == 0 && freeCount == 0 && retiredCount == 0;
+        return false;
     }
     int32_t* queued = inc->scratch;
-    memset(queued, 0, (size_t)capacity * sizeof(int32_t));
+    memset(queued, 0, (size_t)used * sizeof(int32_t));
     int32_t dead = 0;
-    for (int32_t i = 0; i < capacity; ++i)
+    for (int32_t i = 0; i < used; ++i)
     {
-        if (alive[i] != 0 && i >= maxIndex)
-        {
-            return false;
-        }
-        dead += alive[i] == 0 && i < maxIndex ? 1 : 0;
+        dead += alive[i] == 0 ? 1 : 0;
     }
-    if (freeCount + retiredCount != dead)
+    if (freeCount + (int64_t)retiredCount != dead)
     {
         return false;
     }
     for (int32_t k = 0; k < freeCount; ++k)
     {
-        int32_t slot = m3InI32(queue, (int32_t)(((int64_t)freeHead + k) % capacity));
-        if (slot < 0 || slot >= maxIndex || alive[slot] != 0 || queued[slot] != 0)
+        int32_t at = inc->layout->whole ? (int32_t)(((int64_t)freeHead + k) % capacity) : k;
+        int32_t slot = m3InI32(queue, at);
+        if (slot < 0 || slot >= used || alive[slot] != 0 || queued[slot] != 0)
         {
             return false;
         }
         queued[slot] = 1;
     }
-    for (int32_t i = 0; i < maxIndex; ++i)
+    for (int32_t i = 0; i < used; ++i)
     {
         if (alive[i] == 0 && queued[i] == 0 && m3InU32(generations, i) != M3_LAST_GENERATION)
         {
@@ -112,18 +111,17 @@ M3_NODISCARD static bool PoolValid(const m3Incoming* inc, int32_t capacity, Pool
 
 M3_NODISCARD static bool PoolsValid(const m3Incoming* inc)
 {
-    const m3World* w = inc->world;
-    return PoolValid(inc, w->bodies.bodyPool.capacity, M3_POOL_FIELDS(bodies.bodyPool)) &&
-           PoolValid(inc, w->shapes.shapePool.capacity, M3_POOL_FIELDS(shapes.shapePool)) &&
-           PoolValid(inc, w->hulls.hullPool.capacity, M3_POOL_FIELDS(hulls.hullPool)) &&
-           PoolValid(inc, w->voxels.voxelPool.capacity, M3_POOL_FIELDS(voxels.voxelPool)) &&
-           PoolValid(inc, w->heightFields.hfPool.capacity, M3_POOL_FIELDS(heightFields.hfPool)) &&
-           PoolValid(inc, w->characters.charPool.capacity, M3_POOL_FIELDS(characters.charPool)) &&
-           PoolValid(inc, w->vehicles.vehPool.capacity, M3_POOL_FIELDS(vehicles.vehPool)) &&
-           PoolValid(inc, w->softBodies.softPool.capacity, M3_POOL_FIELDS(softBodies.softPool)) &&
-           PoolValid(inc, w->meshes.meshPool.capacity, M3_POOL_FIELDS(meshes.meshPool)) &&
-           PoolValid(inc, w->water.waterPool.capacity, M3_POOL_FIELDS(water.waterPool)) &&
-           PoolValid(inc, w->joints.jointPool.capacity, M3_POOL_FIELDS(joints.jointPool));
+    return PoolValid(inc, m3_pool_body, M3_POOL_FIELDS(bodies.bodyPool)) &&
+           PoolValid(inc, m3_pool_shape, M3_POOL_FIELDS(shapes.shapePool)) &&
+           PoolValid(inc, m3_pool_hull, M3_POOL_FIELDS(hulls.hullPool)) &&
+           PoolValid(inc, m3_pool_voxel, M3_POOL_FIELDS(voxels.voxelPool)) &&
+           PoolValid(inc, m3_pool_heightField, M3_POOL_FIELDS(heightFields.hfPool)) &&
+           PoolValid(inc, m3_pool_character, M3_POOL_FIELDS(characters.charPool)) &&
+           PoolValid(inc, m3_pool_vehicle, M3_POOL_FIELDS(vehicles.vehPool)) &&
+           PoolValid(inc, m3_pool_soft, M3_POOL_FIELDS(softBodies.softPool)) &&
+           PoolValid(inc, m3_pool_mesh, M3_POOL_FIELDS(meshes.meshPool)) &&
+           PoolValid(inc, m3_pool_water, M3_POOL_FIELDS(water.waterPool)) &&
+           PoolValid(inc, m3_pool_joint, M3_POOL_FIELDS(joints.jointPool));
 }
 
 // --- Shapes and their content --------------------------------------------
@@ -162,29 +160,29 @@ typedef struct ContentFields
     size_t index;     // the shape's index into the pool
     size_t refCounts; // per slot
     size_t alive;     // the pool's alive flags
-    int32_t capacity;
+    int32_t used;     // the pool's places
 } ContentFields;
 
-static ContentFields Content(const m3World* w, ContentKind kind)
+static ContentFields Content(const m3Incoming* inc, ContentKind kind)
 {
     switch (kind)
     {
     case content_hull:
-        return (ContentFields){offsetof(m3World, shapes.shapeHullIndex),
-                               offsetof(m3World, hulls.hullRefCounts),
-                               offsetof(m3World, hulls.hullPool.alive), w->hulls.hullPool.capacity};
+        return (ContentFields){
+            offsetof(m3World, shapes.shapeHullIndex), offsetof(m3World, hulls.hullRefCounts),
+            offsetof(m3World, hulls.hullPool.alive), m3InUsed(inc, m3_pool_hull)};
     case content_mesh:
         return (ContentFields){
             offsetof(m3World, shapes.shapeMeshIndex), offsetof(m3World, meshes.meshRefCounts),
-            offsetof(m3World, meshes.meshPool.alive), w->meshes.meshPool.capacity};
+            offsetof(m3World, meshes.meshPool.alive), m3InUsed(inc, m3_pool_mesh)};
     case content_voxel:
         return (ContentFields){
             offsetof(m3World, shapes.shapeVoxelIndex), offsetof(m3World, voxels.voxelRefCounts),
-            offsetof(m3World, voxels.voxelPool.alive), w->voxels.voxelPool.capacity};
+            offsetof(m3World, voxels.voxelPool.alive), m3InUsed(inc, m3_pool_voxel)};
     default:
         return (ContentFields){
             offsetof(m3World, shapes.shapeHfIndex), offsetof(m3World, heightFields.hfRefCounts),
-            offsetof(m3World, heightFields.hfPool.alive), w->heightFields.hfPool.capacity};
+            offsetof(m3World, heightFields.hfPool.alive), m3InUsed(inc, m3_pool_heightField)};
     }
 }
 
@@ -193,18 +191,17 @@ static ContentFields Content(const m3World* w, ContentKind kind)
 // shapes that name it, and a slot is alive exactly when that is nonzero.
 M3_NODISCARD static bool ContentValid(const m3Incoming* inc)
 {
-    const m3World* w = inc->world;
-    int32_t shapes = w->shapes.shapePool.capacity;
+    int32_t shapes = m3InUsed(inc, m3_pool_shape);
     const uint8_t* shapeAlive = m3InField(inc, offsetof(m3World, shapes.shapePool.alive));
     const uint8_t* shapeType = m3InField(inc, offsetof(m3World, shapes.shapeType));
     for (int32_t kind = content_hull; kind <= content_heightField; ++kind)
     {
-        ContentFields f = Content(w, (ContentKind)kind);
+        ContentFields f = Content(inc, (ContentKind)kind);
         const uint8_t* index = m3InField(inc, f.index);
         const uint8_t* slotAlive = m3InField(inc, f.alive);
         const uint8_t* refCounts = m3InField(inc, f.refCounts);
         int32_t* counts = inc->scratch;
-        memset(counts, 0, (size_t)f.capacity * sizeof(int32_t));
+        memset(counts, 0, (size_t)f.used * sizeof(int32_t));
         for (int32_t s = 0; s < shapes; ++s)
         {
             int32_t slot = m3InI32(index, s);
@@ -217,13 +214,13 @@ M3_NODISCARD static bool ContentValid(const m3Incoming* inc)
                 }
                 continue;
             }
-            if (slot < 0 || slot >= f.capacity || slotAlive[slot] == 0)
+            if (slot < 0 || slot >= f.used || slotAlive[slot] == 0)
             {
                 return false;
             }
             counts[slot] += 1;
         }
-        for (int32_t slot = 0; slot < f.capacity; ++slot)
+        for (int32_t slot = 0; slot < f.used; ++slot)
         {
             if (m3InI32(refCounts, slot) != counts[slot] ||
                 (slotAlive[slot] != 0) != (counts[slot] > 0))
@@ -239,9 +236,8 @@ M3_NODISCARD static bool ContentValid(const m3Incoming* inc)
 // is, once each, and ends; a dead body's list is empty.
 M3_NODISCARD static bool ShapeListsValid(const m3Incoming* inc)
 {
-    const m3World* w = inc->world;
-    int32_t bodies = w->bodies.bodyPool.capacity;
-    int32_t shapes = w->shapes.shapePool.capacity;
+    int32_t bodies = m3InUsed(inc, m3_pool_body);
+    int32_t shapes = m3InUsed(inc, m3_pool_shape);
     const uint8_t* bodyAlive = m3InField(inc, offsetof(m3World, bodies.bodyPool.alive));
     const uint8_t* shapeAlive = m3InField(inc, offsetof(m3World, shapes.shapePool.alive));
     const uint8_t* head = m3InField(inc, offsetof(m3World, bodies.bodyShapeHead));
@@ -255,7 +251,7 @@ M3_NODISCARD static bool ShapeListsValid(const m3Incoming* inc)
             continue;
         }
         int32_t b = m3InI32(shapeBody, s);
-        if (b < 0 || bodyAlive[b] == 0)
+        if (!m3InAlive(inc, m3_pool_body, bodyAlive, b))
         {
             return false;
         }
@@ -276,7 +272,8 @@ M3_NODISCARD static bool ShapeListsValid(const m3Incoming* inc)
         // A list longer than the pool repeats a shape: a cycle.
         for (int32_t steps = 0; s != -1; ++steps, s = m3InI32(next, s))
         {
-            if (steps == shapes || shapeAlive[s] == 0 || m3InI32(shapeBody, s) != b)
+            if (steps == shapes || !m3InAlive(inc, m3_pool_shape, shapeAlive, s) ||
+                m3InI32(shapeBody, s) != b)
             {
                 return false;
             }
@@ -296,9 +293,8 @@ M3_NODISCARD static bool ShapeListsValid(const m3Incoming* inc)
 // is empty.
 M3_NODISCARD static bool JointListsValid(const m3Incoming* inc)
 {
-    const m3World* w = inc->world;
-    int32_t bodies = w->bodies.bodyPool.capacity;
-    int32_t joints = w->joints.jointPool.capacity;
+    int32_t bodies = m3InUsed(inc, m3_pool_body);
+    int32_t joints = m3InUsed(inc, m3_pool_joint);
     const uint8_t* bodyAlive = m3InField(inc, offsetof(m3World, bodies.bodyPool.alive));
     const uint8_t* jointAlive = m3InField(inc, offsetof(m3World, joints.jointPool.alive));
     const uint8_t* head = m3InField(inc, offsetof(m3World, joints.bodyJointHead));
@@ -315,7 +311,8 @@ M3_NODISCARD static bool JointListsValid(const m3Incoming* inc)
         }
         int32_t a = m3InI32(bodyA, j);
         int32_t b = m3InI32(bodyB, j);
-        if (a < 0 || b < 0 || a == b || bodyAlive[a] == 0 || bodyAlive[b] == 0)
+        if (a == b || !m3InAlive(inc, m3_pool_body, bodyAlive, a) ||
+            !m3InAlive(inc, m3_pool_body, bodyAlive, b))
         {
             return false;
         }
@@ -335,7 +332,7 @@ M3_NODISCARD static bool JointListsValid(const m3Incoming* inc)
         }
         for (int32_t steps = 0; j != -1; ++steps)
         {
-            if (steps == joints || jointAlive[j] == 0 ||
+            if (steps == joints || !m3InAlive(inc, m3_pool_joint, jointAlive, j) ||
                 (m3InI32(bodyA, j) != b && m3InI32(bodyB, j) != b))
             {
                 return false;
@@ -368,22 +365,25 @@ M3_NODISCARD static bool Contains(const m3TreeNode* outer, const m3TreeNode* inn
 }
 
 // The free chain: exactly capacity - nodeCount free nodes, linked through
-// parent, ending at the null node. The block checks put every link, the
-// root and the free list head in [-1, capacity), so each step is a read
-// inside the pool.
-M3_NODISCARD static bool FreeChainValid(const uint8_t* nodes, int32_t capacity, int32_t freeList,
-                                        int32_t nodeCount)
+// parent, ending at the null node. Of the nodes behind the ones the snapshot
+// holds it has every one, in ascending order, so it enters them at the first.
+// The block checks put every link, the root and the free list head in
+// [-1, capacity).
+M3_NODISCARD static bool FreeChainValid(const uint8_t* nodes, int32_t held, int32_t capacity,
+                                        int32_t freeList, int32_t nodeCount)
 {
+    int32_t room = held - nodeCount; // free nodes among the held ones
     int32_t length = 0;
-    for (int32_t id = freeList; id != M3_TREE_NULL; id = Node(nodes, id).parent)
+    int32_t id = freeList;
+    for (; id != M3_TREE_NULL && id < held; id = Node(nodes, id).parent)
     {
-        if (length == capacity - nodeCount || Node(nodes, id).height != -1)
+        if (length >= room || Node(nodes, id).height != -1)
         {
             return false;
         }
         length += 1;
     }
-    return length == capacity - nodeCount;
+    return length == room && id == (held < capacity ? held : M3_TREE_NULL);
 }
 
 // The incoming shape fields a leaf is held against.
@@ -416,10 +416,9 @@ M3_NODISCARD static bool LeafHolds(const LeafFields* f, const m3TreeNode* n, int
 // box containment and kind masks, as m3TreeValidate checks a live tree,
 // and boxes with no axis inverted;
 // every leaf the proxy of the live, non-plane shape it names, and of its
-// kind. Walked with
-// a stack instead of recursion: balance bounds a valid tree's depth, and
-// a deeper one is refused before the stack could fill.
-M3_NODISCARD static bool TreeValid(const m3Incoming* inc, const uint8_t* nodes, int32_t capacity,
+// kind. Walked with a stack instead of recursion: balance bounds a valid
+// tree's depth, and a deeper one is refused before the stack could fill.
+M3_NODISCARD static bool TreeValid(const m3Incoming* inc, const uint8_t* nodes, int32_t held,
                                    int32_t root, int32_t nodeCount, int32_t* leavesOut)
 {
     const LeafFields fields = {
@@ -428,14 +427,14 @@ M3_NODISCARD static bool TreeValid(const m3Incoming* inc, const uint8_t* nodes, 
         m3InField(inc, offsetof(m3World, shapes.shapeBody)),
         m3InField(inc, offsetof(m3World, broadphase.proxyIds)),
         m3InField(inc, offsetof(m3World, bodies.types)),
-        inc->world->shapes.shapePool.capacity,
+        m3InUsed(inc, m3_pool_shape),
     };
     *leavesOut = 0;
     if (root == M3_TREE_NULL)
     {
         return nodeCount == 0;
     }
-    if (Node(nodes, root).parent != M3_TREE_NULL)
+    if (root >= held || Node(nodes, root).parent != M3_TREE_NULL)
     {
         return false;
     }
@@ -462,7 +461,7 @@ M3_NODISCARD static bool TreeValid(const m3Incoming* inc, const uint8_t* nodes, 
         }
         int32_t a = n.child1;
         int32_t b = n.child2;
-        if (a < 0 || a >= capacity || b < 0 || b >= capacity || a == b || n.userData != -1)
+        if (a < 0 || a >= held || b < 0 || b >= held || a == b || n.userData != -1)
         {
             return false;
         }
@@ -493,18 +492,18 @@ M3_NODISCARD static bool TreeValid(const m3Incoming* inc, const uint8_t* nodes, 
 // non-plane shape names a leaf, and a plane or a dead shape names none.
 M3_NODISCARD static bool BroadphaseValid(const m3Incoming* inc)
 {
-    const m3World* w = inc->world;
-    int32_t capacity = w->broadphase.tree.capacity;
+    int32_t capacity = inc->world->broadphase.tree.capacity;
+    int32_t held = inc->layout->counts.nodes;
     const uint8_t* nodes = m3InField(inc, offsetof(m3World, broadphase.tree.nodes));
     int32_t root = m3InI32(m3InField(inc, offsetof(m3World, broadphase.tree.root)), 0);
     int32_t freeList = m3InI32(m3InField(inc, offsetof(m3World, broadphase.tree.freeList)), 0);
     int32_t nodeCount = m3InI32(m3InField(inc, offsetof(m3World, broadphase.tree.nodeCount)), 0);
-    if (!FreeChainValid(nodes, capacity, freeList, nodeCount))
+    if (!FreeChainValid(nodes, held, capacity, freeList, nodeCount))
     {
         return false;
     }
     int32_t leaves = 0;
-    if (!TreeValid(inc, nodes, capacity, root, nodeCount, &leaves))
+    if (!TreeValid(inc, nodes, held, root, nodeCount, &leaves))
     {
         return false;
     }
@@ -512,7 +511,7 @@ M3_NODISCARD static bool BroadphaseValid(const m3Incoming* inc)
     const uint8_t* shapeType = m3InField(inc, offsetof(m3World, shapes.shapeType));
     const uint8_t* proxies = m3InField(inc, offsetof(m3World, broadphase.proxyIds));
     int32_t proxied = 0;
-    for (int32_t s = 0; s < w->shapes.shapePool.capacity; ++s)
+    for (int32_t s = 0; s < m3InUsed(inc, m3_pool_shape); ++s)
     {
         bool wants = shapeAlive[s] != 0 && shapeType[s] != (uint8_t)m3_planeShape;
         int32_t proxy = m3InI32(proxies, s);
@@ -550,7 +549,11 @@ M3_NODISCARD static bool PairsValid(const m3Incoming* inc)
     const uint8_t* manifolds = m3InField(inc, offsetof(m3World, contacts.manifolds));
     const uint8_t* sensors = m3InField(inc, offsetof(m3World, shapes.shapeSensor));
     const uint8_t* shapeAlive = m3InField(inc, offsetof(m3World, shapes.shapePool.alive));
-    int32_t count = m3InI32(m3InField(inc, offsetof(m3World, contacts.pairCount)), 0);
+    int32_t count = inc->layout->counts.pairs;
+    if (m3InI32(m3InField(inc, offsetof(m3World, contacts.pairCount)), 0) != count)
+    {
+        return false; // the layout goes by another
+    }
     for (int32_t i = 0; i < count; ++i)
     {
         uint64_t key = m3InU64(keys, i);
@@ -571,28 +574,21 @@ M3_NODISCARD static bool PairsValid(const m3Incoming* inc)
 
 // --- The whole ---------------------------------------------------------------
 
-static int32_t LargestCapacity(const m3World* w)
+static int32_t LargestPool(const m3StateLayout* layout)
 {
-    int32_t capacities[] = {
-        w->bodies.bodyPool.capacity,     w->shapes.shapePool.capacity,
-        w->joints.jointPool.capacity,    w->meshes.meshPool.capacity,
-        w->voxels.voxelPool.capacity,    w->characters.charPool.capacity,
-        w->vehicles.vehPool.capacity,    w->softBodies.softPool.capacity,
-        w->water.waterPool.capacity,     w->hulls.hullPool.capacity,
-        w->heightFields.hfPool.capacity,
-    };
     int32_t largest = 1;
-    for (size_t i = 0; i < sizeof(capacities) / sizeof(capacities[0]); ++i)
+    for (int32_t p = 0; p < m3_pool_count; ++p)
     {
-        largest = capacities[i] > largest ? capacities[i] : largest;
+        largest = layout->counts.used[p] > largest ? layout->counts.used[p] : largest;
     }
     return largest;
 }
 
-m3Result m3SnapshotLinksCheck(m3World* world, const uint8_t* in)
+m3Result m3SnapshotLinksCheck(m3World* world, const m3StateLayout* layout, const uint8_t* in)
 {
-    int32_t largest = LargestCapacity(world);
-    m3Incoming inc = {world, in, (int32_t*)m3AllocArray(&world->heap, largest, sizeof(int32_t))};
+    m3Incoming inc = {
+        world, layout, in,
+        (int32_t*)m3AllocArray(&world->heap, LargestPool(layout), (int64_t)sizeof(int32_t))};
     if (inc.scratch == NULL)
     {
         return m3_errorCapacity;

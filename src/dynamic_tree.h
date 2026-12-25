@@ -44,6 +44,14 @@ typedef struct m3Tree
 #define M3_TREE_STACK_CAPACITY 64
 
 m3Tree m3TreeCreate(m3Heap* heap, int32_t capacity);
+
+// The nodes from the first to the last one the tree has taken since it was
+// made. The ones behind them are the end of the free chain, in ascending
+// order, each what m3TreeFreshNode gives; m3TreeChainRest makes those from one
+// place to another so.
+int32_t m3TreeNodesUsed(const m3Tree* tree);
+m3TreeNode m3TreeFreshNode(int32_t id, int32_t capacity);
+void m3TreeChainRest(m3Tree* tree, int32_t from, int32_t to);
 void m3TreeDestroy(m3Heap* heap, m3Tree* tree);
 
 /// Insert a leaf with fat bounds. Returns the node id, or M3_TREE_NULL

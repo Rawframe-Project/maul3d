@@ -268,7 +268,7 @@ static void TestConeIsSphericalOnly(void)
     m3JointId wheel = NewJoint(world, &wheelDef);
     CHECK(m3Joint_IsValid(world, wheel) && !m3WheelJoint_IsSteeringEnabled(world, wheel),
           "a wheel without it starts with steering off");
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* snapshot = (uint8_t*)malloc((size_t)size);
     CHECK(snapshot != NULL && Snapshot(world, snapshot, size) == size, "snapshot taken");
     m3World* restored = PlaneWorld();

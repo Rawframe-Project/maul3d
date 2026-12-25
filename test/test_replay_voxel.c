@@ -111,7 +111,7 @@ static void CheckEdit(const char* name, Edit edit)
             char what[160];
             Chunk c = BuildChunk();
             CHECK(m3Shape_IsValid(c.world, c.shape), "the chunk builds");
-            int64_t snapshotBytes = m3World_GetSnapshotSize(c.world);
+            int64_t snapshotBytes = SnapshotBytes(c.world);
             uint8_t* snapshot = (uint8_t*)malloc((size_t)snapshotBytes);
             CHECK(snapshot != NULL, "the snapshot buffer");
             Snapshot(c.world, snapshot, snapshotBytes);
@@ -156,7 +156,7 @@ static void CheckFillOnEmptyCell(void)
     CHECK(m3VoxelChunkShape_SetFill(c.world, c.shape, hole[0], hole[1], hole[2], 99) ==
               m3_errorInvalid,
           "the public call refuses a fill on the empty cell");
-    int64_t snapshotBytes = m3World_GetSnapshotSize(c.world);
+    int64_t snapshotBytes = SnapshotBytes(c.world);
     uint8_t* snapshot = (uint8_t*)malloc((size_t)snapshotBytes);
     CHECK(snapshot != NULL, "the snapshot buffer");
     Snapshot(c.world, snapshot, snapshotBytes);
@@ -203,7 +203,7 @@ static void CheckChunkCellsAgree(void)
         m3World* world = NewWorld(&def);
         m3BodyDef bd = m3DefaultBodyDef();
         m3BodyId body = NewBody(world, &bd);
-        int64_t snapshotBytes = m3World_GetSnapshotSize(world);
+        int64_t snapshotBytes = SnapshotBytes(world);
         uint8_t* snapshot = (uint8_t*)malloc((size_t)snapshotBytes);
         CHECK(snapshot != NULL, "the snapshot buffer");
         Snapshot(world, snapshot, snapshotBytes);

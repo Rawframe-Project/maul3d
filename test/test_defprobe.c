@@ -109,7 +109,7 @@ static m3World* Scene(void)
 // Whether a snapshot of world restores into a fresh twin.
 static bool Restores(const m3World* world)
 {
-    int64_t capacity = m3World_GetSnapshotSize(world);
+    int64_t capacity = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)capacity);
     m3World* twin = NewWorld(&s_worldDef);
     int64_t bytes = 0;
@@ -190,7 +190,7 @@ static bool ReplayAgrees(const Target* target, const Field* field, int32_t value
 {
     static uint8_t tape[65536];
     m3World* world = Scene();
-    int64_t capacity = m3World_GetSnapshotSize(world);
+    int64_t capacity = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)capacity);
     int64_t snapBytes = 0;
     bool ok = snap != NULL && m3World_Snapshot(world, snap, capacity, &snapBytes) == m3_success &&
@@ -661,7 +661,7 @@ static bool ReplayRefusesPart(const ForeignPart* part)
 {
     static uint8_t tape[65536];
     m3World* world = Scene();
-    int64_t capacity = m3World_GetSnapshotSize(world);
+    int64_t capacity = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)capacity);
     int64_t snapBytes = 0;
     bool ok = snap != NULL && m3World_Snapshot(world, snap, capacity, &snapBytes) == m3_success &&
@@ -861,7 +861,7 @@ static void ProbeWorlds(void)
                 continue;
             }
             m3World* twin = NULL;
-            int64_t capacity = m3World_GetSnapshotSize(world);
+            int64_t capacity = SnapshotBytes(world);
             uint8_t* snap = (uint8_t*)malloc((size_t)capacity);
             int64_t bytes = 0;
             bool ok = snap != NULL && m3CreateWorld(&def, &twin) == m3_success &&

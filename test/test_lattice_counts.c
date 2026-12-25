@@ -84,7 +84,7 @@ static void TestReplay(void)
     for (size_t i = 0; i < sizeof(s_wide) / sizeof(s_wide[0]); ++i)
     {
         m3World* world = NewSoftWorld();
-        int64_t snapshotBytes = m3World_GetSnapshotSize(world);
+        int64_t snapshotBytes = SnapshotBytes(world);
         uint8_t* snapshot = (uint8_t*)malloc((size_t)snapshotBytes);
         CHECK(snapshot != NULL, "the snapshot buffer");
         Snapshot(world, snapshot, snapshotBytes);

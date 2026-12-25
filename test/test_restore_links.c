@@ -13,6 +13,7 @@
 // that follows it.
 
 #include "fuzz_scene.h"
+#include "helpers.h"
 #include "joint_solver.h"
 #include "state_prefix.h"
 #include "test_harness.h"
@@ -541,7 +542,7 @@ static uint8_t* MeshFlagAt(const Scene* scene, uint8_t* snap)
     const m3MeshData* mesh = &world->meshes.meshData[slot];
     size_t vertexBytes = (size_t)mesh->vertexCount * sizeof(m3Vec3);
     size_t indexBytes = 6 * (size_t)mesh->triangleCount;
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     int64_t at = -1;
     for (int64_t i = HEADER_BYTES; i + (int64_t)(vertexBytes + indexBytes) <= size; ++i)
     {
@@ -726,7 +727,7 @@ static void TestRestoreRefusesBrokenStructures(void)
     CHECK(scene.world->bodies.types[scene.ground] == (uint8_t)m3_staticBody, "the ground");
     CHECK(scene.world->contacts.pairCount >= 2, "the scene has pairs to reorder");
 
-    int64_t size = m3World_GetSnapshotSize(scene.world);
+    int64_t size = SnapshotBytes(scene.world);
     uint8_t* clean = (uint8_t*)malloc((size_t)size);
     uint8_t* broken = (uint8_t*)malloc((size_t)size);
     CHECK(clean != NULL && broken != NULL, "snapshot buffers");
@@ -840,7 +841,7 @@ static void TestRestoreAcceptsWhatTheEngineWrites(void)
         FuzzStep(world, 4);
         CHECK(world->contacts.pairCount > 0, "the scene has pairs");
         s_engineCases[c].call(world, &scene);
-        int64_t size = m3World_GetSnapshotSize(world);
+        int64_t size = SnapshotBytes(world);
         uint8_t* bytes = (uint8_t*)malloc((size_t)size);
         CHECK(bytes != NULL && Snapshot(world, bytes, size) == size, "snapshot taken");
         uint64_t hash = m3World_Hash(world);
@@ -881,7 +882,7 @@ static void TestRestoreRefusesTouchingPairOnDeadShape(void)
     }
     CHECK(pair >= 0 && world->contacts.manifolds[pair].pointCount == 0,
           "a pair still names the dead sphere, untouched");
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)size);
     CHECK(snap != NULL && Snapshot(world, snap, size) == size, "snapshot taken");
     if (snap == NULL || pair < 0)
@@ -924,7 +925,7 @@ static void TestRestoreRefusesMeshUnderThreeVertices(void)
           "a mesh of 3 vertices is created");
     CHECK(m3CreateMeshShape(world, body, &sd, vertices, 2, indices, 1, &mesh) == m3_errorInvalid,
           "and one of 2 is refused");
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* clean = (uint8_t*)malloc((size_t)size);
     uint8_t* cut = (uint8_t*)malloc((size_t)size);
     CHECK(clean != NULL && cut != NULL && Snapshot(world, clean, size) == size, "snapshot taken");
@@ -982,7 +983,7 @@ static void TestTreeWearAtItsBound(void)
     FuzzScene built;
     CHECK(FuzzBuild(world, &built), "the scene builds");
     FuzzStep(world, 4);
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)size);
     CHECK(snap != NULL && Snapshot(world, snap, size) == size, "snapshot taken");
     if (snap == NULL)

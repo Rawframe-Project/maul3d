@@ -111,10 +111,11 @@ static void TestSnapshot(void)
     def.bodyCapacity = 8;
     m3World* world = NewWorld(&def);
 
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     CHECK(size > 0, "the empty world has a snapshot size");
-    void* snapA = malloc((size_t)size);
-    void* snapB = malloc((size_t)size);
+    int64_t room = m3World_GetSnapshotSize(world); // holds what is created below as well
+    void* snapA = malloc((size_t)room);
+    void* snapB = malloc((size_t)room);
     CHECK(Snapshot(world, snapA, size) == size, "empty world snapshots");
     CHECK(Restore(world, snapA, size), "empty world restores into itself");
     CHECK(Snapshot(world, snapB, size) == size, "re-snapshot");
@@ -128,7 +129,8 @@ static void TestSnapshot(void)
     m3BodyId a = NewBody(world, &bd);
     m3BodyId doomed = NewBody(world, &bd);
     uint64_t hashBefore = m3World_Hash(world);
-    CHECK(Snapshot(world, snapA, size) == size, "populated snapshot");
+    size = SnapshotBytes(world);
+    CHECK(size <= room && Snapshot(world, snapA, room) == size, "populated snapshot");
 
     m3Body_SetLinearVelocity(world, a, (m3Vec3){5.0f, 0.0f, 0.0f});
     DestroyBody(world, doomed);
@@ -331,7 +333,7 @@ static void TestPairs(void)
           "pair keys are exact and canonically ordered");
 
     // Snapshot round-trip carries the pairs (v2 format).
-    int64_t size = m3World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     void* snap = malloc((size_t)size);
     CHECK(Snapshot(world, snap, size) == size, "v2 snapshot");
     w->contacts.pairCount = 0;
@@ -564,7 +566,7 @@ static void TestHullSnapshotShrink(void)
     def.bodyCapacity = 16;
     def.shapeCapacity = 16;
     m3World* bare = NewWorld(&def);
-    int64_t bareBytes = m3World_GetSnapshotSize(bare);
+    int64_t bareBytes = SnapshotBytes(bare);
     m3WorldDef def2 = def;
     m3World* boxed = NewWorld(&def2);
     m3BodyDef bd = m3DefaultBodyDef();
@@ -573,7 +575,7 @@ static void TestHullSnapshotShrink(void)
     m3BodyId body = NewBody(boxed, &bd);
     m3ShapeDef sd = m3DefaultShapeDef();
     NewBoxShape(boxed, body, &sd, (m3Vec3){0.4f, 0.4f, 0.4f});
-    int64_t boxedBytes = m3World_GetSnapshotSize(boxed);
+    int64_t boxedBytes = SnapshotBytes(boxed);
     CHECK(boxedBytes - bareBytes < (int32_t)sizeof(m3HullData),
           "one box hull travels lighter than one fixed slab");
 
@@ -950,7 +952,7 @@ static m3World* PairTableWorld(int32_t pairCapacity)
 static void TestPairCapacityInSnapshot(void)
 {
     m3World* large = PairTableWorld(50000);
-    int64_t size = m3World_GetSnapshotSize(large);
+    int64_t size = SnapshotBytes(large);
     uint8_t* bytes = (uint8_t*)malloc((size_t)size);
     CHECK(bytes != NULL && Snapshot(large, bytes, size) == size, "the large table snapshots");
     int32_t stored = 0;
@@ -966,8 +968,8 @@ static void TestPairCapacityInSnapshot(void)
     m3World* same = PairTableWorld(50000);
     CHECK(m3World_Restore(same, bytes, size) == m3_success, "the same pair capacity restores");
     uint8_t* again = (uint8_t*)malloc((size_t)size);
-    CHECK(again != NULL && m3World_GetSnapshotSize(same) == size &&
-              Snapshot(same, again, size) == size && memcmp(again, bytes, (size_t)size) == 0,
+    CHECK(again != NULL && SnapshotBytes(same) == size && Snapshot(same, again, size) == size &&
+              memcmp(again, bytes, (size_t)size) == 0,
           "exactly");
     free(again);
     free(bytes);

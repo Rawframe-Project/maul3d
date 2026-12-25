@@ -24,16 +24,46 @@ if (result == m3_success)
 free(buffer);
 ```
 
-`m3World_GetSnapshotSize` gives the exact size of a world's snapshot
-now. It grows with the world's content, meshes and hulls above all, so
-measure it before each snapshot rather than once per session. A buffer
-smaller than that is refused with `m3_errorCapacity`; any failed
-snapshot leaves `written` at 0 and zeroes the buffer, so no part of it
-reads as a snapshot.
+`written` is the snapshot's own length: what is in the world, and nothing
+for the room left in it. Keep and send that many bytes, not the whole
+buffer.
+
+`m3World_GetSnapshotSize` gives the most a world's snapshot takes with
+the meshes, hulls and height fields it has now, however many bodies,
+pairs and tree nodes come into use, so a buffer of that size always fits.
+It is far more than most snapshots take: 4.4 MB for a default world whose
+snapshot may be a few kilobytes. And a snapshot zeroes the rest of its
+buffer, up to the capacity you name or that size, so that nothing else of your memory
+goes out with it. A game that takes one each frame names a smaller
+capacity and grows it when the world does:
+
+```c
+int64_t room = 64 * 1024;
+uint8_t* frame = malloc((size_t)room);
+int64_t length = 0;
+m3Result kept = m3World_Snapshot(world, frame, room, &length);
+while (kept == m3_errorCapacity)
+{
+    room *= 2;
+    free(frame);
+    frame = malloc((size_t)room);
+    kept = m3World_Snapshot(world, frame, room, &length);
+}
+```
+
+A buffer the snapshot does not fit in is refused with
+`m3_errorCapacity`, which counts no misuse; any failed snapshot leaves
+the length at 0 and zeroes the buffer, so no part of it reads as a
+snapshot.
 
 Restore works in place, into a world with the same capacities as the
 one that wrote the snapshot. Worlds of different capacities are
-different shapes of state, and restore refuses them.
+different shapes of state, and restore refuses them. The buffer may be
+longer than the snapshot in it, whose header says where it ends: a
+program written for 1.12, whose snapshots were as long as
+`m3World_GetSnapshotSize` said, may keep that many bytes and restore them
+all: what lies behind the snapshot is zero and is not read. It only stores
+more than it needs.
 
 ## What a snapshot holds
 
@@ -41,13 +71,18 @@ Everything that decides what the next step does: every body, shape,
 joint, character, vehicle, soft body, water volume and voxel chunk;
 the hulls and meshes their shapes use; the id pools with their free
 lists and generations, so an id taken before a snapshot names the same
-object after a restore; the contact pairs with their stored impulses;
+object after a restore, and the next create gets the same id it would
+have; the contact pairs with their stored impulses;
 the broad-phase tree and how worn it is, so a restored world rebuilds
 it on the same step; sleep state; the world's settings; the wind's
 phase; the step counter.
 
-Three things are left out on purpose:
+Four things are left out on purpose:
 
+- **What is not in use.** A place of a pool that no create has reached
+  holds nothing, and a snapshot does not carry it. Destroyed objects
+  leave their places behind, so a world that once held 1,000 bodies
+  writes 1,000 places until a restore or a new world takes them back.
 - **The worker count.** A snapshot taken while stepping on eight
   threads restores into a world stepping on one, and the two go on to
   the same bits. How many threads step a world is not its state.
@@ -60,7 +95,8 @@ Three things are left out on purpose:
 ## What restore refuses
 
 A snapshot is read by the releases of the minor version that wrote it,
-built with the same settings. Its header carries the writer's
+built with the same settings, and one of 1.12.1 by 1.13 as well, as long
+as a release computes the same results. Its header carries the writer's
 `M3_ABI_VERSION`, the format number, and a hash of the solver revision,
 the float sizes and the floating-point policy. A snapshot from another
 minor version, from a build of other settings, or from before a release
@@ -88,20 +124,28 @@ snapshots, across an upgrade.
 
 Snapshot sizes are 64-bit and have no limit of their own: a world
 that fits in memory can be snapshotted. What is promised is that
-`m3World_GetSnapshotSize` gives a world's exact size; ask it rather
-than computing one.
+`m3World_GetSnapshotSize` is enough for it; ask it rather than computing
+one.
 
-As a guide for budgets, these are the sizes of release 1.0.0. They
-were measured on x86-64 Linux with a clang-20 build, by comparing
-`m3World_GetSnapshotSize` across capacities; the format has one
-layout on every target, so every target gives the same sizes. Most of
-a snapshot is set by the capacities, used or not: 1924 bytes for each
-shape slot, 12,821 for each voxel slot and 99,659 for each soft body
-slot. Content adds to that, by the format's layout in 1.0.0: about
-1.31 MB for a mesh of 65,535 vertices and 65,535 triangles, 5.8 KB for
-a hull of 64 vertices and 124 faces, and 260 KB for a native height
-field of 255 by 255 samples. A later release may change these sizes,
-and the format's number changes with them.
+As a guide for budgets, in 1.13.0 an empty world takes 1 KB, and each
+thing in use adds to it, on every target the same:
+
+| In use | Bytes |
+|---|---|
+| a body with a sphere | 363, and 72 or 144 for the tree over it |
+| a pair of shapes that are close | 196 |
+| a joint | 427 |
+| a vehicle | 697 |
+| a hull of 64 vertices and 124 faces, however many shapes share it | 5,800 |
+| a voxel chunk | 12,817 |
+| a soft body | 99,655 |
+| a mesh of 65,535 vertices and 65,535 triangles | 1.31 MB |
+| a native height field of 255 by 255 samples | 260 KB |
+
+So 1,000 crates in heaps take 0.8 MB. Before 1.13.0 a snapshot held
+every place of the capacities, used or not: 9 MB for a world made for
+4,096 bodies, one crate in it or 4,000. A later release may change these
+sizes, and the format's number changes with them.
 
 On a 32-bit target, `m3World_Restore`, `m3World_StartJournal`,
 `m3World_ReplayJournal` and the replay container calls refuse a size
