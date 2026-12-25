@@ -532,7 +532,7 @@ extern "C"
     /// @param world     The world.
     /// @param body      The body.
     /// @param position  The new origin, within 1e15 m on every axis.
-    /// @param rotation  The new rotation, a unit quaternion.
+    /// @param rotation  The new rotation, near unit; it is stored at unit length.
     /// @par Thread safety
     /// Safe from any thread; a world is used by one thread at a time.
     M3_API void m3Body_SetTransform(m3World* world, m3BodyId body, m3Pos3 position,
@@ -553,7 +553,7 @@ extern "C"
     /// @param world     The world.
     /// @param body      The body.
     /// @param position  The target origin.
-    /// @param rotation  The target rotation, a unit quaternion.
+    /// @param rotation  The target rotation, near unit; it is stored at unit length.
     /// @return m3_success, or one of the refusals above.
     /// @par Thread safety
     /// Safe from any thread; a world is used by one thread at a time.

@@ -958,7 +958,7 @@ static void TestUntrustedDataCountsNoMisuse(void)
     // version, not by layout.
     uint32_t format = 0;
     memcpy(&format, snap + 8, 4);
-    CHECK(format == 14u, "a snapshot is written in format 14");
+    CHECK(format == 15u, "a snapshot is written in format 15");
     format = 12u;
     memcpy(snap + 8, &format, 4);
     CHECK(m3World_Restore(world, snap, size) == m3_errorVersion, "a format 12 snapshot is refused");

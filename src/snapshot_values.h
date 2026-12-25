@@ -81,6 +81,18 @@ static inline float m3InF32(const uint8_t* block, int32_t i)
     return value;
 }
 
+// A rotation the engine could hold, at an offset in entry i of a block: of unit
+// length but for its rounding, as every call leaves it (m3UnitQuat). Rotation
+// code assumes unit length; a long one scales what it rotates.
+M3_NODISCARD static inline bool m3InUnitQuat(const uint8_t* block, size_t stride, size_t at,
+                                             int32_t i)
+{
+    m3Quat q;
+    memcpy(&q, block + stride * (size_t)i + at, sizeof(q));
+    float qq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+    return qq >= 0.99999f && qq <= 1.00001f;
+}
+
 // Whether every live record's values are ones its setters accept.
 M3_NODISCARD bool m3SnapshotValuesValid(const m3Incoming* inc);
 

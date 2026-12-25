@@ -168,6 +168,8 @@ static int32_t StashPairs(m3World* world)
                (size_t)oldCount * sizeof(uint64_t));
         memcpy(world->contacts.stashManifolds, world->contacts.manifolds,
                (size_t)oldCount * sizeof(m3Manifold));
+        memcpy(world->contacts.stashTests, world->contacts.tests,
+               (size_t)oldCount * sizeof(m3FullTest));
     }
     return oldCount;
 }

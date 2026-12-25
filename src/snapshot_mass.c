@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
 //
-// Restore's mass checks: the mass floors, the mass limit and every
-// joint's lever ratio, asked of the bytes a restore checks before any of
-// them lands, through the computation the world itself runs.
+// Restore's mass checks: the mass floors, the mass limit, every joint's
+// lever ratio and the arms of every contact that goes on, asked of the bytes a restore checks
+// before any of them lands, through the computation the world itself runs.
 
 #include "snapshot_mass.h"
 
@@ -12,6 +12,7 @@
 #include "shape.h"
 #include "world_state.h"
 
+#include <float.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -100,6 +101,94 @@ static void ReadIncomingShape(const void* context, int32_t s, m3MassShape* out)
     out->hull = h >= 0 ? in->hull : NULL;
 }
 
+// How far a contact's arm to a hull may reach, worked out once for each shape.
+static float ReachOf(const IncomingShapes* shapes, int32_t s, m3Vec3 center, float* reaches)
+{
+    if (reaches[s] < 0.0f)
+    {
+        m3MassShape shape;
+        ReadIncomingShape(shapes, s, &shape);
+        reaches[s] = 1.01f * m3HullReach(&shape, center) + 0.001f;
+    }
+    return reaches[s];
+}
+
+// Whether one kept contact's points can be a full test's: the arm to a hull
+// ends on it, the one to a plane (whose reach is negative) where the other arm
+// and the separation put it, and no point is deeper than the bodies are long.
+// An arm is rounded at the distance between the bodies, however small its hull.
+M3_NODISCARD static bool PointsFit(const m3Manifold* m, const m3FullTest* test, float reachA,
+                                   float reachB)
+{
+    bool fits = true;
+    for (int32_t k = 0; k < m->pointCount && fits; ++k)
+    {
+        m3Vec3 a = m->points[k].anchorA;
+        m3Vec3 b = m->points[k].anchorB;
+        float sep = test->separations[k];
+        float lengths = m3Length3(test->between) + m3Length3(a) + m3Length3(b);
+        m3Vec3 off = m3Sub3(m3Sub3(m3Add3(test->between, b), a), m3MulSV3(sep, m->normal));
+        float rounding = 1.0e-5f * lengths;
+        bool plane = reachA < 0.0f || reachB < 0.0f;
+        // Lengths past float range would bound nothing.
+        fits = lengths <= FLT_MAX && (reachA < 0.0f || m3Length3(a) <= reachA + rounding) &&
+               (reachB < 0.0f || m3Length3(b) <= reachB + rounding) &&
+               sep >= -1.01f * lengths - 0.001f &&
+               (!plane || m3Length3(off) <= 0.001f + rounding + 0.25f * m3AbsF(sep));
+    }
+    return fits;
+}
+
+// Whether every contact that goes on from a full test holds arms and
+// separations one can have made: the step solves with them as they stand.
+// levers has the bodies' centers. False when memory runs out.
+M3_NODISCARD static bool KeptContactsFit(m3World* world, const m3SnapshotView* view,
+                                         const IncomingShapes* shapes, const m3LeverBody* levers,
+                                         bool* fits)
+{
+    const uint8_t* keys = M3_IN(contacts.pairKeys);
+    const uint8_t* manifolds = M3_IN(contacts.manifolds);
+    const uint8_t* tests = M3_IN(contacts.tests);
+    const uint8_t* bodies = M3_IN(shapes.shapeBody);
+    int32_t shapeCap = view->layout.counts.used[m3_pool_shape];
+    float* reaches =
+        (float*)m3AllocArray(&world->heap, shapeCap > 0 ? shapeCap : 1, (int64_t)sizeof(float));
+    if (reaches == NULL)
+    {
+        return false;
+    }
+    for (int32_t s = 0; s < shapeCap; ++s)
+    {
+        reaches[s] = -1.0f;
+    }
+    for (int32_t i = 0; *fits && i < view->layout.counts.pairs; ++i)
+    {
+        m3FullTest test;
+        memcpy(&test, tests + (size_t)i * sizeof(test), sizeof(test));
+        if (!m3KeepsContact(&test))
+        {
+            continue;
+        }
+        uint64_t key;
+        m3Manifold manifold;
+        memcpy(&key, keys + 8 * (size_t)i, sizeof(key));
+        memcpy(&manifold, manifolds + (size_t)i * sizeof(manifold), sizeof(manifold));
+        float reach[2];
+        for (int32_t side = 0; side < 2; ++side)
+        {
+            int32_t s = side == 0 ? (int32_t)(key >> 32) : (int32_t)(key & 0xFFFFFFFFu);
+            int32_t b;
+            memcpy(&b, bodies + 4 * (size_t)s, sizeof(b));
+            reach[side] = shapes->types[s] == (uint8_t)m3_hullShape
+                              ? ReachOf(shapes, s, levers[b].center, reaches)
+                              : -1.0f;
+        }
+        *fits = PointsFit(&manifold, &test, reach[0], reach[1]);
+    }
+    m3Free(&world->heap, reaches);
+    return true;
+}
+
 // Whether every incoming dynamic body keeps its contact lever ratio, and
 // every incoming joint its lever ratio, at the masses the incoming bodies
 // take from their shapes, as restore will compute them.
@@ -154,13 +243,15 @@ M3_NODISCARD static bool IncomingLeversFit(m3World* world, const m3SnapshotView*
         memcpy(&localB, localsB + (size_t)j * sizeof(m3Vec3), sizeof(localB));
         *fits = m3LeverFits(jointTypes[j], &levers[a], localA, &levers[b], localB);
     }
+    bool allocated = !*fits || KeptContactsFit(world, view, shapes, levers, fits);
     m3Free(&world->heap, levers);
-    return true;
+    return allocated;
 }
 
 // Whether every incoming dynamic body's shapes keep the mass floors and
 // the body within M3_MASS_LIMIT, the bounds its creates and setters
-// kept, through the check they ask, and every joint its lever ratio. The
+// kept, through the check they ask, every joint its lever ratio, and every
+// kept contact arms that end on its shapes. The
 // links check has made the shape lists, joint bodies and content indices
 // safe to follow.
 m3Result m3SnapshotMassesFit(m3World* world, const m3SnapshotView* view, int64_t hullCursor)

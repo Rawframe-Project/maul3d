@@ -128,6 +128,23 @@ M3_NODISCARD static inline bool m3FiniteQuat(m3Quat q)
     return m3FiniteF(q.x) && m3FiniteF(q.y) && m3FiniteF(q.z) && m3FiniteF(q.w);
 }
 
+// A rotation or a direction as the world keeps it. The calls take one whose
+// length is near one, and a percent there puts a contact centimeters off a few
+// meters away. One that is off by a rounding alone is left as it is, so what a
+// getter gives sets the same bits again.
+static inline m3Quat m3UnitQuat(m3Quat q)
+{
+    float off = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w - 1.0f;
+    return off <= 5.0e-7f && off >= -5.0e-7f ? q : m3NormalizeQuat(q);
+}
+
+static inline m3Vec3 m3UnitV3(m3Vec3 v)
+{
+    float len2 = v.x * v.x + v.y * v.y + v.z * v.z;
+    float off = len2 - 1.0f;
+    return off <= 5.0e-7f && off >= -5.0e-7f ? v : m3MulSV3(1.0f / sqrtf(len2), v);
+}
+
 // The fixed bounds a call refuses are public, in maul3d/base.h. Finite
 // is not enough for what a def places in a body's frame or feeds into a
 // mass: a finite but huge value turns masses, inertias and solver terms

@@ -61,11 +61,7 @@ of it reads as a snapshot.
 Restore works in place, into a world with the same capacities as the
 one that wrote the snapshot. Worlds of different capacities are
 different shapes of state, and restore refuses them. The buffer may be
-longer than the snapshot in it, whose header says where it ends: a
-program written for 1.12, whose snapshots were as long as
-`m3World_GetSnapshotSize` said, may keep that many bytes and restore them
-all: what lies behind the snapshot is zero and is not read. It only stores
-more than it needs.
+longer than the snapshot in it, whose header says where it ends.
 
 ## What a snapshot holds
 
@@ -97,13 +93,14 @@ Four things are left out on purpose:
 ## What restore refuses
 
 A snapshot is read by the releases of the minor version that wrote it,
-built with the same settings, and one of 1.12.1 by 1.13 as well, as long
-as a release computes the same results. Its header carries the writer's
-`M3_ABI_VERSION`, the format number, and a hash of the solver revision,
-the float sizes and the floating-point policy. A snapshot from another
-minor version, from a build of other settings, or from before a release
-that changed what a step computes is refused with `m3_errorVersion`. A world of other capacities, a
-truncated buffer or a damaged one is refused with `m3_errorFormat`.
+built with the same settings, as long as a release computes the same
+results. Its header carries the writer's `M3_ABI_VERSION`, the format
+number, and a hash of the solver revision, the float sizes and the
+floating-point policy. A snapshot from another minor version, from a
+build of other settings, or from before a release that changed what a
+step computes is refused with `m3_errorVersion`. A world of other
+capacities, a truncated buffer or a damaged one is refused with
+`m3_errorFormat`.
 
 Restore treats the bytes as untrusted. Before it changes anything it
 checks every block: indices, counts, flags and finite values; then the
@@ -129,13 +126,13 @@ that fits in memory can be snapshotted. What is promised is that
 `m3World_GetSnapshotSize` is enough for it; ask it rather than computing
 one.
 
-As a guide for budgets, in 1.13.0 an empty world takes 1 KB, and each
+As a guide for budgets, in 1.14.0 an empty world takes 1 KB, and each
 thing in use adds to it, on every target the same:
 
 | In use | Bytes |
 |---|---|
 | a body with a sphere | 363, and 72 or 144 for the tree over it |
-| a pair of shapes that are close | 196 |
+| a pair of shapes that are close | 256 |
 | a joint | 427 |
 | a vehicle | 697 |
 | a hull of 64 vertices and 124 faces, however many shapes share it | 5,800 |
@@ -144,7 +141,7 @@ thing in use adds to it, on every target the same:
 | a mesh of 65,535 vertices and 65,535 triangles | 1.31 MB |
 | a native height field of 255 by 255 samples | 260 KB |
 
-So 1,000 crates in heaps take 0.8 MB. Before 1.13.0 a snapshot held
+So 1,000 crates in heaps take 0.9 MB. Before 1.13.0 a snapshot held
 every place of the capacities, used or not: 9 MB for a world made for
 4,096 bodies, one crate in it or 4,000. A later release may change these
 sizes, and the format's number changes with them.

@@ -21,11 +21,6 @@
 _Static_assert(M3_SNAPSHOT_COUNTS_AT + sizeof(m3StateCounts) == M3_SNAPSHOT_HEADER_BYTES,
                "the snapshot header is its fields, with nothing between them");
 
-// The form of 1.12: no size and no counts, and every array at its capacity.
-#define M3_WHOLE_ABI          (UINT32_C(0x80000000) | (1u << 16) | 12u)
-#define M3_WHOLE_VERSION      13u
-#define M3_WHOLE_HEADER_BYTES 64
-
 // Every capacity that sizes a block: the eight pools, the pair table and
 // the further manifolds.
 static void WorldCapacities(const m3World* world, int32_t capacities[M3_SNAPSHOT_CAPACITIES])
@@ -93,41 +88,6 @@ M3_NODISCARD static bool CountsFit(const m3World* world, const m3StateCounts* co
            counts->nodes >= 0 && counts->nodes <= world->broadphase.tree.capacity;
 }
 
-static int32_t ReadCursor(const m3World* world, const m3SnapshotView* view, const int32_t* field)
-{
-    size_t offset = (size_t)((const uint8_t*)field - (const uint8_t*)world);
-    int32_t value;
-    memcpy(&value, view->blocks + m3StateBlockAt(world, &view->layout, offset), sizeof(value));
-    return value;
-}
-
-// The counts of the whole form, from the cursors among its blocks.
-static void ReadCursors(const m3World* world, m3SnapshotView* view)
-{
-    m3StateCounts counts;
-    for (int32_t p = 0; p < m3_pool_count; ++p)
-    {
-        const m3IdPool* pool = m3StatePoolOf(world, (m3StatePool)p);
-        counts.used[p] = ReadCursor(world, view, &pool->maxIndex);
-        counts.queued[p] = ReadCursor(world, view, &pool->freeCount);
-    }
-    counts.pairs = ReadCursor(world, view, &world->contacts.pairCount);
-    counts.nodes = world->broadphase.tree.capacity;
-    view->layout.counts = counts;
-}
-
-M3_NODISCARD static bool IsWhole(const uint8_t* raw, int64_t size)
-{
-    m3StatePrefix prefix;
-    if (size < M3_WHOLE_HEADER_BYTES)
-    {
-        return false;
-    }
-    memcpy(&prefix, raw, sizeof(prefix));
-    return prefix.magic == M3_SNAPSHOT_MAGIC && prefix.abiVersion == M3_WHOLE_ABI &&
-           prefix.formatVersion == M3_WHOLE_VERSION && prefix.headerBytes == M3_WHOLE_HEADER_BYTES;
-}
-
 m3Result m3ReadSnapshotHeader(const m3World* world, const void* data, int64_t size,
                               m3SnapshotView* view)
 {
@@ -137,19 +97,15 @@ m3Result m3ReadSnapshotHeader(const m3World* world, const void* data, int64_t si
         return m3_errorFormat;
     }
     const uint8_t* raw = (const uint8_t*)data;
-    bool whole = IsWhole(raw, size);
-    if (!whole)
+    m3Result prefix = m3CheckStatePrefix(data, size, M3_SNAPSHOT_MAGIC, M3_SNAPSHOT_VERSION,
+                                         M3_SNAPSHOT_HEADER_BYTES);
+    if (prefix != m3_success)
     {
-        m3Result prefix = m3CheckStatePrefix(data, size, M3_SNAPSHOT_MAGIC, M3_SNAPSHOT_VERSION,
-                                             M3_SNAPSHOT_HEADER_BYTES);
-        if (prefix != m3_success)
-        {
-            return prefix;
-        }
+        return prefix;
     }
     uint64_t config;
     memcpy(&config, raw + 16, sizeof(config));
-    if (config != m3SnapshotConfig(whole ? M3_WHOLE_VERSION : M3_SNAPSHOT_VERSION))
+    if (config != m3SnapshotConfig(M3_SNAPSHOT_VERSION))
     {
         return m3_errorVersion; // another build, or another solver revision
     }
@@ -161,22 +117,10 @@ m3Result m3ReadSnapshotHeader(const m3World* world, const void* data, int64_t si
     }
     view->raw = raw;
     view->size = size;
-    view->tail = whole ? M3_WHOLE_HEADER_BYTES : M3_SNAPSHOT_HEADER_BYTES;
+    view->tail = M3_SNAPSHOT_HEADER_BYTES;
     view->blocks = raw + view->tail;
-    view->layout.whole = whole;
-    if (whole)
-    {
-        if (size - view->tail < m3StateBytes(world, &view->layout))
-        {
-            return m3_errorFormat;
-        }
-        ReadCursors(world, view);
-    }
-    else
-    {
-        memcpy(&view->size, raw + M3_SNAPSHOT_SIZE_AT, sizeof(view->size));
-        memcpy(&view->layout.counts, raw + M3_SNAPSHOT_COUNTS_AT, sizeof(view->layout.counts));
-    }
+    memcpy(&view->size, raw + M3_SNAPSHOT_SIZE_AT, sizeof(view->size));
+    memcpy(&view->layout.counts, raw + M3_SNAPSHOT_COUNTS_AT, sizeof(view->layout.counts));
     // A buffer may be longer than the snapshot in it.
     if (!CountsFit(world, &view->layout.counts) || view->size > size)
     {

@@ -305,7 +305,7 @@ void m3SetTransformInternal(m3World* world, int32_t index, m3Transform pose)
     BodyRegion(world, index, lo, hi);
     m3WakeRegionAabb(world, lo, hi); // the vacated neighborhood
     WakeAroundStatic(world, index);
-    world->bodies.transforms[index] = pose;
+    world->bodies.transforms[index] = (m3Transform){pose.p, m3UnitQuat(pose.q)};
     m3VoxelBodyMoved(world, index);
     m3RefreshBodyProxies(world, index);
     BodyRegion(world, index, lo, hi);
@@ -319,7 +319,7 @@ void m3SetTransformInternal(m3World* world, int32_t index, m3Transform pose)
 void m3SetTargetTransformInternal(m3World* world, int32_t index, m3Transform pose)
 {
     world->bodies.bodyHasTarget[index] = 1;
-    world->bodies.bodyTarget[index] = pose;
+    world->bodies.bodyTarget[index] = (m3Transform){pose.p, m3UnitQuat(pose.q)};
     world->bodies.awake[index] = 1;
     world->bodies.sleepTimes[index] = 0.0f;
 }

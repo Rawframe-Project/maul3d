@@ -681,7 +681,7 @@ bool m3World_IsContinuousEnabled(const m3World* world)
 
 void m3SetWindInternal(m3World* world, m3Vec3 dir, float speed, float gustHertz, float gustScale)
 {
-    world->windDir = dir;
+    world->windDir = speed > 0.0f ? m3UnitV3(dir) : dir; // a still one may point nowhere
     world->windSpeed = speed;
     world->windGustHertz = gustHertz;
     world->windGustScale = gustScale;

@@ -419,7 +419,18 @@ static void BuildPairIndex(m3World* world)
     contacts->pairIndexFresh = 1;
 }
 
-void m3ForgetShapePairs(m3World* world, int32_t shape)
+static void ClearPair(m3Contacts* contacts, int32_t pair, bool contact)
+{
+    if (contact)
+    {
+        memset(&contacts->manifolds[pair], 0, sizeof(m3Manifold));
+    }
+    memset(&contacts->tests[pair], 0, sizeof(m3FullTest));
+}
+
+// Clears what the pairs of a shape hold: their full tests, and their contacts
+// too if asked.
+static void ClearPairsOf(m3World* world, int32_t shape, bool contact)
 {
     m3Contacts* contacts = &world->contacts;
     // The run of keys with the shape in the high half, found by binary
@@ -442,7 +453,7 @@ void m3ForgetShapePairs(m3World* world, int32_t shape)
     for (int32_t i = lo;
          i < contacts->pairCount && (contacts->pairKeys[i] >> 32) == (uint64_t)shape; ++i)
     {
-        memset(&contacts->manifolds[i], 0, sizeof(m3Manifold));
+        ClearPair(contacts, i, contact);
     }
     if (contacts->pairIndexFresh == 0)
     {
@@ -452,8 +463,18 @@ void m3ForgetShapePairs(m3World* world, int32_t shape)
                                                           : contacts->pairCount;
     for (int32_t k = contacts->highStarts[shape]; k < end; ++k)
     {
-        memset(&contacts->manifolds[contacts->pairsByHigh[k]], 0, sizeof(m3Manifold));
+        ClearPair(contacts, contacts->pairsByHigh[k], contact);
     }
+}
+
+void m3ForgetFullTests(m3World* world, int32_t shape)
+{
+    ClearPairsOf(world, shape, false);
+}
+
+void m3ForgetShapePairs(m3World* world, int32_t shape)
+{
+    ClearPairsOf(world, shape, true);
     m3FurtherForget(world, shape);
     m3ForgetFrozenPairs(world, shape);
 }

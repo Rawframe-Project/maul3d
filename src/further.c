@@ -144,16 +144,6 @@ M3_NODISCARD static bool TouchingValid(const m3Manifold* m)
     return ok;
 }
 
-M3_NODISCARD static bool AllZero(const uint8_t* bytes, size_t count)
-{
-    bool zero = true;
-    for (size_t i = 0; i < count && zero; ++i)
-    {
-        zero = bytes[i] == 0;
-    }
-    return zero;
-}
-
 // The entries by themselves.
 M3_NODISCARD static bool EntriesValid(const m3FurtherTable* table)
 {
@@ -178,14 +168,6 @@ M3_NODISCARD static bool EntriesValid(const m3FurtherTable* table)
         }
     }
     return true;
-}
-
-bool m3FurtherRestZero(const m3FurtherTable* table, int32_t room)
-{
-    size_t count = (size_t)table->count;
-    size_t rest = (size_t)room - count;
-    return AllZero(table->keys + count * sizeof(uint64_t), rest * sizeof(uint64_t)) &&
-           AllZero(table->manifolds + count * sizeof(m3Manifold), rest * sizeof(m3Manifold));
 }
 
 bool m3FurtherValid(const m3World* world, const m3FurtherTable* table)

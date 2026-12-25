@@ -3,14 +3,15 @@
 //
 // A snapshot holds what is in use of a world and nothing past it: it is small
 // for a small world, a world restored from it is the one that wrote it in what
-// it leaves out too, whatever stood there before, the whole form of 1.12
-// lands on the same world, and a header that says otherwise is refused.
+// it leaves out too, whatever stood there before, and a header that says
+// otherwise is refused.
 
 #include "fuzz_scene.h"
 #include "helpers.h"
+#include "snapshot_walk.h"
+#include "state_prefix.h"
 #include "state_table.h"
 #include "test_harness.h"
-#include "whole_snapshot.h"
 #include "world_internal.h"
 #include "world_state.h"
 
@@ -269,18 +270,6 @@ static void TestAnyBuffer(void)
     m3DestroyWorld(world);
 }
 
-static Bytes TakeWhole(const m3World* world)
-{
-    Bytes b = {NULL, 0};
-    b.data = WholeSnapshot(world, &b.size);
-    if (b.data == NULL)
-    {
-        (void)printf("FAIL: no whole snapshot\n");
-        exit(1);
-    }
-    return b;
-}
-
 static bool Refused(m3World* world, const uint8_t* data, int64_t size, m3Result with)
 {
     uint64_t hash = m3World_Hash(world);
@@ -289,103 +278,16 @@ static bool Refused(m3World* world, const uint8_t* data, int64_t size, m3Result 
            m3World_GetCounters(world).misuseCount == misuse;
 }
 
-// Content that would land in a slot no create has reached: a mesh, a hull and
-// a height field, each as good as the first one's.
-static void TestContentPastTheMark(void)
+// The size a host is told holds every place of the world's capacities.
+static void TestTheMostItTakes(void)
 {
-    m3World* source = Played();
-    m3World* target = Fuller();
-    for (int32_t kind = 0; kind < 3; ++kind)
-    {
-        m3StateLayout layout = m3StateLayoutOf(source);
-        int32_t mesh = layout.counts.used[m3_pool_mesh];
-        int32_t hull = layout.counts.used[m3_pool_hull];
-        int32_t field = layout.counts.used[m3_pool_heightField];
-        CHECK(mesh > 0 && hull > 0 && field > 0, "the scene has each");
-        m3MeshData noMesh = source->meshes.meshData[mesh];
-        m3HullData* noHull = source->hulls.hullData[hull];
-        m3HeightFieldData noField = source->heightFields.hfData[field];
-        if (kind == 0)
-        {
-            source->meshes.meshData[mesh] = source->meshes.meshData[0];
-        }
-        else if (kind == 1)
-        {
-            source->hulls.hullData[hull] = source->hulls.hullData[0];
-        }
-        else
-        {
-            source->heightFields.hfData[field] = source->heightFields.hfData[0];
-        }
-        Bytes whole = TakeWhole(source);
-        source->meshes.meshData[mesh] = noMesh;
-        source->hulls.hullData[hull] = noHull;
-        source->heightFields.hfData[field] = noField;
-        CHECK(Refused(target, whole.data, whole.size, m3_errorFormat), "content past the mark");
-        free(whole.data);
-    }
-    m3DestroyWorld(source);
-    m3DestroyWorld(target);
-}
-
-static void TestWholeForm(void)
-{
-    m3World* source = Played();
-    m3World* fuller = Fuller();
-    Bytes whole = TakeWhole(source);
-    // The two forms differ in their headers alone where every place is in use.
-    CHECK(m3World_GetSnapshotSize(source) == whole.size + M3_SNAPSHOT_HEADER_BYTES - WHOLE_HEADER,
-          "the most a snapshot takes is the whole form's size");
-    CheckLands(source, fuller, whole, "a snapshot of 1.12 lands");
-    CHECK(Refused(fuller, whole.data, whole.size - 1, m3_errorFormat), "one byte short does not");
-    CHECK(Refused(fuller, whole.data, 64, m3_errorFormat), "nor its header alone");
-
-    free(whole.data);
-    m3DestroyWorld(source);
-    m3DestroyWorld(fuller);
-}
-
-// A forged one of 1.12 is refused.
-static void TestWholeFormForged(void)
-{
-    m3World* source = Played();
-    m3World* fuller = Fuller();
-    Bytes whole = TakeWhole(source);
-
-    // No other release's: its minor, its format and its revision all count.
-    for (int32_t at = 4; at < 24; at += 4)
-    {
-        uint32_t word;
-        memcpy(&word, whole.data + at, sizeof(word));
-        uint32_t other = word - 1;
-        memcpy(whole.data + at, &other, sizeof(other));
-        CHECK(m3World_Restore(fuller, whole.data, whole.size) != m3_success, "another's does not");
-        memcpy(whole.data + at, &word, sizeof(word));
-    }
-
-    m3StateLayout layout = m3StateLayoutOf(source);
+    m3World* world = Played();
+    m3StateLayout layout = m3StateLayoutOf(world);
     layout.whole = true;
-
-    // The further manifolds behind the count are zero, to the last byte.
-    whole.data[whole.size - 1] = 1;
-    CHECK(Refused(fuller, whole.data, whole.size, m3_errorFormat), "an entry behind the count");
-    whole.data[whole.size - 1] = 0;
-
-    // A cursor past its pool places nothing.
-    int64_t cursor = m3StateBlockAt(source, &layout, offsetof(m3World, bodies.bodyPool.maxIndex));
-    int32_t values[3] = {-1, source->bodies.bodyCapacity + 1, 1 << 30};
-    for (int32_t i = 0; i < 3; ++i)
-    {
-        int32_t was;
-        memcpy(&was, whole.data + 64 + cursor, sizeof(was));
-        memcpy(whole.data + 64 + cursor, &values[i], sizeof(was));
-        CHECK(Refused(fuller, whole.data, whole.size, m3_errorFormat), "a cursor past its pool");
-        memcpy(whole.data + 64 + cursor, &was, sizeof(was));
-    }
-    CHECK(Restore(fuller, whole.data, whole.size), "as it was, it lands again");
-    free(whole.data);
-    m3DestroyWorld(source);
-    m3DestroyWorld(fuller);
+    CHECK(m3World_GetSnapshotSize(world) ==
+              M3_SNAPSHOT_HEADER_BYTES + m3WalkOut(world, &layout, NULL, m3_walkMeasure),
+          "the most a snapshot takes is every place's size");
+    m3DestroyWorld(world);
 }
 
 // One word of the header at a value that is not its own.
@@ -398,7 +300,6 @@ static void CheckWordRefused(m3World* target, Bytes own, int32_t at, int32_t val
     memcpy(own.data + at, &was, sizeof(was));
 }
 
-// Every word of the counts, at values around its own and past every bound.
 static void TestForgedCounts(void)
 {
     m3World* source = Played();
@@ -497,9 +398,7 @@ int main(void)
     TestSize();
     TestAnyBuffer();
     TestLandsAnywhere();
-    TestWholeForm();
-    TestWholeFormForged();
-    TestContentPastTheMark();
+    TestTheMostItTakes();
     TestForgedCounts();
     TestForgedSize();
     TestKeptBySizeAsked();

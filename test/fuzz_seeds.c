@@ -16,7 +16,6 @@
 #include "fuzz_scene.h"
 #include "journal.h"
 #include "state_prefix.h"
-#include "whole_snapshot.h"
 #include "world_internal.h"
 #include "world_state.h"
 
@@ -77,20 +76,6 @@ static void WriteSnapshot(const char* dir, const char* name, const m3World* worl
 {
     int64_t bytes = 0;
     uint8_t* snapshot = SnapshotOf(world, &bytes);
-    WriteSeed(dir, "fuzz_snapshot", name, snapshot, bytes);
-    WriteSeed(dir, "fuzz_restore_step", name, snapshot, bytes);
-    free(snapshot);
-}
-
-// The same as 1.12 wrote it, which has a reader of its own.
-static void WriteWholeSnapshot(const char* dir, const char* name, const m3World* world)
-{
-    int64_t bytes = 0;
-    uint8_t* snapshot = WholeSnapshot(world, &bytes);
-    if (snapshot == NULL)
-    {
-        Fail("a whole snapshot");
-    }
     WriteSeed(dir, "fuzz_snapshot", name, snapshot, bytes);
     WriteSeed(dir, "fuzz_restore_step", name, snapshot, bytes);
     free(snapshot);
@@ -348,7 +333,6 @@ int main(int argc, char** argv)
     SessionOpsHold(buildTape, buildBytes, tape, tapeBytes);
     WriteSeed(dir, "fuzz_journal", "session", tape, tapeBytes);
     WriteSnapshot(dir, "session", world);
-    WriteWholeSnapshot(dir, "whole", world);
     WriteFarRestSeed(dir, world);
     int64_t replaySize = m3GetEncodedReplaySize(emptyBytes, tapeBytes);
     uint8_t* replay = (uint8_t*)malloc((size_t)replaySize);

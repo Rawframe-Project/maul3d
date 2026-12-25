@@ -222,7 +222,7 @@ static void WriteShapeSlot(m3World* world, int32_t index, int32_t bodyIndex, uin
 {
     m3Shapes* sh = &world->shapes;
     m3Vec3 p = def->localPosition;
-    m3Quat q = def->localRotation;
+    m3Quat q = m3UnitQuat(def->localRotation);
     sh->shapeBody[index] = bodyIndex;
     sh->shapeType[index] = type;
     sh->shapeGeom[index] = *geom;

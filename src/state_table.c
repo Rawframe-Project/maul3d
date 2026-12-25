@@ -379,6 +379,7 @@ const m3StateArray m3_stateTable[] = {
                      M3_STATE_SNAPSHOT | M3_STATE_BORROWED | M3_STATE_RING, index, joint),
     M3_STATE_POOL_CURSORS(joints.jointPool, joint),
     M3_STATE_CHECKED(contacts.manifolds, m3Manifold, pair, M3_STATE_SNAPSHOT, manifold, one),
+    M3_STATE_CHECKED(contacts.tests, m3FullTest, pair, M3_STATE_SNAPSHOT, finite32, one),
 
     // Owned but not snapshot state: derived data, per-slot content with
     // its own walk, event buffers and step scratch.
@@ -422,6 +423,7 @@ const m3StateArray m3_stateTable[] = {
     M3_STATE_ARRAY(contacts.replayVetoKeys, uint64_t, pair, 0),
     M3_STATE_ARRAY(contacts.stashPairKeys, uint64_t, pair, 0),
     M3_STATE_ARRAY(contacts.stashManifolds, m3Manifold, pair, 0),
+    M3_STATE_ARRAY(contacts.stashTests, m3FullTest, pair, 0),
 };
 
 const int32_t m3_stateTableCount = (int32_t)(sizeof(m3_stateTable) / sizeof(m3_stateTable[0]));

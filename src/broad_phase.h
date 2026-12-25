@@ -68,6 +68,10 @@ void m3ShapeJoinsColdPairs(m3World* world, int32_t shape);
 // It costs the shape's own pairs, and once after each change of the pair
 // list, a pass over the pairs and the shape slots.
 void m3ForgetShapePairs(m3World* world, int32_t shape);
+
+// Has the shape's contacts tested anew at the next step, where they would go on
+// from an earlier one (kept_contact.c): what they go on from has changed.
+void m3ForgetFullTests(m3World* world, int32_t shape);
 // Drops, at the next pair update, the keys the shape has in the frozen
 // buffer now, as a destroy does.
 void m3ForgetFrozenPairs(m3World* world, int32_t shape);

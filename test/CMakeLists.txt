@@ -114,6 +114,12 @@ maul_add_test(core WHITEBOX)
 maul_add_test(world WHITEBOX)
 maul_add_test(contacts WHITEBOX)
 maul_add_test(hullsat WHITEBOX)
+maul_add_test(kept_contact WHITEBOX)
+# Its columns stand for a minute, and for five seconds under the sanitizers,
+# where the minute takes some of them.
+if(TARGET test_kept_contact AND NOT ${MAUL_PREFIX}_SANITIZE AND NOT ${MAUL_PREFIX}_TSAN)
+    target_compile_definitions(test_kept_contact PRIVATE M3_COLUMN_SECONDS=60)
+endif()
 maul_add_test(further WHITEBOX)
 maul_add_test(compact WHITEBOX)
 maul_add_test(ways WHITEBOX)

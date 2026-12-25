@@ -16,7 +16,7 @@
 // is its name's four letters in file order, so a hex dump reads the name:
 // the little-endian uint32_t of "M3SN" is 0x4E53334D.
 #define M3_SNAPSHOT_MAGIC        0x4E53334Du // "M3SN"
-#define M3_SNAPSHOT_VERSION      14u         // 14: only the places in use
+#define M3_SNAPSHOT_VERSION      15u         // 15: a contact of two hulls goes on over steps
 #define M3_SNAPSHOT_HEADER_BYTES 168
 #define M3_JOURNAL_MAGIC         0x4E4A334Du // "M3JN"
 #define M3_JOURNAL_VERSION       14u         // 14: a force that keeps nothing awake

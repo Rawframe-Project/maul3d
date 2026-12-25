@@ -129,6 +129,15 @@ m3LeverBody m3DynamicMassOf(m3MassShapeRead read, const void* context, int32_t h
 
 void m3RecomputeMass(m3World* world, int32_t bodyIndex);
 
+// The same for a body whose shapes and center did not change, but whose mass
+// is not known yet: a restore's, whose contacts belong to the center that is
+// computed here, so it forgets none.
+void m3DeriveMass(m3World* world, int32_t bodyIndex);
+
+// How far a hull shape's farthest corner is from its body's center of mass;
+// zero for any other shape.
+float m3HullReach(const m3MassShape* shape, m3Vec3 center);
+
 // How a shape's mass fits its body. Its own floors are a property of the
 // geometry and density it is given, so a call passing them is the
 // caller's bug; the body's total and its joints' lever ratios also

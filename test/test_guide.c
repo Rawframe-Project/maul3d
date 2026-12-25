@@ -184,8 +184,8 @@ static void TestOwnSea(void)
 static m3World* FlatWorld(void)
 {
     m3WorldDef worldDef = m3DefaultWorldDef();
-    worldDef.bodyCapacity = 8;
-    worldDef.shapeCapacity = 8;
+    worldDef.bodyCapacity = 24;
+    worldDef.shapeCapacity = 24;
     m3World* world = NewWorld(&worldDef);
     m3BodyDef groundDef = m3DefaultBodyDef();
     m3BodyId ground = NewBody(world, &groundDef);
@@ -621,6 +621,39 @@ static void TestCrate(void)
     m3DestroyWorld(world);
 }
 
+// bodies-and-shapes.md: a column of 20 dice of 2 cm, which falls at the default
+// settings, stands with stiffer contacts and more substeps.
+static void TestStack(void)
+{
+    m3World* world = FlatWorld();
+    m3World_EnableSleep(world, false);
+    m3BodyId top = {0};
+    for (int32_t i = 0; i < 20; ++i)
+    {
+        m3BodyDef def = m3DefaultBodyDef();
+        def.type = m3_dynamicBody;
+        def.position = (m3Pos3){0.0, 0.02 * (0.5 + (double)i), 0.0};
+        m3ShapeDef shapeDef = m3DefaultShapeDef();
+        m3ShapeId box;
+        m3Result result = m3CreateBody(world, &def, &top);
+        if (result == m3_success)
+        {
+            result = m3CreateBoxShape(world, top, &shapeDef, (m3Vec3){0.01f, 0.01f, 0.01f}, &box);
+        }
+        CHECK(result == m3_success, "a die is created");
+    }
+
+    m3World_SetContactTuning(world, 60.0f, 10.0f, 3.0f); // twice the default 30 Hz
+    (void)m3World_Step(world, 1.0f / 60.0f, 8);          // and twice the 4 substeps
+
+    for (int32_t i = 0; i < 600; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 8);
+    }
+    CHECK(m3Body_GetPosition(world, top).y > 0.34, "the column stands after 10 s");
+    m3DestroyWorld(world);
+}
+
 // queries-and-events.md: a ray cast down onto the floor plane meets it
 // at the origin.
 static void TestRayDown(void)
@@ -726,6 +759,7 @@ int main(void)
 {
     TestFirstWorld();
     TestCrate();
+    TestStack();
     TestRayDown();
     TestDoorHinge();
     TestPairsDropped();

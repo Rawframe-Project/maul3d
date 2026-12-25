@@ -113,9 +113,9 @@ carries with it, and what slept on it wakes
 
 - SI units: metres, kilograms, seconds, radians. Gravity defaults to
   (0, -10, 0).
-- Right-handed coordinates. Quaternions are x, y, z, w; a def's
-  rotation must be near unit length, and one that is not is refused,
-  never quietly normalized.
+- Right-handed coordinates. Quaternions are x, y, z, w. A rotation or a
+  direction that is near unit length is taken at unit length; one that is
+  not is refused.
 - Positions are `double`; everything else is `float`.
 - A plane is a half-space: points with `dot(normal, p) <= offset`
   are solid, in the body's frame.
@@ -128,7 +128,8 @@ carries with it, and what slept on it wakes
 
 `m3World_Step(world, dt, substeps)` advances the world by `dt`
 seconds, 1e-4 to 10, in 1 to 256 substeps. More substeps make stiff
-scenes, stacks and chains steadier at the cost of time. A step never
+scenes and chains steadier at the cost of time; [tall
+stacks](bodies-and-shapes.md#stacks) need stiffer contacts too. A step never
 asks the allocator: the world sets aside what a step needs when it is
 created, sized by its capacities. [Determinism and the
 step](determinism.md) says what a step promises.

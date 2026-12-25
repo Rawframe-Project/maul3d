@@ -978,8 +978,109 @@ static void TestPairCapacityInSnapshot(void)
     m3DestroyWorld(large);
 }
 
+static bool AtUnitLength(m3Quat q)
+{
+    return fabsf(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w - 1.0f) < 1.0e-6f;
+}
+
+// Everything a world keeps a rotation or a direction in, each set by a call with
+// one that is half a percent short.
+static void SetEveryRotation(m3World* world, m3BodyId bodies[3], m3JointId* joint)
+{
+    const m3Quat shortTurn = {0.0f, 0.7053f, 0.0f, 0.7053f};
+    m3BodyDef bd = m3DefaultBodyDef();
+    bodies[0] = NewBody(world, &bd);
+    bd.type = m3_kinematicBody;
+    bodies[1] = NewBody(world, &bd);
+    bd.type = m3_dynamicBody;
+    bd.position = (m3Pos3){0.0, 5.0, 0.0};
+    bodies[2] = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    sd.localRotation = shortTurn;
+    sd.localPosition = (m3Vec3){0.5f, 0.0f, 0.0f};
+    NewBoxShape(world, bodies[2], &sd, (m3Vec3){0.5f, 0.2f, 0.3f});
+    m3SphericalJointDef jd = m3DefaultSphericalJointDef();
+    jd.bodyIdA = bodies[0];
+    jd.bodyIdB = bodies[2];
+    CHECK(m3CreateSphericalJoint(world, &jd, joint) == m3_success, "the joint is made");
+    m3SphericalJoint_SetTargetRotation(world, *joint, shortTurn);
+    m3Body_SetTransform(world, bodies[0], (m3Pos3){0.0, 0.0, 0.0}, shortTurn);
+    CHECK(m3Body_SetTargetTransform(world, bodies[1], (m3Pos3){0.0, 0.0, 0.1}, shortTurn) ==
+              m3_success,
+          "the servo aims");
+    m3World_SetWind(world, (m3Vec3){0.0f, 0.0f, 0.9975f}, 3.0f, 0.0f, 0.0f);
+}
+
+static void CheckGivenSetsTheSame(m3World* world, m3BodyId body)
+{
+    m3Quat was = m3Body_GetRotation(world, body);
+    m3Body_SetTransform(world, body, (m3Pos3){0.0, 0.0, 0.0}, was);
+    m3Quat now = m3Body_GetRotation(world, body);
+    CHECK(now.x == was.x && now.y == was.y && now.z == was.z && now.w == was.w,
+          "what a getter gave sets the same rotation");
+}
+
+// A rotation or a direction that is near unit length comes in at it by every
+// call, and a tape of the calls leads to the same bits.
+static void TestRotationsComeInAtUnitLength(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3World* twin = NewWorld(&def);
+    static uint8_t tape[1 << 16];
+    CHECK(StartJournal(world, tape, (int64_t)sizeof(tape)), "the tape starts");
+    m3BodyId bodies[3];
+    m3JointId joint = {0};
+    SetEveryRotation(world, bodies, &joint);
+    CHECK(AtUnitLength(m3Body_GetRotation(world, bodies[0])), "a pose set by hand");
+    CHECK(AtUnitLength(world->bodies.bodyTarget[bodies[1].index1 - 1].q), "a servo's target");
+    CHECK(AtUnitLength(world->shapes.shapeLocalRot[0]), "a shape's place on its body");
+    CHECK(AtUnitLength(m3SphericalJoint_GetTargetRotation(world, joint)), "a joint's target");
+    CHECK(fabsf(m3Length3(world->windDir) - 1.0f) < 1.0e-6f, "and the wind");
+    CheckGivenSetsTheSame(world, bodies[0]);
+    for (int32_t i = 0; i < 10; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    }
+    int64_t bytes = StopJournal(world);
+    CHECK(m3World_ReplayJournal(twin, tape, bytes) == m3_success, "the tape replays");
+    CHECK(m3World_Hash(twin) == m3World_Hash(world), "to the same bits");
+    m3DestroyWorld(twin);
+    m3DestroyWorld(world);
+}
+
+// A box query with a rotation that is short asks for the box at its own size.
+static void TestBoxQueriesTurnAtUnitLength(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.position = (m3Pos3){0.0, 0.0, 100.505};
+    m3ShapeDef sd = m3DefaultShapeDef();
+    NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
+    // The long side, 100 m, turned from x to z, ends 5 mm short of the box.
+    const m3Quat shortTurn = {0.0f, 0.7053f, 0.0f, 0.7053f};
+    const m3Vec3 half = {100.0f, 0.1f, 0.1f};
+    const m3Pos3 at = {0.0, 0.0, 0.0};
+    m3ShapeId found[4];
+    CHECK(m3World_OverlapBox(world, at, half, shortTurn, m3DefaultQueryFilter(), found, 4) == 0,
+          "it does not reach a box 5 mm past its end");
+    const m3Pos3 nearer = {0.0, 0.0, 0.01};
+    CHECK(m3World_OverlapBox(world, nearer, half, shortTurn, m3DefaultQueryFilter(), found, 4) == 1,
+          "and does 5 mm further on");
+    m3CastHit hit;
+    const m3Pos3 behind = {0.0, 0.0, -0.1};
+    CHECK(m3World_CastBoxClosest(world, behind, half, shortTurn, (m3Vec3){0.0f, 0.0f, 1.0f},
+                                 m3DefaultQueryFilter(), &hit) &&
+              fabsf(hit.fraction - 0.1f) < 0.01f,
+          "a cast from 10 cm further back meets it after those");
+    m3DestroyWorld(world);
+}
+
 int main(void)
 {
+    TestRotationsComeInAtUnitLength();
+    TestBoxQueriesTurnAtUnitLength();
     TestFullPairTableKeepsLowestKeys();
     TestPairCapacityInSnapshot();
     TestAllocatorHook();
