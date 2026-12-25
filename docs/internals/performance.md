@@ -25,33 +25,33 @@ With workers, each engine runs on the pool its tasks suit:
 - Jolt runs on its own `JobSystemThreadPool`.
 - Maul3D runs on a pool of spinning workers behind its task hooks.
 
-Maul3D hands its host at most five tasks a step, one after the other: two of the search for pairs, the narrow phase, the preparation of the contacts, and the solver's substeps as one task whose pieces work through its stages together. The stages are the passes over the bodies, the joints in waves that share no dynamic body, and the contacts by color. It once handed over a few hundred, one a color and stage of each substep. On Jolt's pool, which wakes a sleeping thread for each job, those made a step slower with workers than without them. With `M3_POOL=jolt`, Maul3D on Jolt's pool at eight threads now takes 3.9 ms a `stack` step, 3.2 ms a `ragdolls` step and 5.1 ms a `sleep` step, against 31.7, 27.5 and 15.7 ms with the many tasks, about what it takes on the spinning pool.
+Maul3D hands its host at most five tasks a step, one after the other: two of the search for pairs, the narrow phase, the preparation of the contacts, and the solver's substeps as one task whose pieces work through its stages together. The stages are the passes over the bodies, the joints in waves that share no dynamic body, and the contacts by color. It once handed over a few hundred, one a color and stage of each substep. On Jolt's pool, which wakes a sleeping thread for each job, those made a step slower with workers than without them. With `M3_POOL=jolt`, Maul3D on Jolt's pool at eight threads now takes 4.0 ms a `stack` step, 3.3 ms a `ragdolls` step and 5.2 ms a `sleep` step, against 31.7, 27.5 and 15.7 ms with the many tasks, about what it takes on the spinning pool.
 
 ## Where the targets stand
 
-Measured after 1.13.0, with the joints and bodies of the solver on tasks, on an AMD Ryzen 9 9950X (32 logical CPUs) under WSL2 (Linux 6.6), with the `linux-differential` preset (Clang 20, Release). Others worked on the machine too, at a load average between 1.5 and 11, so take the times' ratios, whose two sides ran in turn, before the times.
+Measured on the code of 1.13.1, on an AMD Ryzen 9 9950X (32 logical CPUs) under WSL2 (Linux 6.6), with the `linux-differential` preset (Clang 20, Release). Light work ran beside it, at a load average between 2 and 6, so take the times' ratios, whose two sides ran in turn, before the times.
 
-Instructions are the calling thread's user instructions from the kernel's counter on one thread. The load does not change them, so they are the measure of work. Times are the best of three runs and move with the load. A ratio is Maul3D's over Jolt's, so above 1 is slower.
+Instructions are the calling thread's user instructions from the kernel's counter on one thread. The load does not change them, so they are the measure of work. Times are the best of three runs and move with the load: `stack`, `ragdolls` and `sleep` were timed in three passes, and the tables hold the one at the lowest load. Over the three, the ratio on eight threads was 0.86 to 1.02 for `stack`, 1.45 to 1.55 for `ragdolls` and 3.79 to 3.96 for `sleep`; on one thread 1.16 to 1.18, 2.21 to 2.35 and 2.30 to 2.52. A ratio is Maul3D's over Jolt's, so above 1 is slower.
 
 ### One thread
 
 | Scene | Maul3D instructions | Jolt instructions | Ratio | Maul3D time | Jolt time | Ratio | Target |
 |---|---|---|---|---|---|---|---|
-| `stack`, a step | 164,930,905 | 54,385,794 | 3.03 | 8.8 ms | 5.5 ms | 1.60 | not met ([#464](https://github.com/Rawframe-Project/maul3d/issues/464)) |
-| `ragdolls`, a step | 79,441,101 | 25,788,437 | 3.08 | 6.4 ms | 2.9 ms | 2.21 | not met ([#465](https://github.com/Rawframe-Project/maul3d/issues/465)) |
-| `sleep`, a step | 150,822,402 | 29,704,687 | 5.08 | 13.1 ms | 4.8 ms | 2.74 | not met ([#466](https://github.com/Rawframe-Project/maul3d/issues/466)) |
-| `vehicles`, a step | 2,524,854 | 3,008,313 | 0.84 | 213 µs | 312 µs | 0.68 | met |
-| `rays`, a ray | 2,963 | 2,301 | 1.29 | 0.5 µs | 0.4 µs | 1.25 | not met ([#467](https://github.com/Rawframe-Project/maul3d/issues/467)) |
-| `sphere casts`, a cast | 10,018 | 6,920 | 1.45 | 1.0 µs | 0.9 µs | 1.13 | not met ([#468](https://github.com/Rawframe-Project/maul3d/issues/468)) |
+| `stack`, a step | 114,754,329 | 54,384,622 | 2.11 | 6.4 ms | 5.5 ms | 1.17 | not met ([#464](https://github.com/Rawframe-Project/maul3d/issues/464)) |
+| `ragdolls`, a step | 78,067,731 | 25,788,323 | 3.03 | 6.5 ms | 2.9 ms | 2.27 | not met ([#465](https://github.com/Rawframe-Project/maul3d/issues/465)) |
+| `sleep`, a step | 113,840,479 | 29,705,274 | 3.83 | 8.4 ms | 3.7 ms | 2.30 | not met ([#466](https://github.com/Rawframe-Project/maul3d/issues/466)) |
+| `vehicles`, a step | 2,494,470 | 3,008,303 | 0.83 | 205 µs | 289 µs | 0.71 | met |
+| `rays`, a ray | 2,963 | 2,301 | 1.29 | 0.4 µs | 0.3 µs | 1.32 | not met ([#467](https://github.com/Rawframe-Project/maul3d/issues/467)) |
+| `sphere casts`, a cast | 10,018 | 6,920 | 1.45 | 0.9 µs | 0.8 µs | 1.19 | not met ([#468](https://github.com/Rawframe-Project/maul3d/issues/468)) |
 
 ### Eight threads
 
 | Scene | Maul3D time | Jolt time | Ratio | Target |
 |---|---|---|---|---|
-| `stack`, a step | 3.79 ms | 3.35 ms | 1.13 | not met ([#464](https://github.com/Rawframe-Project/maul3d/issues/464)) |
-| `ragdolls`, a step | 3.0 ms | 1.9 ms | 1.60 | not met ([#465](https://github.com/Rawframe-Project/maul3d/issues/465)) |
-| `sleep`, a step | 5.6 ms | 1.3 ms | 4.25 | not met ([#466](https://github.com/Rawframe-Project/maul3d/issues/466)) |
-| `vehicles`, a step | 229 µs | 399 µs | 0.57 | met |
+| `stack`, a step | 3.20 ms | 3.14 ms | 1.02 | not met ([#464](https://github.com/Rawframe-Project/maul3d/issues/464)) |
+| `ragdolls`, a step | 3.2 ms | 2.0 ms | 1.55 | not met ([#465](https://github.com/Rawframe-Project/maul3d/issues/465)) |
+| `sleep`, a step | 5.2 ms | 1.3 ms | 3.96 | not met ([#466](https://github.com/Rawframe-Project/maul3d/issues/466)) |
+| `vehicles`, a step | 234 µs | 418 µs | 0.56 | met |
 
 Queries run on the calling thread in both engines, so they have no row here.
 
