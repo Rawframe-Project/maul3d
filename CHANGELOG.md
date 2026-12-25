@@ -7,6 +7,72 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.12.0](https://github.com/Rawframe-Project/maul3d/compare/v1.11.0...v1.12.0) (2026-12-25)
+
+This release has one new call: a force that acts in every step and still lets a
+resting body fall asleep.
+
+**Build your program again with these headers.** `m3CreateWorld` refuses a
+def made with those of another minor version. Snapshots, journal tapes and
+replay containers of 1.11.0 are refused as well, not read, all with
+`m3_errorVersion`. A journal's format is version 14 now, for the new call's
+record.
+
+**No result changes.** A world that does not make the new call steps to the
+same bits as in 1.11.0.
+
+### Known
+
+- The entries under Known of 1.11.0 still hold.
+- **A crate that slides over a level floor can stop dead or hop,** where its
+  front meets the edge between two pieces of the floor. This is no new fault:
+  1.11.0 steps to the same bits. Crates that slide without friction over 12 m
+  of level floor, 0.5 to 20 m/s, 256 runs on each floor:
+
+  | The floor | Stopped | Lost more than 5 % of their speed |
+  |---|---|---|
+  | Boxes of 1 m side by side | 103 | 119 |
+  | Meshes of 1 m side by side | 33 | 47 |
+  | One mesh with squares of 1 m | 4 | 55 |
+  | Height fields or voxel chunks side by side | 0 | 0 |
+
+  Where crates slide, use a height field, voxel chunks or one large box until
+  this is mended. Balls and capsules keep their speed on all five floors but in
+  1 of 2,560 runs, and hop by more than 5 mm in 19.
+  ([#562](https://github.com/Rawframe-Project/maul3d/issues/562))
+
+### Added
+
+- **`m3Body_ApplyForceKeepAsleep`** adds a force for the next step as
+  `m3Body_ApplyForce` does, but wakes nothing and keeps nothing awake. It is
+  for a wind, a conveyor or a magnet that acts in every step: with
+  `m3Body_ApplyForce` a crate that friction holds against it never sleeps.
+  - An awake body moves to the same bits under both calls. It falls asleep once
+    it has been slow for half a second, also where the force would move it very
+    slowly.
+  - A sleeping body takes nothing, now or when it wakes. That is no misuse and
+    is not journaled. Wake it with `m3Body_SetAwake` when the force becomes
+    strong enough to move it.
+
+  ([#617](https://github.com/Rawframe-Project/maul3d/pull/617),
+  [#615](https://github.com/Rawframe-Project/maul3d/issues/615))
+
+### Cost
+
+Beside [Jolt](https://github.com/Rawframe-Project/maul3d/blob/main/docs/internals/performance.md),
+measured anew on x86. The figure is Maul3D's over Jolt's, so above 1 is slower:
+
+| | Instructions, 1.8.0 | Instructions, 1.12.0 | Time | Time on 8 threads |
+|---|---|---|---|---|
+| Boxes that fall asleep, 10,000 | 4.46 | 4.95 | 2.87 | 4.44 |
+| Ragdolls, 160 | 3.27 | 3.41 | 2.67 | 3.53 |
+| A pyramid of 1,240 boxes | 2.78 | 2.98 | 1.58 | 1.19 |
+| Sphere casts | 1.34 | 1.44 | 1.26 | |
+| Rays | 1.25 | 1.29 | 1.29 | |
+| Vehicles, 100 | 0.91 | 0.83 | 0.70 | 0.50 |
+
+This release costs what 1.11.0 does.
+
 ## [1.11.0](https://github.com/Rawframe-Project/maul3d/compare/v1.10.0...v1.11.0) (2026-12-24)
 
 In this release a body in a groove, or on a small step of the ground, is held

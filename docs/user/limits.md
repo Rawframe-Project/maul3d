@@ -28,7 +28,7 @@ past what real scenes use. Vectors are bounded per component.
 | Speed | `M3_SPEED_LIMIT`, 1e5 m/s and rad/s | dynamic body velocities, every body's spin, the world's speed caps, contact push speed, wind speed, water flow, surface velocity, joint motor speed |
 | Kinematic speed | `M3_KINEMATIC_SPEED_LIMIT`, 1e10 m/s | kinematic body linear velocities |
 | Impulse | the velocity it leaves within `M3_SPEED_LIMIT` | `m3Body_ApplyLinearImpulse`, `m3Body_ApplyAngularImpulse`, `m3Body_ApplyLinearImpulseAtPoint` |
-| Force and torque | `M3_FORCE_LIMIT`, 1e20 N and N m, held or added up over a step | `m3Body_ApplyForce`, `m3Body_ApplyTorque`, `m3Body_ApplyForceAtPoint`, joint motor and steering effort, a servo's budgets, vehicle drive and brake force, engine torque |
+| Force and torque | `M3_FORCE_LIMIT`, 1e20 N and N m, held or added up over a step | `m3Body_ApplyForce`, `m3Body_ApplyForceKeepAsleep`, `m3Body_ApplyTorque`, `m3Body_ApplyForceAtPoint`, joint motor and steering effort, a servo's budgets, vehicle drive and brake force, engine torque |
 | Acceleration | `M3_ACCEL_LIMIT`, 1e4 m/s^2 | gravity |
 | Frequency | `M3_HERTZ_LIMIT`, 1e5 Hz | contact hertz, joint springs and steering, wind gusts, wheel suspension |
 | Ratio | `M3_RATIO_LIMIT`, 1e4 | damping ratios, restitution, gravity scales, gear and pulley ratios, gear and final drive ratios, brake share, tire grip, lean gain, wind gust scale, a character's push ratio, an explosion's soft push |
