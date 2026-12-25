@@ -1086,6 +1086,8 @@ extern "C"
     /// earliest touch in [0, 1], start-overlapped reports fraction
     /// zero with a zero normal, hostile inputs miss. A single point
     /// is a ray: use the ray casts.
+    /// The answers hold for a cast shape up to 600 km across; a larger
+    /// one can hit what it only passes.
     ///
     /// @param world        The world.
     /// @param center       The box's center.
