@@ -7,6 +7,13 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.12.0](https://github.com/Rawframe-Project/maul3d/compare/v1.11.0...v1.12.0) (2026-12-25)
+
+
+### Added
+
+* **body:** a steady force lets a resting body sleep ([#617](https://github.com/Rawframe-Project/maul3d/issues/617)) ([fe61c2b](https://github.com/Rawframe-Project/maul3d/commit/fe61c2b801e87ece0fcc7cc52ea4f3b84ad6e818))
+
 ## [1.11.0](https://github.com/Rawframe-Project/maul3d/compare/v1.10.0...v1.11.0) (2026-12-24)
 
 In this release a body in a groove, or on a small step of the ground, is held
