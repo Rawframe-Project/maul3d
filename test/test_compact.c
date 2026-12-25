@@ -14,6 +14,8 @@
 #include "world_internal.h"
 #include "world_state.h"
 
+#include "maul3d/replay.h"
+
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -228,17 +230,31 @@ static void TestSize(void)
     CHECK(SnapshotBytes(world) < before + 10 * 2048, "and ten bodies ten bodies more");
     CHECK(m3World_GetSnapshotSize(world) == most, "the size to ask for does not move with them");
 
-    // What a smaller buffer than that takes, and that nothing behind is touched.
+    m3DestroyWorld(world);
+}
+
+// Any buffer it fits in will do, and what is behind it is cleared.
+static void TestAnyBuffer(void)
+{
+    m3World* world = Played();
     Bytes own = Take(world);
-    uint8_t* buffer = Room(own.size + 8);
+    uint8_t* buffer = Room(own.size + 12);
+    uint64_t misuse = m3World_GetCounters(world).misuseCount;
     int64_t bytes = 0;
     CHECK(m3World_Snapshot(world, buffer, own.size, &bytes) == m3_success && bytes == own.size,
           "a buffer of its own size is enough");
     CHECK(m3World_Snapshot(world, buffer, own.size + 8, &bytes) == m3_success &&
-              bytes == own.size && buffer[own.size] == 0xA5 && buffer[own.size + 7] == 0xA5,
-          "and what is behind it is left alone");
+              bytes == own.size && memcmp(buffer, own.data, (size_t)own.size) == 0,
+          "and so is a larger one");
+    static const uint8_t zeros[8] = {0};
+    CHECK(memcmp(buffer + own.size, zeros, 8) == 0 && buffer[own.size + 8] == 0xA5,
+          "whose rest is cleared, and nothing past it");
     CHECK(m3World_Snapshot(world, buffer, own.size - 1, &bytes) == m3_errorCapacity && bytes == 0,
           "a byte less is too little");
+    CHECK(m3World_GetCounters(world).misuseCount == misuse, "which is no misuse");
+    CHECK(m3World_Snapshot(world, buffer, -1, &bytes) == m3_errorCapacity &&
+              m3World_GetCounters(world).misuseCount == misuse + 1,
+          "and less than nothing is one");
     free(buffer);
     free(own.data);
     m3DestroyWorld(world);
@@ -308,9 +324,24 @@ static void TestWholeForm(void)
     m3World* source = Played();
     m3World* fuller = Fuller();
     Bytes whole = TakeWhole(source);
+    // The two forms differ in their headers alone where every place is in use.
+    CHECK(m3World_GetSnapshotSize(source) == whole.size + M3_SNAPSHOT_HEADER_BYTES - WHOLE_HEADER,
+          "the most a snapshot takes is the whole form's size");
     CheckLands(source, fuller, whole, "a snapshot of 1.12 lands");
     CHECK(Refused(fuller, whole.data, whole.size - 1, m3_errorFormat), "one byte short does not");
     CHECK(Refused(fuller, whole.data, 64, m3_errorFormat), "nor its header alone");
+
+    free(whole.data);
+    m3DestroyWorld(source);
+    m3DestroyWorld(fuller);
+}
+
+// A forged one of 1.12 is refused.
+static void TestWholeFormForged(void)
+{
+    m3World* source = Played();
+    m3World* fuller = Fuller();
+    Bytes whole = TakeWhole(source);
 
     // No other release's: its minor, its format and its revision all count.
     for (int32_t at = 4; at < 24; at += 4)
@@ -408,14 +439,61 @@ static void TestForgedSize(void)
     m3DestroyWorld(target);
 }
 
+// A program written for 1.12 keeps as many bytes as m3World_GetSnapshotSize
+// says, and hands so many back, to a restore or in a replay container: what
+// lies behind the snapshot's own end is passed over.
+static void TestKeptBySizeAsked(void)
+{
+    m3World* source = Played();
+    m3World* target = Fuller();
+    int64_t asked = m3World_GetSnapshotSize(source);
+    uint8_t* kept = Room(asked);
+    int64_t own = Snapshot(source, kept, asked);
+    CHECK(own > 0 && own < asked, "the snapshot is shorter than the size asked for");
+    int64_t set = 0;
+    for (int64_t i = own; i < asked; ++i)
+    {
+        set += kept[i] != 0 ? 1 : 0;
+        kept[i] = 0xA5;
+    }
+    CHECK(set == 0, "nothing of the host's own memory goes with it");
+    CHECK(m3World_Restore(target, kept, asked) == m3_success &&
+              m3World_Hash(target) == m3World_Hash(source),
+          "it lands whole");
+
+    static uint8_t tape[1 << 16];
+    CHECK(StartJournal(source, tape, sizeof(tape)), "a tape runs");
+    FuzzStep(source, 5);
+    int64_t tapeBytes = StopJournal(source);
+    int64_t size = m3GetEncodedReplaySize(asked, tapeBytes);
+    uint8_t* container = Room(size);
+    int64_t written = 0;
+    CHECK(m3EncodeReplay(kept, asked, tape, tapeBytes, m3World_Hash(source), container, size,
+                         &written) == m3_success,
+          "a container takes it");
+    m3ReplayView view;
+    CHECK(m3DecodeReplay(container, written, &view) == m3_success &&
+              Restore(target, view.snapshot, view.snapshotBytes) &&
+              ReplayJournal(target, view.journal, view.journalBytes) &&
+              m3World_Hash(target) == view.finalHash,
+          "and plays to the same bits");
+    free(container);
+    free(kept);
+    m3DestroyWorld(source);
+    m3DestroyWorld(target);
+}
+
 int main(void)
 {
     TestSize();
+    TestAnyBuffer();
     TestLandsAnywhere();
     TestWholeForm();
+    TestWholeFormForged();
     TestContentPastTheMark();
     TestForgedCounts();
     TestForgedSize();
+    TestKeptBySizeAsked();
     if (s_failures == 0)
     {
         (void)printf("test_compact: all checks passed\n");

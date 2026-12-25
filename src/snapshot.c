@@ -59,14 +59,16 @@ int64_t m3World_GetSnapshotSize(const m3World* world)
     return result;
 }
 
-// Zeroes a refused snapshot's buffer over its whole capacity, so no
-// bytes an earlier snapshot left there read as this one. A capacity that
-// cannot be a block of this target is left alone.
-static void ClearSnapshotBuffer(void* buffer, int64_t capacity)
+// Zeroes a snapshot's buffer from a byte to its capacity: all of it at a
+// refusal, so no bytes an earlier snapshot left there read as this one, and
+// what is behind a snapshot, so a host that sends the whole buffer sends
+// nothing else of its memory. A capacity that cannot be a block of this
+// target is left alone.
+static void ClearSnapshotBuffer(void* buffer, int64_t from, int64_t capacity)
 {
-    if (buffer != NULL && capacity > 0 && m3SizeFitsMemory(capacity))
+    if (buffer != NULL && capacity > from && m3SizeFitsMemory(capacity))
     {
-        memset(buffer, 0, (size_t)capacity);
+        memset((uint8_t*)buffer + from, 0, (size_t)(capacity - from));
     }
 }
 
@@ -79,7 +81,7 @@ static M3_NOINLINE m3Result WorldSnapshotWorker(const m3World* world, void* buff
     }
     if (world == NULL || buffer == NULL || bytesOut == NULL)
     {
-        ClearSnapshotBuffer(buffer, capacity);
+        ClearSnapshotBuffer(buffer, 0, capacity);
         return m3Refuse(world, m3_errorInvalid);
     }
     m3StateLayout layout = m3StateLayoutOf(world);
@@ -87,10 +89,13 @@ static M3_NOINLINE m3Result WorldSnapshotWorker(const m3World* world, void* buff
         (int64_t)M3_SNAPSHOT_HEADER_BYTES + m3WalkOut(world, &layout, NULL, m3_walkMeasure);
     if (capacity < size)
     {
-        // A buffer sized with m3World_GetSnapshotSize always fits, so a short
-        // one is the caller's bug as well as a capacity refusal.
-        ClearSnapshotBuffer(buffer, capacity);
-        m3Refuse(world, m3_errorInvalid);
+        // What is in the world decides how much a snapshot takes, so a short
+        // buffer is no misuse; a length below nothing is.
+        ClearSnapshotBuffer(buffer, 0, capacity);
+        if (capacity < 0)
+        {
+            m3Refuse(world, m3_errorInvalid);
+        }
         return m3_errorCapacity;
     }
     uint8_t* bytes = (uint8_t*)buffer;
@@ -100,6 +105,10 @@ static M3_NOINLINE m3Result WorldSnapshotWorker(const m3World* world, void* buff
     // capacity check used.
     M3_ASSERT((int64_t)M3_SNAPSHOT_HEADER_BYTES + written == size);
     (void)written;
+    // No farther than the size a host asks for, which 1.12 wrote in full: a
+    // capacity can name more than the buffer has, and did no harm there.
+    int64_t most = m3SnapshotMostOf(world, &layout, size);
+    ClearSnapshotBuffer(buffer, size, capacity < most ? capacity : most);
     *bytesOut = size; // at most capacity
     return m3_success;
 }

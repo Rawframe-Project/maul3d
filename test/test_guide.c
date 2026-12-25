@@ -440,6 +440,36 @@ static m3World* BallWorld(m3BodyId* ballOut)
     return world;
 }
 
+// snapshots-and-rollback.md: a frame's buffer grows until the world fits.
+static void TestSnapshotRoom(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3BodyDef bodyDef = m3DefaultBodyDef();
+    for (int32_t i = 0; i < 1000; ++i)
+    {
+        (void)NewBody(world, &bodyDef);
+    }
+
+    int64_t room = 64 * 1024;
+    uint8_t* frame = malloc((size_t)room);
+    int64_t length = 0;
+    m3Result kept = m3World_Snapshot(world, frame, room, &length);
+    while (kept == m3_errorCapacity)
+    {
+        room *= 2;
+        free(frame);
+        frame = malloc((size_t)room);
+        kept = m3World_Snapshot(world, frame, room, &length);
+    }
+
+    CHECK(kept == m3_success && room == 256 * 1024, "the buffer grew twice, and no further");
+    CHECK(Restore(world, frame, length), "and what it holds restores");
+    CHECK(m3World_GetCounters(world).misuseCount == 0, "asking with too little is no misuse");
+    free(frame);
+    m3DestroyWorld(world);
+}
+
 // journal-and-replays.md: a second recorded, then replayed into a twin
 // built the same way. The twin ends on the recorder's hash.
 static void TestJournalReplay(void)
@@ -706,6 +736,7 @@ int main(void)
     TestChunkCut();
     TestExplosion();
     TestSnapshotRoundTrip();
+    TestSnapshotRoom();
     TestJournalReplay();
     TestCompareWorlds();
 

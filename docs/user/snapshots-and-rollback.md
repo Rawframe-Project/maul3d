@@ -24,23 +24,46 @@ if (result == m3_success)
 free(buffer);
 ```
 
+`written` is the snapshot's own length: what is in the world, and nothing
+for the room left in it. Keep and send that many bytes, not the whole
+buffer.
+
 `m3World_GetSnapshotSize` gives the most a world's snapshot takes with
 the meshes, hulls and height fields it has now, however many bodies,
-pairs and tree nodes come into use. A buffer of that size always fits.
-It grows with that content, so measure it before each snapshot rather
-than once per session. `written` is the snapshot's own length, which is
-what is in the world and nothing for the room left in it: keep and send
-that many bytes, not the whole buffer. What lies behind them is left as
-it was.
+pairs and tree nodes come into use, so a buffer of that size always fits.
+It is far more than most snapshots take: 4.4 MB for a default world whose
+snapshot may be a few kilobytes. And a snapshot zeroes the rest of its
+buffer, up to the capacity you name or that size, so that nothing else of your memory
+goes out with it. A game that takes one each frame names a smaller
+capacity and grows it when the world does:
 
-A buffer smaller than the snapshot is refused with `m3_errorCapacity`;
-any failed snapshot leaves `written` at 0 and zeroes the buffer, so no
-part of it reads as a snapshot.
+```c
+int64_t room = 64 * 1024;
+uint8_t* frame = malloc((size_t)room);
+int64_t length = 0;
+m3Result kept = m3World_Snapshot(world, frame, room, &length);
+while (kept == m3_errorCapacity)
+{
+    room *= 2;
+    free(frame);
+    frame = malloc((size_t)room);
+    kept = m3World_Snapshot(world, frame, room, &length);
+}
+```
+
+A buffer the snapshot does not fit in is refused with
+`m3_errorCapacity`, which counts no misuse; any failed snapshot leaves
+the length at 0 and zeroes the buffer, so no part of it reads as a
+snapshot.
 
 Restore works in place, into a world with the same capacities as the
 one that wrote the snapshot. Worlds of different capacities are
 different shapes of state, and restore refuses them. The buffer may be
-longer than the snapshot in it, whose header says where it ends.
+longer than the snapshot in it, whose header says where it ends: a
+program written for 1.12, whose snapshots were as long as
+`m3World_GetSnapshotSize` said, may keep that many bytes and restore them
+all: what lies behind the snapshot is zero and is not read. It only stores
+more than it needs.
 
 ## What a snapshot holds
 

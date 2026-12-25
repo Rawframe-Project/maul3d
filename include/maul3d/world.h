@@ -582,16 +582,18 @@ extern "C"
     /// extents are not stored; restore rebuilds them from each body's
     /// type and shapes. A world restore accepts steps, queries and
     /// snapshots like one the API built.
-    /// Snapshot writes what is in use and sets *bytesOut to its length,
-    /// which is what to keep and send; the buffer behind it is left as it
-    /// was. m3World_GetSnapshotSize is the most a snapshot takes with the
+    /// Snapshot writes what is in use into any buffer it fits in, and sets
+    /// *bytesOut to its length, which is what to keep and send. It zeroes the
+    /// rest of the buffer up to the capacity of the call or to
+    /// m3World_GetSnapshotSize, whichever is less, so name a capacity near
+    /// what the world takes where time counts.
+    /// m3World_GetSnapshotSize is the most a snapshot takes with the
     /// world's meshes, hulls and height fields as they are, however many
     /// bodies, pairs and tree nodes come into use, so a buffer of that size
-    /// fits. One smaller than the snapshot returns m3_errorCapacity. Any failure, a null
+    /// always fits. Any failure, a null
     /// world's included, leaves *bytesOut zero and zeroes the buffer over
     /// its whole capacity, so no part of a refused snapshot reads as a
-    /// valid one; a host that rings snapshot buffers sizes each with
-    /// m3World_GetSnapshotSize first. Sizes are 64-bit and
+    /// valid one. Sizes are 64-bit and
     /// have no cap of their own: a world that fits memory snapshots. On a
     /// 32-bit target Restore refuses a size past SIZE_MAX with
     /// m3_errorInvalid before it forms a pointer.
@@ -606,13 +608,13 @@ extern "C"
     /// Writes the world's snapshot, as described above.
     ///
     /// @param world     The world.
-    /// @param buffer    Receives the snapshot.
+    /// @param buffer    Receives the snapshot, and zeros behind it.
     /// @param capacity  buffer's length in bytes.
     /// @param bytesOut  Receives the snapshot's length.
     /// @return m3_success; m3_errorInvalid for a null world, buffer or
-    ///         bytesOut; m3_errorCapacity for a buffer smaller than
-    ///         the snapshot. Each refusal but a null world's counts
-    ///         one misuse.
+    ///         bytesOut; m3_errorCapacity for a buffer the snapshot does not
+    ///         fit in, which counts no misuse but for a negative capacity.
+    ///         The invalid refusals count one misuse but a null world's.
     /// @par Thread safety
     /// Safe from any thread; a world is used by one thread at a time, or by
     /// several readers at once.
@@ -623,7 +625,8 @@ extern "C"
     ///
     /// @param world  The world.
     /// @param data   The snapshot, as m3World_Snapshot wrote it.
-    /// @param size   data's length in bytes, at least the snapshot's own.
+    /// @param size   data's length in bytes, at least the snapshot's own; what
+    ///               lies behind that is not read.
     /// @return m3_success; m3_errorInvalid for a null world, a negative size,
     ///         one this target cannot address, or null data with a positive
     ///         size; m3_errorVersion or m3_errorFormat as above, which count no

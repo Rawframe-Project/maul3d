@@ -220,9 +220,48 @@ int64_t m3SnapshotBytes(const m3World* world)
     return (int64_t)M3_SNAPSHOT_HEADER_BYTES + m3WalkOut(world, &layout, NULL, m3_walkMeasure);
 }
 
+// What the places of a pool that are not in use would add, each with an empty
+// record of its content.
+static int64_t EmptyRecords(const m3World* world, const m3StateLayout* layout, m3StatePool pool,
+                            int64_t record)
+{
+    return (m3StatePoolOf(world, pool)->capacity - layout->counts.used[pool]) * record;
+}
+
+// The whole form's size from the world's own: the arrays at their capacities,
+// the empty records and the room of the further manifolds, without a walk over
+// the places that are not in use.
+int64_t m3SnapshotMostOf(const m3World* world, const m3StateLayout* layout, int64_t size)
+{
+    m3StateLayout whole = *layout;
+    whole.whole = true;
+    m3World* w = (m3World*)world;
+    m3MeshData mesh;
+    m3HeightFieldData field;
+    memset(&mesh, 0, sizeof(mesh));
+    memset(&field, 0, sizeof(field));
+    m3Walk meshes = {NULL, NULL, m3_walkMeasure, 0};
+    m3Walk hulls = {NULL, NULL, m3_walkMeasure, 0};
+    m3Walk fields = {NULL, NULL, m3_walkMeasure, 0};
+    m3Walk own = {NULL, NULL, m3_walkMeasure, 0};
+    m3Walk room = {NULL, NULL, m3_walkMeasure, 0};
+    bool ok = m3WalkMesh(&w->heap, &meshes, &mesh) && m3WalkHullSlot(&hulls, NULL) &&
+              m3WalkHeightField(&w->heap, &fields, &field);
+    M3_ASSERT(ok); // only a read refuses
+    (void)ok;
+    WalkFurther(&own, w, layout);
+    WalkFurther(&room, w, &whole);
+    return size + m3StateBytes(world, &whole) - m3StateBytes(world, layout) +
+           EmptyRecords(world, layout, m3_pool_mesh, meshes.cursor) +
+           EmptyRecords(world, layout, m3_pool_hull, hulls.cursor) +
+           EmptyRecords(world, layout, m3_pool_heightField, fields.cursor) + room.cursor -
+           own.cursor;
+}
+
 int64_t m3SnapshotMostBytes(const m3World* world)
 {
     m3StateLayout layout = m3StateLayoutOf(world);
-    layout.whole = true;
-    return (int64_t)M3_SNAPSHOT_HEADER_BYTES + m3WalkOut(world, &layout, NULL, m3_walkMeasure);
+    int64_t size =
+        (int64_t)M3_SNAPSHOT_HEADER_BYTES + m3WalkOut(world, &layout, NULL, m3_walkMeasure);
+    return m3SnapshotMostOf(world, &layout, size);
 }

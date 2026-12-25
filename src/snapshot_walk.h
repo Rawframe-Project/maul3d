@@ -55,4 +55,7 @@ int64_t m3WalkOut(const m3World* world, const m3StateLayout* layout, uint8_t* ou
 int64_t m3SnapshotBytes(const m3World* world);
 int64_t m3SnapshotMostBytes(const m3World* world);
 
+// The latter from the world's own layout and size.
+int64_t m3SnapshotMostOf(const m3World* world, const m3StateLayout* layout, int64_t size);
+
 #endif // MAUL3D_SRC_SNAPSHOT_WALK_H
