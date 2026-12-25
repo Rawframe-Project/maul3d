@@ -10,8 +10,8 @@
 
 #include "heightfield_window.h"
 
-#include "broad_phase.h"
 #include "fpenv.h"
+#include "pair_search.h"
 #include "shape_bounds.h"
 #include "shape_state.h"
 

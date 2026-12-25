@@ -15,10 +15,10 @@
 
 #include "continuous.h"
 
-#include "broad_phase.h"
 #include "distance.h"
 #include "further.h"
 #include "manifold.h"
+#include "pair_search.h"
 #include "query.h"
 #include "raycast.h"
 #include "shape_state.h"

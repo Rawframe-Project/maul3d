@@ -14,6 +14,7 @@
 
 #include "further.h"
 #include "key_sort.h"
+#include "pair_search.h"
 #include "shape_bounds.h"
 #include "shape_state.h"
 #include "tree_rebuild.h"
@@ -31,7 +32,8 @@ int64_t m3PairUpdateScratchBytes(int32_t shapeCapacity, int32_t pairCapacity)
 {
     return m3StackBytes(shapeCapacity, (int64_t)sizeof(m3Aabb3d)) + m3StackBytes(shapeCapacity, 1) +
            m3TreeRebuildScratchBytes(shapeCapacity) +
-           m3StackBytes(pairCapacity, (int64_t)sizeof(uint64_t)); // the sort's spare keys
+           m3StackBytes(pairCapacity, (int64_t)sizeof(uint64_t)) + // the sort's spare keys
+           m3PairSearchScratchBytes(pairCapacity);
 }
 
 uint32_t m3ProxyMask(const m3World* world, int32_t shape)
@@ -59,321 +61,6 @@ void m3ShapeFatAabb(const m3World* world, int32_t shape, double lo[3], double hi
     hi[0] = box.hi[0];
     hi[1] = box.hi[1];
     hi[2] = box.hi[2];
-}
-
-static int Overlap(const m3Aabb3d* a, const m3Aabb3d* b)
-{
-    return a->lo[0] <= b->hi[0] && b->lo[0] <= a->hi[0] && a->lo[1] <= b->hi[1] &&
-           b->lo[1] <= a->hi[1] && a->lo[2] <= b->hi[2] && b->lo[2] <= a->hi[2];
-}
-
-// Fresh bounds of one shape for this step, memoized: a sleeping shape
-// skipped the prefill and fills on first touch. Same function, same
-// inputs, same bits as the prefill would have written; a short scratch
-// (no cache) computes directly.
-static m3Aabb3d FreshBounds(const m3World* world, m3Aabb3d* cache, uint8_t* cacheValid,
-                            int32_t shape)
-{
-    if (cache == NULL)
-    {
-        return m3ShapeBounds(world, shape);
-    }
-    if (cacheValid[shape] == 0)
-    {
-        cache[shape] = m3ShapeBounds(world, shape);
-        cacheValid[shape] = 1;
-    }
-    return cache[shape];
-}
-
-// The pair rule every part that pairs shapes asks: no self pairs, no
-// disabled bodies, no static-static pairs, no sensor pairs, the filter
-// and groups, and no jointed bodies unless the joint says otherwise.
-bool m3PairAllowed(const m3World* world, int32_t i, int32_t j)
-{
-    int32_t bodyI = world->shapes.shapeBody[i];
-    int32_t bodyJ = world->shapes.shapeBody[j];
-    if (bodyI == bodyJ)
-    {
-        return false;
-    }
-    if (world->bodies.bodyEnabled[bodyI] == 0 || world->bodies.bodyEnabled[bodyJ] == 0)
-    {
-        return false; // disabled bodies vanish
-    }
-    if (world->bodies.types[bodyI] == (uint8_t)m3_staticBody &&
-        world->bodies.types[bodyJ] == (uint8_t)m3_staticBody)
-    {
-        return false;
-    }
-
-    // Sensors do not sense other sensors.
-    if (world->shapes.shapeSensor[i] != 0 && world->shapes.shapeSensor[j] != 0)
-    {
-        return false;
-    }
-    // Filters: a shared nonzero group overrides the bits,
-    // positive forcing and negative forbidding; otherwise each
-    // category must land in the other's mask.
-    int32_t gi = world->shapes.shapeGroup[i];
-    if (gi != 0 && gi == world->shapes.shapeGroup[j])
-    {
-        if (gi < 0)
-        {
-            return false;
-        }
-    }
-    else if (!m3FilterPass(world->shapes.shapeCategory[i], world->shapes.shapeMask[i],
-                           world->shapes.shapeCategory[j], world->shapes.shapeMask[j]))
-    {
-        return false;
-    }
-    // Jointed bodies skip contact unless the joint says otherwise
-    // so chained links do not fight. Walk the shorter list.
-    for (int32_t jt = world->joints.bodyJointHead[bodyI]; jt != -1;
-         jt = world->joints.jointBodyA[jt] == bodyI ? world->joints.jointNextA[jt]
-                                                    : world->joints.jointNextB[jt])
-    {
-        int32_t other = world->joints.jointBodyA[jt] == bodyI ? world->joints.jointBodyB[jt]
-                                                              : world->joints.jointBodyA[jt];
-        if (other == bodyJ && world->joints.jointConnectedCollision[jt] == 0)
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
-// A pair is hot when either endpoint is an awake dynamic
-// body. Cold pairs (sleeping-sleeping, static-sleeping, plane-
-// sleeping) cannot change until something wakes, so they ride the
-// frozen buffer instead of being re-discovered every step.
-static int PairHot(const m3World* world, int32_t i, int32_t j)
-{
-    // Kinematic bodies (characters, platforms) move without ever
-    // sleeping: they are hot whenever awake, or a walker would glide
-    // through a sleeping crate it had never met (the first cut said
-    // "dynamic" here and five suites said otherwise).
-    int32_t bodyI = world->shapes.shapeBody[i];
-    int32_t bodyJ = world->shapes.shapeBody[j];
-    if (world->bodies.types[bodyI] != (uint8_t)m3_staticBody && world->bodies.awake[bodyI] != 0)
-    {
-        return 1;
-    }
-    return world->bodies.types[bodyJ] != (uint8_t)m3_staticBody && world->bodies.awake[bodyJ] != 0;
-}
-
-// Adds a pair to the table. A full table keeps the lowest keys: it turns
-// into a max-heap once, and from then on a lower key takes the highest
-// one's place and the higher of the two is dropped. Which pairs are kept
-// depends on the pair set alone, not on the order they are found in, so
-// every walk and every task split keeps the same ones.
-static void PushPair(m3World* world, uint64_t key)
-{
-    m3Contacts* contacts = &world->contacts;
-    if (contacts->pairCount < contacts->pairCapacity)
-    {
-        contacts->pairKeys[contacts->pairCount++] = key;
-        return;
-    }
-    if (contacts->pairsHeaped == 0)
-    {
-        m3HeapKeys(contacts->pairKeys, contacts->pairCount);
-        contacts->pairsHeaped = 1;
-    }
-    contacts->pairsDropped += 1;
-    if (contacts->pairCount > 0 && key < contacts->pairKeys[0])
-    {
-        contacts->pairKeys[0] = key;
-        m3SiftDownKey(contacts->pairKeys, contacts->pairCount, 0);
-    }
-}
-
-static void EmitPair(m3World* world, int32_t i, int32_t j)
-{
-    PushPair(world,
-             i < j ? (((uint64_t)i << 32) | (uint64_t)j) : (((uint64_t)j << 32) | (uint64_t)i));
-}
-
-typedef struct m3QueryCtx
-{
-    m3World* world;
-    m3Aabb3d* cache;     // per-step fresh bounds
-    uint8_t* cacheValid; // sleepers fill lazily on first hit
-    m3Aabb3d selfBounds;
-    int32_t self;
-} m3QueryCtx;
-
-M3_NODISCARD static bool QueryHit(int32_t other, void* context)
-{
-    m3QueryCtx* ctx = (m3QueryCtx*)context;
-    if (other == ctx->self)
-    {
-        return true;
-    }
-    // Emit each pair once. Both-awake pairs use the larger-index
-    // rule (both directions get queried, one emits). Static and
-    // sleeping shapes never query, so their awake partner emits
-    // from EITHER side; the referee caught pair (sleeper, awake)
-    // with the sleeper on the smaller index silently vanishing.
-    if (other < ctx->self)
-    {
-        int32_t otherBody = ctx->world->shapes.shapeBody[other];
-        int32_t otherQueries = ctx->world->bodies.types[otherBody] != (uint8_t)m3_staticBody &&
-                               ctx->world->bodies.awake[otherBody] != 0;
-        if (otherQueries)
-        {
-            return true; // the other side owns this emit
-        }
-    }
-    if (!m3PairAllowed(ctx->world, ctx->self, other))
-    {
-        return true;
-    }
-    if (!PairHot(ctx->world, ctx->self, other))
-    {
-        return true; // cold: rides the frozen buffer
-    }
-    // The stored leaf bounds are stale-but-containing (a leaf only
-    // moves when its fresh bounds escape), so the tree can return a
-    // SUPERSET of the true fat overlaps. Re-test with fresh bounds so
-    // the pair list equals the brute-force referee STRUCTURALLY, not
-    // by luck.
-    m3Aabb3d fresh = FreshBounds(ctx->world, ctx->cache, ctx->cacheValid, other);
-    if (!Overlap(&ctx->selfBounds, &fresh))
-    {
-        return true;
-    }
-    EmitPair(ctx->world, ctx->self, other);
-    return true;
-}
-
-// The direct tree pass: each awake shape queries the tree; the j > i
-// rule emits every overlap exactly once. A static shape only ever
-// pairs hot with an awake one, which finds it from its side.
-static void QueryAwakeShapes(m3World* world, m3Aabb3d* cache, uint8_t* cacheValid)
-{
-    for (int32_t i = 0; i < world->shapes.shapePool.maxIndex; ++i)
-    {
-        if (world->shapes.shapePool.alive[i] == 0 || world->broadphase.proxyIds[i] == M3_TREE_NULL)
-        {
-            continue;
-        }
-        if (world->bodies.types[world->shapes.shapeBody[i]] == (uint8_t)m3_staticBody ||
-            world->bodies.awake[world->shapes.shapeBody[i]] == 0)
-        {
-            continue; // a static or frozen shape discovers nothing new
-        }
-        m3QueryCtx ctx;
-        ctx.world = world;
-        ctx.cache = cache;
-        ctx.cacheValid = cacheValid;
-        ctx.selfBounds = FreshBounds(world, cache, cacheValid, i);
-        ctx.self = i;
-        m3TreeQuery(&world->broadphase.tree, ctx.selfBounds.lo, ctx.selfBounds.hi, QueryHit, &ctx);
-    }
-}
-
-typedef struct m3CandidateCtx
-{
-    m3World* world;
-    int32_t self;
-    int32_t overflow;
-} m3CandidateCtx;
-
-M3_NODISCARD static bool CandidateHit(int32_t other, void* context)
-{
-    m3CandidateCtx* ctx = (m3CandidateCtx*)context;
-    m3World* world = ctx->world;
-    m3Broadphase* bp = &world->broadphase;
-    if (other == ctx->self || (bp->moved[other] != 0 && other < ctx->self))
-    {
-        return true; // itself, or a pair the other mover already added
-    }
-    if (world->bodies.types[world->shapes.shapeBody[other]] == (uint8_t)m3_staticBody &&
-        world->bodies.types[world->shapes.shapeBody[ctx->self]] == (uint8_t)m3_staticBody)
-    {
-        return true;
-    }
-    if (bp->candidateCount == world->contacts.pairCapacity)
-    {
-        ctx->overflow = 1;
-        return false;
-    }
-    int32_t i = ctx->self;
-    uint64_t key = i < other ? (((uint64_t)i << 32) | (uint64_t)other)
-                             : (((uint64_t)other << 32) | (uint64_t)i);
-    bp->candidateKeys[bp->candidateCount++] = key;
-    return true;
-}
-
-// Brings the candidate list up to date: every pair of tree leaves that
-// overlap, static-static aside. A leaf changes only when it moves, so
-// only pairs touching a moved leaf are dropped and requeried, and a
-// body resting inside its leaf costs no query at all. Returns 0 when
-// the list does not fit; the next update then starts over.
-static int UpdateCandidates(m3World* world)
-{
-    m3Broadphase* bp = &world->broadphase;
-    int32_t maxShape = world->shapes.shapePool.maxIndex;
-    if (bp->candidatesFresh == 0)
-    {
-        bp->candidateCount = 0;
-        memset(bp->moved, 1, (size_t)world->shapes.shapeCapacity);
-    }
-    int32_t kept = 0;
-    for (int32_t k = 0; k < bp->candidateCount; ++k)
-    {
-        uint64_t key = bp->candidateKeys[k];
-        if (bp->moved[key >> 32] == 0 && bp->moved[key & 0xFFFFFFFFu] == 0)
-        {
-            bp->candidateKeys[kept++] = key;
-        }
-    }
-    bp->candidateCount = kept;
-    int fits = 1;
-    for (int32_t i = 0; i < maxShape && fits; ++i)
-    {
-        if (bp->moved[i] == 0 || world->shapes.shapePool.alive[i] == 0 ||
-            bp->proxyIds[i] == M3_TREE_NULL)
-        {
-            continue;
-        }
-        const m3TreeNode* leaf = &bp->tree.nodes[bp->proxyIds[i]];
-        uint32_t targets = (leaf->mask & M3_PROXY_STATIC) != 0
-                               ? (M3_PROXY_KINEMATIC | M3_PROXY_DYNAMIC)
-                               : 0xFFFFFFFFu;
-        m3CandidateCtx ctx = {world, i, 0};
-        m3TreeQueryMask(&bp->tree, leaf->lo, leaf->hi, targets, CandidateHit, &ctx);
-        fits = ctx.overflow == 0;
-    }
-    memset(bp->moved, 0, (size_t)world->shapes.shapeCapacity);
-    bp->candidatesFresh = (uint8_t)fits;
-    return fits;
-}
-
-// Emits the hot candidates whose fresh bounds overlap: the same pairs
-// the direct pass finds.
-static void EmitCandidates(m3World* world, m3Aabb3d* cache, uint8_t* cacheValid)
-{
-    const m3Broadphase* bp = &world->broadphase;
-    for (int32_t k = 0; k < bp->candidateCount; ++k)
-    {
-        int32_t i = (int32_t)(bp->candidateKeys[k] >> 32);
-        int32_t j = (int32_t)(bp->candidateKeys[k] & 0xFFFFFFFFu);
-        // A destroy marks its shape moved, so no dead shape survives.
-        M3_ASSERT(world->shapes.shapePool.alive[i] != 0 && world->shapes.shapePool.alive[j] != 0);
-        if (!PairHot(world, i, j) || !m3PairAllowed(world, i, j))
-        {
-            continue; // cold pairs ride the frozen buffer
-        }
-        m3Aabb3d a = FreshBounds(world, cache, cacheValid, i);
-        m3Aabb3d b = FreshBounds(world, cache, cacheValid, j);
-        if (Overlap(&a, &b))
-        {
-            EmitPair(world, i, j);
-        }
-    }
 }
 
 // Drops the frozen keys that destroyed shapes left, before the buffer is
@@ -490,7 +177,7 @@ M3_NODISCARD static bool FreezeHit(int32_t other, void* context)
         return true;
     }
     m3Aabb3d fresh = m3ShapeBounds(ctx->world, other);
-    if (!Overlap(&ctx->selfBounds, &fresh))
+    if (!m3BoundsOverlap(&ctx->selfBounds, &fresh))
     {
         return true;
     }
@@ -567,7 +254,7 @@ M3_NODISCARD static bool WakeHit(int32_t other, void* context)
     if (world->bodies.types[body] == (uint8_t)m3_dynamicBody && world->bodies.awake[body] == 0)
     {
         m3Aabb3d fresh = m3ShapeBounds(world, other);
-        if (Overlap(&ctx->selfBounds, &fresh))
+        if (m3BoundsOverlap(&ctx->selfBounds, &fresh))
         {
             world->bodies.awake[body] = 1;
             world->bodies.sleepTimes[body] = 0.0f;
@@ -583,7 +270,7 @@ M3_NODISCARD static bool SeamHit(int32_t other, void* context)
     if (other != ctx->self && world->shapes.shapeType[other] == (uint8_t)m3_heightFieldShape)
     {
         m3Aabb3d fresh = m3ShapeBounds(world, other);
-        if (Overlap(&ctx->selfBounds, &fresh))
+        if (m3BoundsOverlap(&ctx->selfBounds, &fresh))
         {
             m3RestartStillness(world, world->shapes.shapeBody[other]);
         }
@@ -813,6 +500,53 @@ void m3RefreshBodyProxies(m3World* world, int32_t body)
     }
 }
 
+// Plane pass: infinite shapes pair with every allowed sphere.
+static void EmitPlanePairs(m3World* world)
+{
+    int32_t maxShape = world->shapes.shapePool.maxIndex;
+    for (int32_t k = 0; k < world->shapes.planeCount; ++k)
+    {
+        int32_t p = world->shapes.planeShapes[k];
+        for (int32_t s = 0; s < maxShape; ++s)
+        {
+            if (world->shapes.shapePool.alive[s] == 0 ||
+                world->shapes.shapeType[s] == (uint8_t)m3_planeShape || !m3PairAllowed(world, p, s))
+            {
+                continue;
+            }
+            if (!m3PairHot(world, p, s))
+            {
+                continue; // cold: rides the frozen buffer
+            }
+            m3EmitPair(world, p, s);
+        }
+    }
+}
+
+// Merge the frozen buffer: only pairs that are STILL
+// cold and alive emit; the same walk compacts the buffer, so a
+// wake or a destroy needs no bookkeeping anywhere else. The
+// fresh passes emit only hot pairs, so the union is
+// duplicate-free.
+static void EmitFrozenPairs(m3World* world)
+{
+    int32_t w = 0;
+    for (int32_t k = 0; k < world->contacts.sleepingPairCount; ++k)
+    {
+        uint64_t key = world->contacts.sleepingPairKeys[k];
+        int32_t i = (int32_t)(key >> 32);
+        int32_t j = (int32_t)(key & 0xFFFFFFFFu);
+        if (world->shapes.shapePool.alive[i] == 0 || world->shapes.shapePool.alive[j] == 0 ||
+            m3PairHot(world, i, j))
+        {
+            continue;
+        }
+        world->contacts.sleepingPairKeys[w++] = key;
+        m3PushPair(world, key);
+    }
+    world->contacts.sleepingPairCount = w;
+}
+
 void m3UpdatePairs(m3World* world)
 {
     // Once a step, not after every move: a full walk per insert would
@@ -861,20 +595,7 @@ void m3UpdatePairs(m3World* world)
     }
     if (cache != NULL)
     {
-        memset(cacheValid, 0, (size_t)(maxShape > 0 ? maxShape : 1));
-        for (int32_t i = 0; i < maxShape; ++i)
-        {
-            // A sleeping body's shape has not moved since its
-            // island froze; skip the prefill (lazy on first hit) and
-            // the whole refresh walk below skips it too.
-            if (world->shapes.shapePool.alive[i] != 0 &&
-                world->broadphase.proxyIds[i] != M3_TREE_NULL &&
-                world->bodies.awake[world->shapes.shapeBody[i]] != 0)
-            {
-                cache[i] = m3ShapeBounds(world, i);
-                cacheValid[i] = 1;
-            }
-        }
+        m3FillBounds(world, cache, cacheValid);
     }
 
     // Refresh proxies in shape order: a leaf moves only when its tight
@@ -896,58 +617,9 @@ void m3UpdatePairs(m3World* world)
 
     m3RebuildWornTree(world);
 
-    // Plane pass: infinite shapes pair with every allowed sphere.
-    for (int32_t k = 0; k < world->shapes.planeCount; ++k)
-    {
-        int32_t p = world->shapes.planeShapes[k];
-        for (int32_t s = 0; s < maxShape; ++s)
-        {
-            if (world->shapes.shapePool.alive[s] == 0 ||
-                world->shapes.shapeType[s] == (uint8_t)m3_planeShape || !m3PairAllowed(world, p, s))
-            {
-                continue;
-            }
-            if (!PairHot(world, p, s))
-            {
-                continue; // cold: rides the frozen buffer
-            }
-            EmitPair(world, p, s);
-        }
-    }
-
-    // Tree pass: the candidate list when it fits, else every awake
-    // shape queries the tree directly. Both yield the same pairs.
-    if (UpdateCandidates(world))
-    {
-        EmitCandidates(world, cache, cacheValid);
-    }
-    else
-    {
-        QueryAwakeShapes(world, cache, cacheValid);
-    }
-
-    // Merge the frozen buffer: only pairs that are STILL
-    // cold and alive emit; the same walk compacts the buffer, so a
-    // wake or a destroy needs no bookkeeping anywhere else. The
-    // fresh passes emit only hot pairs, so the union is
-    // duplicate-free.
-    {
-        int32_t w = 0;
-        for (int32_t k = 0; k < world->contacts.sleepingPairCount; ++k)
-        {
-            uint64_t key = world->contacts.sleepingPairKeys[k];
-            int32_t i = (int32_t)(key >> 32);
-            int32_t j = (int32_t)(key & 0xFFFFFFFFu);
-            if (world->shapes.shapePool.alive[i] == 0 || world->shapes.shapePool.alive[j] == 0 ||
-                PairHot(world, i, j))
-            {
-                continue;
-            }
-            world->contacts.sleepingPairKeys[w++] = key;
-            PushPair(world, key);
-        }
-        world->contacts.sleepingPairCount = w;
-    }
+    EmitPlanePairs(world);
+    m3FindTreePairs(world, cache, cacheValid);
+    EmitFrozenPairs(world);
 
     // One sort restores the canonical ascending order. Keys are
     // integers, so the order is the one any sort gives.
@@ -985,11 +657,11 @@ void m3UpdatePairsBruteForce(m3World* world)
             {
                 m3Aabb3d a = m3ShapeBounds(world, i);
                 m3Aabb3d b = m3ShapeBounds(world, j);
-                candidate = Overlap(&a, &b);
+                candidate = m3BoundsOverlap(&a, &b);
             }
             if (candidate)
             {
-                EmitPair(world, i, j);
+                m3EmitPair(world, i, j);
             }
         }
     }
