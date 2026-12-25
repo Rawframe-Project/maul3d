@@ -32,48 +32,44 @@ typedef struct m3RayAllContext
     const m3World* world;
     m3Pos3 origin;
     m3Vec3 translation;
-    m3CastHit* hits;
-    int32_t capacity;
-    int32_t count; // kept, at most capacity
-    int32_t total; // every hit
+    m3HitList list;
     m3QueryFilter filter;
 } m3RayAllContext;
 
 // The single-shape ray test lives in raycast.c; queries reuse it
 // through this internal hook.
 
-static void RayAllInsert(m3RayAllContext* ctx, const m3CastResult* hit, int32_t shapeIndex)
+void m3HitListAdd(m3HitList* list, const m3CastResult* hit)
 {
     // Insertion sort by (fraction, shape index): capacities are
     // small and the order is the contract.
-    ctx->total += 1;
-    int32_t pos = ctx->count;
+    list->total += 1;
+    int32_t pos = list->count;
     while (pos > 0)
     {
-        const m3CastHit* prev = &ctx->hits[pos - 1];
-        int after =
-            hit->fraction > prev->fraction ||
-            (hit->fraction == prev->fraction && shapeIndex > (int32_t)prev->shapeId.index1 - 1);
+        const m3CastHit* prev = &list->hits[pos - 1];
+        int after = hit->fraction > prev->fraction ||
+                    (hit->fraction == prev->fraction && hit->shapeId.index1 > prev->shapeId.index1);
         if (after)
         {
             break;
         }
         pos -= 1;
     }
-    if (pos >= ctx->capacity)
+    if (pos >= list->capacity)
     {
         return; // beyond capacity: the far end drops, deterministically
     }
-    int32_t last = ctx->count < ctx->capacity ? ctx->count : ctx->capacity - 1;
+    int32_t last = list->count < list->capacity ? list->count : list->capacity - 1;
     for (int32_t k = last; k > pos; --k)
     {
-        ctx->hits[k] = ctx->hits[k - 1];
+        list->hits[k] = list->hits[k - 1];
     }
-    ctx->hits[pos] = (m3CastHit){hit->shapeId,  hit->point,    hit->normal,
-                                 hit->fraction, hit->material, hit->element};
-    if (ctx->count < ctx->capacity)
+    list->hits[pos] = (m3CastHit){hit->shapeId,  hit->point,    hit->normal,
+                                  hit->fraction, hit->material, hit->element};
+    if (list->count < list->capacity)
     {
-        ctx->count += 1;
+        list->count += 1;
     }
 }
 
@@ -92,7 +88,7 @@ M3_NODISCARD static bool RayAllCallback(int32_t shape, void* userContext)
     m3CastResult hit = m3RayTestOneShape(ctx->world, shape, ctx->origin, ctx->translation);
     if (hit.hit)
     {
-        RayAllInsert(ctx, &hit, shape);
+        m3HitListAdd(&ctx->list, &hit);
     }
     return true;
 }
@@ -109,7 +105,7 @@ static M3_NOINLINE int32_t WorldCastRayAllWorker(const m3World* world, m3Pos3 or
     {
         return m3RefuseList(world, hitsOut, capacity, sizeof(*hitsOut));
     }
-    m3RayAllContext ctx = {world, origin, translation, hitsOut, capacity, 0, 0, filter};
+    m3RayAllContext ctx = {world, origin, translation, {hitsOut, capacity, 0, 0}, filter};
     double lo[3];
     double hi[3];
     double ex = origin.x + (double)translation.x;
@@ -131,11 +127,11 @@ static M3_NOINLINE int32_t WorldCastRayAllWorker(const m3World* world, m3Pos3 or
             m3CastResult hit = m3RayTestOneShape(world, s, origin, translation);
             if (hit.hit)
             {
-                RayAllInsert(&ctx, &hit, s);
+                m3HitListAdd(&ctx.list, &hit);
             }
         }
     }
-    return ctx.total;
+    return ctx.list.total;
 }
 
 int32_t m3World_CastRayAll(const m3World* world, m3Pos3 origin, m3Vec3 translation,

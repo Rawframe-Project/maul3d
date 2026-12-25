@@ -505,24 +505,34 @@ static void ShapeCastTestPlane(m3ShapeCastContext* ctx, int32_t shape)
     }
 }
 
+static void TestAnyShape(m3ShapeCastContext* ctx, int32_t shape)
+{
+    if (ctx->world->shapes.shapeType[shape] == (uint8_t)m3_planeShape)
+    {
+        ShapeCastTestPlane(ctx, shape);
+        return;
+    }
+    ShapeCastTestShape(ctx, shape);
+}
+
 static float ShapeCastCallback(int32_t shape, void* userContext)
 {
     m3ShapeCastContext* ctx = (m3ShapeCastContext*)userContext;
-    ShapeCastTestShape(ctx, shape);
+    TestAnyShape(ctx, shape);
     return ctx->best.hit ? ctx->best.fraction : 1.0f;
 }
 
-static m3CastResult CastConvexFiltered(const m3World* worldPtr, m3Pos3 base, const m3Vec3* points,
-                                       int32_t pointCount, float radius, m3Vec3 translation,
-                                       int32_t ignoreBody, bool pastSensors, m3QueryFilter filter)
+// Fills a cast that sees every body and sensor the filter lets it. False, and
+// nothing to cast, for an argument no cast takes.
+M3_NODISCARD static bool PrepareCast(m3ShapeCastContext* ctx, const m3World* world, m3Pos3 base,
+                                     const m3Vec3* points, int32_t pointCount, float radius,
+                                     m3Vec3 translation, m3QueryFilter filter)
 {
-    m3ShapeCastContext ctx;
-    memset(&ctx, 0, sizeof(ctx));
-    ctx.ignoreBody = ignoreBody;
-    ctx.pastSensors = pastSensors;
-    ctx.filter = filter;
-    ctx.best.fraction = 1.0f;
-    const m3World* world = worldPtr;
+    memset(ctx, 0, sizeof(*ctx));
+    ctx->ignoreBody = -1;
+    ctx->filter = filter;
+    ctx->best.fraction = 1.0f;
+    ctx->bestShape = INT32_MAX;
     // A skinless cast (radius zero) is legal for real point clouds:
     // boxes and hulls cast their corners; spheres and capsules keep
     // their mandatory skin.
@@ -535,50 +545,133 @@ static m3CastResult CastConvexFiltered(const m3World* worldPtr, m3Pos3 base, con
     for (int32_t k = 0; valid && k < pointCount; ++k)
     {
         valid = m3FiniteV3(points[k]);
+        ctx->castPoints[k] = points[k];
     }
     if (!valid)
+    {
+        return false;
+    }
+    ctx->world = world;
+    ctx->base = base;
+    ctx->castPointCount = pointCount;
+    ctx->castRadius = radius;
+    ctx->translation = translation;
+    return true;
+}
+
+// Tests the leaves the cast's reach sweeps into, nearest first, each callback
+// cutting the sweep at what it returns, then every plane. The reach is the
+// cast's extent and m3SweepPad's margin, so a skipped leaf could only have
+// been hit later than the cut.
+static void SweepShapes(m3ShapeCastContext* ctx, float (*callback)(int32_t, void*), void* user)
+{
+    const m3World* world = ctx->world;
+    float extent = ctx->castRadius;
+    for (int32_t k = 0; k < ctx->castPointCount; ++k)
+    {
+        m3Vec3 p = ctx->castPoints[k];
+        extent = m3MaxF(extent, sqrtf(m3Dot3(p, p)) + ctx->castRadius);
+    }
+    double origin[3] = {ctx->base.x, ctx->base.y, ctx->base.z};
+    double delta[3] = {(double)ctx->translation.x, (double)ctx->translation.y,
+                       (double)ctx->translation.z};
+    double pad = m3SweepPad(delta, (double)extent);
+    ctx->reach = (float)pad;
+    m3TreeSweep(&world->broadphase.tree, origin, delta, pad, 1.0f, callback, user);
+    for (int32_t k = 0; k < world->shapes.planeCount; ++k)
+    {
+        (void)callback(world->shapes.planeShapes[k], user);
+    }
+}
+
+// The cast's origin where it met its best hit.
+static void PlaceHit(m3ShapeCastContext* ctx)
+{
+    float t = ctx->best.fraction;
+    ctx->best.point.x = ctx->base.x + (double)(t * ctx->translation.x);
+    ctx->best.point.y = ctx->base.y + (double)(t * ctx->translation.y);
+    ctx->best.point.z = ctx->base.z + (double)(t * ctx->translation.z);
+}
+
+static m3CastResult ClosestOf(m3ShapeCastContext* ctx)
+{
+    SweepShapes(ctx, ShapeCastCallback, ctx);
+    if (ctx->best.hit)
+    {
+        PlaceHit(ctx);
+    }
+    return ctx->best;
+}
+
+static m3CastResult CastConvexFiltered(const m3World* world, m3Pos3 base, const m3Vec3* points,
+                                       int32_t pointCount, float radius, m3Vec3 translation,
+                                       m3QueryFilter filter)
+{
+    m3ShapeCastContext ctx;
+    if (!PrepareCast(&ctx, world, base, points, pointCount, radius, translation, filter))
     {
         m3Refuse(world, m3_errorInvalid);
         return ctx.best;
     }
-    ctx.world = world;
-    ctx.base = base;
-    for (int32_t k = 0; k < pointCount; ++k)
-    {
-        ctx.castPoints[k] = points[k];
-    }
-    ctx.castPointCount = pointCount;
-    ctx.castRadius = radius;
-    ctx.translation = translation;
-    ctx.bestShape = INT32_MAX;
+    return ClosestOf(&ctx);
+}
 
-    // Candidates: the leaves the cast's reach sweeps into, nearest first,
-    // each cutting the sweep at its hit. The reach is the cast's extent
-    // and m3SweepPad's margin, so a skipped leaf could only have been hit
-    // later than the hit kept.
-    float extent = radius;
-    for (int32_t k = 0; k < pointCount; ++k)
-    {
-        extent = m3MaxF(extent, sqrtf(m3Dot3(points[k], points[k])) + radius);
-    }
-    double origin[3] = {base.x, base.y, base.z};
-    double delta[3] = {(double)translation.x, (double)translation.y, (double)translation.z};
-    double pad = m3SweepPad(delta, (double)extent);
-    ctx.reach = (float)pad;
-    m3TreeSweep(&world->broadphase.tree, origin, delta, pad, 1.0f, ShapeCastCallback, &ctx);
+typedef struct CastAllContext
+{
+    m3ShapeCastContext cast;
+    m3HitList list;
+} CastAllContext;
 
-    for (int32_t k = 0; k < world->shapes.planeCount; ++k)
+// One shape's earliest hit, whatever the others gave.
+static float CastAllCallback(int32_t shape, void* userContext)
+{
+    CastAllContext* ctx = (CastAllContext*)userContext;
+    memset(&ctx->cast.best, 0, sizeof(ctx->cast.best));
+    ctx->cast.best.fraction = 1.0f;
+    ctx->cast.bestShape = INT32_MAX;
+    TestAnyShape(&ctx->cast, shape);
+    if (ctx->cast.best.hit)
     {
-        ShapeCastTestPlane(&ctx, world->shapes.planeShapes[k]);
+        PlaceHit(&ctx->cast);
+        m3HitListAdd(&ctx->list, &ctx->cast.best);
     }
+    return 1.0f; // the sweep goes on to its end
+}
 
-    if (ctx.best.hit)
+static int32_t CastConvexAll(const m3World* world, m3Pos3 base, const m3Vec3* points,
+                             int32_t pointCount, float radius, m3Vec3 translation,
+                             m3QueryFilter filter, m3CastHit* hitsOut, int32_t capacity)
+{
+    CastAllContext ctx;
+    if (!m3ListOutputValid(hitsOut, capacity) ||
+        !PrepareCast(&ctx.cast, world, base, points, pointCount, radius, translation, filter))
     {
-        ctx.best.point.x = base.x + (double)(ctx.best.fraction * translation.x);
-        ctx.best.point.y = base.y + (double)(ctx.best.fraction * translation.y);
-        ctx.best.point.z = base.z + (double)(ctx.best.fraction * translation.z);
+        return m3RefuseList(world, hitsOut, capacity, sizeof(*hitsOut));
     }
-    return ctx.best;
+    ctx.list = (m3HitList){hitsOut, capacity, 0, 0};
+    SweepShapes(&ctx.cast, CastAllCallback, &ctx);
+    return ctx.list.total;
+}
+
+// The corners of a box relative to its center. False for a box no cast takes.
+M3_NODISCARD static bool BoxCorners(m3Vec3 halfExtents, m3Quat rotation, m3Vec3 corners[8])
+{
+    float qq = rotation.x * rotation.x + rotation.y * rotation.y + rotation.z * rotation.z +
+               rotation.w * rotation.w;
+    if (!m3FiniteV3(halfExtents) || !m3FiniteQuat(rotation) || !(halfExtents.x > 0.0f) ||
+        !(halfExtents.y > 0.0f) || !(halfExtents.z > 0.0f) || !(qq > 0.98f) || !(qq < 1.02f))
+    {
+        return false;
+    }
+    m3Quat turn = m3UnitQuat(rotation);
+    for (int32_t c = 0; c < 8; ++c)
+    {
+        m3Vec3 local = {(c & 1) != 0 ? halfExtents.x : -halfExtents.x,
+                        (c & 2) != 0 ? halfExtents.y : -halfExtents.y,
+                        (c & 4) != 0 ? halfExtents.z : -halfExtents.z};
+        corners[c] = m3RotateVec3(turn, local);
+    }
+    return true;
 }
 
 M3_NODISCARD static M3_NOINLINE bool
@@ -591,33 +684,21 @@ WorldCastBoxClosestWorker(const m3World* world, m3Pos3 center, m3Vec3 halfExtent
         return false;
     }
     m3ClearCastHit(hitOut);
-    float qq = rotation.x * rotation.x + rotation.y * rotation.y + rotation.z * rotation.z +
-               rotation.w * rotation.w;
-    if (!m3FinitePos3(center) || !m3FiniteV3(halfExtents) || !m3FiniteV3(translation) ||
-        !m3FiniteQuat(rotation) || !(halfExtents.x > 0.0f) || !(halfExtents.y > 0.0f) ||
-        !(halfExtents.z > 0.0f) || !(qq > 0.98f) || !(qq < 1.02f))
+    m3Vec3 corners[8];
+    if (!m3FinitePos3(center) || !m3FiniteV3(translation) ||
+        !BoxCorners(halfExtents, rotation, corners))
     {
         m3Refuse(world, m3_errorInvalid);
         return false; // hostile input: the cast quietly misses, loudly
                       // documented (the query contract has no id to
                       // refuse with)
     }
-    m3Quat turn = m3UnitQuat(rotation);
-    m3Vec3 corners[8];
-    for (int32_t c = 0; c < 8; ++c)
-    {
-        m3Vec3 local = {(c & 1) != 0 ? halfExtents.x : -halfExtents.x,
-                        (c & 2) != 0 ? halfExtents.y : -halfExtents.y,
-                        (c & 4) != 0 ? halfExtents.z : -halfExtents.z};
-        corners[c] = m3RotateVec3(turn, local);
-    }
     if (world == NULL)
     {
         return false;
     }
-    return m3TakeCastHit(
-        CastConvexFiltered(world, center, corners, 8, 0.0f, translation, -1, false, filter),
-        hitOut);
+    return m3TakeCastHit(CastConvexFiltered(world, center, corners, 8, 0.0f, translation, filter),
+                         hitOut);
 }
 
 bool m3World_CastBoxClosest(const m3World* world, m3Pos3 center, m3Vec3 halfExtents,
@@ -660,9 +741,8 @@ WorldCastHullClosestWorker(const m3World* world, m3Pos3 base, const m3Vec3* poin
         m3Refuse(world, m3_errorInvalid);
         return false;
     }
-    return m3TakeCastHit(
-        CastConvexFiltered(world, base, points, count, 0.0f, translation, -1, false, filter),
-        hitOut);
+    return m3TakeCastHit(CastConvexFiltered(world, base, points, count, 0.0f, translation, filter),
+                         hitOut);
 }
 
 bool m3World_CastHullClosest(const m3World* world, m3Pos3 base, const m3Vec3* points, int32_t count,
@@ -679,8 +759,16 @@ m3CastResult m3CastConvexClosestEx(const m3World* worldPtr, m3Pos3 base, const m
                                    int32_t pointCount, float radius, m3Vec3 translation,
                                    int32_t ignoreBody)
 {
-    return CastConvexFiltered(worldPtr, base, points, pointCount, radius, translation, ignoreBody,
-                              true, m3DefaultQueryFilter());
+    m3ShapeCastContext ctx;
+    if (!PrepareCast(&ctx, worldPtr, base, points, pointCount, radius, translation,
+                     m3DefaultQueryFilter()))
+    {
+        m3Refuse(worldPtr, m3_errorInvalid);
+        return ctx.best;
+    }
+    ctx.ignoreBody = ignoreBody;
+    ctx.pastSensors = true; // sensors do not stop a mover
+    return ClosestOf(&ctx);
 }
 
 M3_NODISCARD static M3_NOINLINE bool
@@ -694,9 +782,8 @@ WorldCastSphereClosestWorker(const m3World* world, m3Pos3 center, float radius, 
     }
     m3ClearCastHit(hitOut);
     m3Vec3 point = {0.0f, 0.0f, 0.0f};
-    return m3TakeCastHit(
-        CastConvexFiltered(world, center, &point, 1, radius, translation, -1, false, filter),
-        hitOut);
+    return m3TakeCastHit(CastConvexFiltered(world, center, &point, 1, radius, translation, filter),
+                         hitOut);
 }
 
 bool m3World_CastSphereClosest(const m3World* world, m3Pos3 center, float radius,
@@ -720,9 +807,8 @@ WorldCastCapsuleClosestWorker(const m3World* world, m3Pos3 center, m3Vec3 point1
     }
     m3ClearCastHit(hitOut);
     m3Vec3 points[2] = {point1, point2};
-    return m3TakeCastHit(
-        CastConvexFiltered(world, center, points, 2, radius, translation, -1, false, filter),
-        hitOut);
+    return m3TakeCastHit(CastConvexFiltered(world, center, points, 2, radius, translation, filter),
+                         hitOut);
 }
 
 bool m3World_CastCapsuleClosest(const m3World* world, m3Pos3 center, m3Vec3 point1, m3Vec3 point2,
@@ -732,6 +818,91 @@ bool m3World_CastCapsuleClosest(const m3World* world, m3Pos3 center, m3Vec3 poin
     uint64_t env = m3FloatEnvEnter();
     bool result = WorldCastCapsuleClosestWorker(world, center, point1, point2, radius, translation,
                                                 filter, hitOut);
+    m3FloatEnvLeave(env);
+    return result;
+}
+
+// ------------------------------------------------------------------
+// Every hit of a sweep, by the ray's rules (src/query.c).
+// ------------------------------------------------------------------
+
+static M3_NOINLINE int32_t WorldCastSphereAllWorker(const m3World* world, m3Pos3 center,
+                                                    float radius, m3Vec3 translation,
+                                                    m3QueryFilter filter, m3CastHit* hitsOut,
+                                                    int32_t capacity)
+{
+    m3Vec3 point = {0.0f, 0.0f, 0.0f};
+    return CastConvexAll(world, center, &point, 1, radius, translation, filter, hitsOut, capacity);
+}
+
+int32_t m3World_CastSphereAll(const m3World* world, m3Pos3 center, float radius, m3Vec3 translation,
+                              m3QueryFilter filter, m3CastHit* hitsOut, int32_t capacity)
+{
+    uint64_t env = m3FloatEnvEnter();
+    int32_t result =
+        WorldCastSphereAllWorker(world, center, radius, translation, filter, hitsOut, capacity);
+    m3FloatEnvLeave(env);
+    return result;
+}
+
+static M3_NOINLINE int32_t WorldCastCapsuleAllWorker(const m3World* world, m3Pos3 center,
+                                                     m3Vec3 point1, m3Vec3 point2, float radius,
+                                                     m3Vec3 translation, m3QueryFilter filter,
+                                                     m3CastHit* hitsOut, int32_t capacity)
+{
+    m3Vec3 points[2] = {point1, point2};
+    return CastConvexAll(world, center, points, 2, radius, translation, filter, hitsOut, capacity);
+}
+
+int32_t m3World_CastCapsuleAll(const m3World* world, m3Pos3 center, m3Vec3 point1, m3Vec3 point2,
+                               float radius, m3Vec3 translation, m3QueryFilter filter,
+                               m3CastHit* hitsOut, int32_t capacity)
+{
+    uint64_t env = m3FloatEnvEnter();
+    int32_t result = WorldCastCapsuleAllWorker(world, center, point1, point2, radius, translation,
+                                               filter, hitsOut, capacity);
+    m3FloatEnvLeave(env);
+    return result;
+}
+
+static M3_NOINLINE int32_t WorldCastBoxAllWorker(const m3World* world, m3Pos3 center,
+                                                 m3Vec3 halfExtents, m3Quat rotation,
+                                                 m3Vec3 translation, m3QueryFilter filter,
+                                                 m3CastHit* hitsOut, int32_t capacity)
+{
+    m3Vec3 corners[8];
+    bool box = BoxCorners(halfExtents, rotation, corners);
+    return CastConvexAll(world, center, box ? corners : NULL, 8, 0.0f, translation, filter, hitsOut,
+                         capacity);
+}
+
+int32_t m3World_CastBoxAll(const m3World* world, m3Pos3 center, m3Vec3 halfExtents, m3Quat rotation,
+                           m3Vec3 translation, m3QueryFilter filter, m3CastHit* hitsOut,
+                           int32_t capacity)
+{
+    uint64_t env = m3FloatEnvEnter();
+    int32_t result = WorldCastBoxAllWorker(world, center, halfExtents, rotation, translation,
+                                           filter, hitsOut, capacity);
+    m3FloatEnvLeave(env);
+    return result;
+}
+
+static M3_NOINLINE int32_t WorldCastHullAllWorker(const m3World* world, m3Pos3 base,
+                                                  const m3Vec3* points, int32_t count,
+                                                  m3Vec3 translation, m3QueryFilter filter,
+                                                  m3CastHit* hitsOut, int32_t capacity)
+{
+    // One point without a skin is a ray, which the radius of zero refuses.
+    return CastConvexAll(world, base, points, count, 0.0f, translation, filter, hitsOut, capacity);
+}
+
+int32_t m3World_CastHullAll(const m3World* world, m3Pos3 base, const m3Vec3* points, int32_t count,
+                            m3Vec3 translation, m3QueryFilter filter, m3CastHit* hitsOut,
+                            int32_t capacity)
+{
+    uint64_t env = m3FloatEnvEnter();
+    int32_t result =
+        WorldCastHullAllWorker(world, base, points, count, translation, filter, hitsOut, capacity);
     m3FloatEnvLeave(env);
     return result;
 }

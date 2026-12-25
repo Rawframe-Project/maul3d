@@ -15,6 +15,18 @@ m3CastResult m3CastConvexClosestEx(const m3World* world, m3Pos3 base, const m3Ve
                                    int32_t pointCount, float radius, m3Vec3 translation,
                                    int32_t ignoreBody);
 
+// The hits of an every-hit cast: the nearest of them that fit, by fraction and
+// then shape index, and a count of all. hits may be NULL when capacity is 0.
+typedef struct m3HitList
+{
+    m3CastHit* hits;
+    int32_t capacity;
+    int32_t count; // kept, at most capacity
+    int32_t total; // every hit
+} m3HitList;
+
+void m3HitListAdd(m3HitList* list, const m3CastResult* hit);
+
 // Whether a shape's volume holds a point. A mesh and a height field are
 // surfaces and hold none; a plane holds all below it.
 M3_NODISCARD bool m3PointInShape(const m3World* world, int32_t shape, m3Pos3 point);
