@@ -93,7 +93,12 @@ Each substep, for each soft body in slot order, the step:
    substep caps its velocity again;
 2. satisfies the constraints in a fixed order and then in that order
    backwards, so that rounding cannot build up in them, then the
-   `maxDeviation` limit, the tetrahedra's volumes and the pressure;
+   `maxDeviation` limit and the tetrahedra's volumes. A body under
+   pressure takes the pressure instead, is then turned back by what its
+   constraints have turned it, since they push against each other for
+   good and would spin it up, and comes to its limit last. A turn that
+   something else gave it stays: it swings and tumbles on, where one
+   without pressure slows down;
 3. moves each anchored particle to its anchor, passing its pull to the
    body;
 4. pushes each particle out of the shapes it overlaps.
