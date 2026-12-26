@@ -672,7 +672,7 @@ typedef struct RebuildInput
     const double (*his)[3];
     const int32_t* userDatas;
     const uint32_t* masks;
-    int32_t* order;   // input indices, sorted range by range
+    int32_t* order;   // input indices, split range by range
     int32_t* scratch; // merge buffer, as long as order
     int32_t* outNodes;
     int32_t axis;
@@ -685,7 +685,16 @@ static double CentroidKey(const RebuildInput* in, int32_t input)
     return in->los[input][in->axis] + in->his[input][in->axis];
 }
 
-// Stable merge sort of order[s, e) by centroid, ties by input index.
+// Whether input a comes before b along the current axis; ties go by index, so
+// no two are the same.
+M3_NODISCARD static bool ComesBefore(const RebuildInput* in, int32_t a, int32_t b)
+{
+    double ka = CentroidKey(in, a);
+    double kb = CentroidKey(in, b);
+    return ka < kb || (ka == kb && a < b);
+}
+
+// Merge sort of order[s, e) by centroid.
 static void SortRange(RebuildInput* in, int32_t s, int32_t e)
 {
     if (e - s < 2)
@@ -699,13 +708,67 @@ static void SortRange(RebuildInput* in, int32_t s, int32_t e)
     int32_t j = m;
     for (int32_t k = s; k < e; ++k)
     {
-        bool takeRight =
-            i >= m || (j < e && (CentroidKey(in, in->order[j]) < CentroidKey(in, in->order[i]) ||
-                                 (CentroidKey(in, in->order[j]) == CentroidKey(in, in->order[i]) &&
-                                  in->order[j] < in->order[i])));
+        bool takeRight = i >= m || (j < e && ComesBefore(in, in->order[j], in->order[i]));
         in->scratch[k] = takeRight ? in->order[j++] : in->order[i++];
     }
     memcpy(in->order + s, in->scratch + s, (size_t)(e - s) * sizeof(int32_t));
+}
+
+static int32_t MiddleOfThree(const RebuildInput* in, int32_t a, int32_t b, int32_t c)
+{
+    if (ComesBefore(in, b, a))
+    {
+        int32_t swap = a;
+        a = b;
+        b = swap;
+    }
+    if (ComesBefore(in, b, c))
+    {
+        return b;
+    }
+    return ComesBefore(in, a, c) ? c : a;
+}
+
+// Puts the first half of order[s, e) by centroid before m, its middle, and the
+// rest from there on, each in any order: the halves are the sets that a sort
+// gives. Parts the range that holds m by one of its own again and again. Where
+// that does not get on, which takes centroids laid out for it, it sorts.
+static void SplitAtMiddle(RebuildInput* in, int32_t s, int32_t e)
+{
+    const int32_t few = 6;
+    const int32_t most = 64;
+    int32_t* order = in->order;
+    int32_t m = s + (e - s) / 2;
+    for (int32_t round = 0; e - s > few && round < most; ++round)
+    {
+        int32_t pivot = MiddleOfThree(in, order[s], order[s + (e - s) / 2], order[e - 1]);
+        int32_t i = s;
+        int32_t j = e - 1;
+        while (i <= j)
+        {
+            while (ComesBefore(in, order[i], pivot))
+            {
+                i += 1;
+            }
+            while (ComesBefore(in, pivot, order[j]))
+            {
+                j -= 1;
+            }
+            if (i <= j)
+            {
+                int32_t swap = order[i];
+                order[i++] = order[j];
+                order[j--] = swap;
+            }
+        }
+        if (m > j && m < i)
+        {
+            return; // the pivot is the one at m
+        }
+        s = m >= i ? i : s;
+        e = m <= j ? j + 1 : e;
+    }
+    SortRange(in, s, e);
 }
 
 // The axis along which the centroids of order[s, e) spread widest; ties
@@ -735,7 +798,7 @@ static int32_t WidestAxis(RebuildInput* in, int32_t s, int32_t e)
 }
 
 // Builds the subtree over order[s, e): one leaf, or two halves split at
-// the median of the sorted centroids. Halves differ by at most one leaf,
+// the median of the centroids. Halves differ by at most one leaf,
 // so the result satisfies the AVL rule.
 static int32_t BuildRange(m3Tree* tree, RebuildInput* in, int32_t s, int32_t e)
 {
@@ -750,7 +813,7 @@ static int32_t BuildRange(m3Tree* tree, RebuildInput* in, int32_t s, int32_t e)
         return id;
     }
     in->axis = WidestAxis(in, s, e);
-    SortRange(in, s, e);
+    SplitAtMiddle(in, s, e);
     int32_t mid = s + (e - s) / 2;
     int32_t a = BuildRange(tree, in, s, mid);
     int32_t b = BuildRange(tree, in, mid, e);
