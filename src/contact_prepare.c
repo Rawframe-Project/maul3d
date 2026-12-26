@@ -367,8 +367,9 @@ static int32_t ListContacts(m3World* world, m3ContactConstraint* constraints)
         uint64_t key = world->contacts.pairKeys[i];
         int32_t shapeA = (int32_t)(key >> 32);
         int32_t shapeB = (int32_t)(key & 0xFFFFFFFFu);
-        if (manifold->pointCount == 0 || (!AwakeDynamic(world, world->shapes.shapeBody[shapeA]) &&
-                                          !AwakeDynamic(world, world->shapes.shapeBody[shapeB])))
+        if ((!AwakeDynamic(world, world->shapes.shapeBody[shapeA]) &&
+             !AwakeDynamic(world, world->shapes.shapeBody[shapeB])) ||
+            manifold->pointCount == 0)
         {
             continue; // nothing touching, or nothing awake to move
         }

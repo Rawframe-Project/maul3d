@@ -860,9 +860,9 @@ static void FastRange(int32_t begin, int32_t end, void* context)
     for (int32_t i = begin; i < end; ++i)
     {
         if (world->bodies.bodyPool.alive[i] == 0 ||
-            world->bodies.types[i] != (uint8_t)m3_dynamicBody)
+            world->bodies.types[i] != (uint8_t)m3_dynamicBody || world->bodies.awake[i] == 0)
         {
-            continue;
+            continue; // what sleeps has not moved
         }
         m3Sweep sweep = RelativeSweep(world, i, task->com0, task->rot0, task->com0[i]);
         task->marks[i] |= MovedFast(world, i, &sweep) ? k_fast : 0;

@@ -96,9 +96,87 @@ static void IslandCouple(const m3World* world, int32_t* parent, uint8_t* forced,
     }
 }
 
+// Whether a body can wake what it touches: a dynamic one that is awake, and any
+// kinematic one, whose speed alone decides that.
+M3_NODISCARD static bool Stirs(const m3World* world, int32_t body)
+{
+    uint8_t type = world->bodies.types[body];
+    return type == (uint8_t)m3_kinematicBody ||
+           (type == (uint8_t)m3_dynamicBody && world->bodies.awake[body] != 0);
+}
+
+// Couples the bodies of every touching pair and joint: all of them, or those
+// that stir. Sensor overlap couples nothing and wakes no one. Joints couple
+// islands exactly like touching contacts, and a moving kinematic partner is a
+// wake source through a joint too.
+static void CoupleAll(const m3World* world, int32_t* parent, uint8_t* forced, bool stirring)
+{
+    for (int32_t i = 0; i < world->contacts.pairCount; ++i)
+    {
+        uint64_t key = world->contacts.pairKeys[i];
+        int32_t shapeA = (int32_t)(key >> 32);
+        int32_t shapeB = (int32_t)(key & 0xFFFFFFFFu);
+        int32_t bodyA = world->shapes.shapeBody[shapeA];
+        int32_t bodyB = world->shapes.shapeBody[shapeB];
+        if ((stirring && !Stirs(world, bodyA) && !Stirs(world, bodyB)) ||
+            world->contacts.manifolds[i].pointCount == 0 ||
+            world->shapes.shapeSensor[shapeA] != 0 || world->shapes.shapeSensor[shapeB] != 0)
+        {
+            continue;
+        }
+        IslandCouple(world, parent, forced, bodyA, bodyB);
+    }
+    int32_t maxJoint = world->joints.jointPool.maxIndex;
+    for (int32_t j = 0; j < maxJoint; ++j)
+    {
+        if (world->joints.jointPool.alive[j] == 0)
+        {
+            continue;
+        }
+        int32_t bodyA = world->joints.jointBodyA[j];
+        int32_t bodyB = world->joints.jointBodyB[j];
+        ASSERT_LIVE_BODY(world, bodyA);
+        ASSERT_LIVE_BODY(world, bodyB);
+        M3_ASSERT(bodyA != bodyB);
+        if (!stirring || Stirs(world, bodyA) || Stirs(world, bodyB))
+        {
+            IslandCouple(world, parent, forced, bodyA, bodyB);
+        }
+    }
+}
+
+// Whether an island demands of a sleeping member to wake: one that holds a
+// member awake or beside a moving kinematic body. Those islands are marked.
+M3_NODISCARD static bool MarkForced(const m3World* world, int32_t* parent, uint8_t* forced)
+{
+    int32_t maxBody = world->bodies.bodyPool.maxIndex;
+    for (int32_t i = 0; i < maxBody; ++i)
+    {
+        if (world->bodies.bodyPool.alive[i] != 0 &&
+            world->bodies.types[i] == (uint8_t)m3_dynamicBody &&
+            (world->bodies.awake[i] != 0 || forced[i] != 0))
+        {
+            forced[IslandFind(parent, i)] = 1;
+        }
+    }
+    for (int32_t i = 0; i < maxBody; ++i)
+    {
+        if (world->bodies.awake[i] == 0 && world->bodies.bodyPool.alive[i] != 0 &&
+            world->bodies.types[i] == (uint8_t)m3_dynamicBody && forced[IslandFind(parent, i)] != 0)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Build islands from the current touching pairs and wake every
 // island that contains an awake member or a moving kinematic
 // neighbor. Returns the parent array (scratch-allocated).
+//
+// What sleeps far from all that is awake is not coupled at all: its islands
+// matter only once one of them wakes, and nothing reads them before. So the
+// pairs that stir come first, and all of them only when one reaches a sleeper.
 int32_t* m3IslandWakePass(m3World* world)
 {
     int32_t maxBody = world->bodies.bodyPool.maxIndex;
@@ -114,53 +192,13 @@ int32_t* m3IslandWakePass(m3World* world)
         parent[i] = i;
         forced[i] = 0;
     }
-    for (int32_t i = 0; i < world->contacts.pairCount; ++i)
+    CoupleAll(world, parent, forced, true);
+    if (!MarkForced(world, parent, forced))
     {
-        if (world->contacts.manifolds[i].pointCount == 0)
-        {
-            continue;
-        }
-        uint64_t key = world->contacts.pairKeys[i];
-        int32_t shapeA = (int32_t)(key >> 32);
-        int32_t shapeB = (int32_t)(key & 0xFFFFFFFFu);
-        if (world->shapes.shapeSensor[shapeA] != 0 || world->shapes.shapeSensor[shapeB] != 0)
-        {
-            continue; // sensor overlap couples nothing and wakes no one
-        }
-        int32_t bodyA = world->shapes.shapeBody[shapeA];
-        int32_t bodyB = world->shapes.shapeBody[shapeB];
-        IslandCouple(world, parent, forced, bodyA, bodyB);
+        return parent;
     }
-    // Joints couple islands exactly like touching contacts, and a
-    // moving kinematic partner is a wake source through a joint too.
-    int32_t maxJoint = world->joints.jointPool.maxIndex;
-    for (int32_t j = 0; j < maxJoint; ++j)
-    {
-        if (world->joints.jointPool.alive[j] == 0)
-        {
-            continue;
-        }
-        int32_t bodyA = world->joints.jointBodyA[j];
-        int32_t bodyB = world->joints.jointBodyB[j];
-        ASSERT_LIVE_BODY(world, bodyA);
-        ASSERT_LIVE_BODY(world, bodyB);
-        M3_ASSERT(bodyA != bodyB);
-        IslandCouple(world, parent, forced, bodyA, bodyB);
-    }
-
-    // Aggregate: does any island member demand wakefulness?
-    for (int32_t i = 0; i < maxBody; ++i)
-    {
-        if (world->bodies.bodyPool.alive[i] == 0 ||
-            world->bodies.types[i] != (uint8_t)m3_dynamicBody)
-        {
-            continue;
-        }
-        if (world->bodies.awake[i] != 0 || forced[i] != 0)
-        {
-            forced[IslandFind(parent, i)] = 1;
-        }
-    }
+    CoupleAll(world, parent, forced, false);
+    (void)MarkForced(world, parent, forced);
     for (int32_t i = 0; i < maxBody; ++i)
     {
         if (world->bodies.bodyPool.alive[i] == 0 ||

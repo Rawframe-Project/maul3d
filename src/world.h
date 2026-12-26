@@ -37,9 +37,9 @@ void m3AppendJointBreakEvent(m3World* world, m3JointId joint);
 void m3ResetStepEvents(m3World* world);
 
 // The step's contact begin and end events: a merge walk of the old and
-// new pair lists, both sorted, so events come out in pair order.
-void m3EmitContactEvents(m3World* world, const uint64_t* oldKeys, const m3Manifold* oldManifolds,
-                         int32_t oldCount);
+// new pair lists, both sorted, or a walk of what turned where they are the
+// same, so events come out in pair order.
+void m3EmitContactEvents(m3World* world, const m3OldContacts* old);
 
 // One move event per mover, in the movers' ascending order.
 void m3EmitMoveEvents(m3World* world, const int32_t* movers, int32_t moverCount);

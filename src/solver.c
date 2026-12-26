@@ -140,31 +140,53 @@ typedef struct m3StepScratch
     float invH;
 } m3StepScratch;
 
+static void SwapManifolds(m3Contacts* contacts)
+{
+    m3Manifold* manifolds = contacts->manifolds;
+    m3FullTest* tests = contacts->tests;
+    contacts->manifolds = contacts->stashManifolds;
+    contacts->tests = contacts->stashTests;
+    contacts->stashManifolds = manifolds;
+    contacts->stashTests = tests;
+}
+
 // Puts the previous pairs, manifolds and tests aside before the pair scan writes
 // new ones: the two sets of arrays change places, so nothing is copied. The
 // warm-start carry and the event walk read what was put aside; the scan and the
 // contact update write every entry anew that the step then reads.
-static int32_t StashPairs(m3World* world)
+static m3OldContacts StashPairs(m3World* world)
 {
     m3Contacts* contacts = &world->contacts;
     uint64_t* keys = contacts->pairKeys;
-    m3Manifold* manifolds = contacts->manifolds;
-    m3FullTest* tests = contacts->tests;
     contacts->pairKeys = contacts->stashPairKeys;
-    contacts->manifolds = contacts->stashManifolds;
-    contacts->tests = contacts->stashTests;
     contacts->stashPairKeys = keys;
-    contacts->stashManifolds = manifolds;
-    contacts->stashTests = tests;
-    return contacts->pairCount;
+    SwapManifolds(contacts);
+    return (m3OldContacts){keys, contacts->stashManifolds, contacts->pairCount, NULL};
+}
+
+// Where the step found the pairs it had, their manifolds go back to their
+// places: what sleeps, which is most of a large world, is then left alone and
+// not copied. False on a short scratch.
+M3_NODISCARD static bool KeepPlaces(m3World* world, m3OldContacts* old)
+{
+    m3Contacts* contacts = &world->contacts;
+    int32_t pairs = contacts->pairCount;
+    if (pairs == 0 || pairs != old->count ||
+        memcmp(contacts->pairKeys, old->keys, (size_t)pairs * sizeof(uint64_t)) != 0)
+    {
+        return true;
+    }
+    SwapManifolds(contacts);
+    old->manifolds = contacts->manifolds;
+    old->turned = (uint8_t*)m3StackAlloc(&world->scratch, pairs);
+    return old->turned != NULL;
 }
 
 // Empties the step's event streams and emits the contact changes.
-static void StartEvents(m3World* world, const uint64_t* oldKeys, const m3Manifold* oldManifolds,
-                        int32_t oldCount)
+static void StartEvents(m3World* world, const m3OldContacts* old)
 {
     m3ResetStepEvents(world);
-    m3EmitContactEvents(world, oldKeys, oldManifolds, oldCount);
+    m3EmitContactEvents(world, old);
 }
 
 static void* ScratchArray(m3World* world, int32_t count, int32_t elementSize)
@@ -531,7 +553,7 @@ static void FinishMoves(m3World* world, const m3StepScratch* s, m3Profile* prof)
 
 // The step's pairs and their manifolds, which take over the impulses of the
 // ones stashed. False on a short scratch.
-M3_NODISCARD static bool FindContacts(m3World* world, int32_t oldCount, float dt, m3Profile* prof)
+M3_NODISCARD static bool FindContacts(m3World* world, m3OldContacts* old, float dt, m3Profile* prof)
 {
     double t0 = m3NowMs();
     if (!m3UpdatePairs(world)) // a full table keeps the lowest keys
@@ -541,8 +563,7 @@ M3_NODISCARD static bool FindContacts(m3World* world, int32_t oldCount, float dt
     prof->broadphase = (float)(m3NowMs() - t0);
     t0 = m3NowMs();
     m3StackReset(&world->scratch); // what the pair update took is spent
-    bool found = m3UpdateContacts(world, world->contacts.stashPairKeys,
-                                  world->contacts.stashManifolds, oldCount, dt) == m3_success;
+    bool found = KeepPlaces(world, old) && m3UpdateContacts(world, old, dt) == m3_success;
     prof->narrowphase = (float)(m3NowMs() - t0);
     return found;
 }
@@ -556,9 +577,7 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
     double tStep = m3NowMs();
 
     m3StackReset(&world->scratch);
-    int32_t oldCount = StashPairs(world);
-    const uint64_t* oldKeys = world->contacts.stashPairKeys;
-    const m3Manifold* oldManifolds = world->contacts.stashManifolds;
+    m3OldContacts old = StashPairs(world);
 
     // Vehicle suspension impulses land first, so the narrow phase and the
     // solver see the sprung chassis the way they see gravity.
@@ -566,13 +585,13 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
     m3VehicleApplySuspension(world, dt);
     prof.vehicles = (float)(m3NowMs() - t0);
 
-    if (!FindContacts(world, oldCount, dt, &prof))
+    if (!FindContacts(world, &old, dt, &prof))
     {
         return ScratchRanShort();
     }
 
     t0 = m3NowMs();
-    StartEvents(world, oldKeys, oldManifolds, oldCount);
+    StartEvents(world, &old);
     prof.events = (float)(m3NowMs() - t0);
 
     t0 = m3NowMs();

@@ -12,13 +12,15 @@
 // the static floor, a static mesh repainted, a floor shape added into a
 // sleeping box, two touching sleeping boxes let collide (a new pair of
 // two still bodies that no change to either announces), the floor moved,
-// and a push.
+// and a push. And a contact that comes and goes while the pairs stay the same
+// is reported in the step it does.
 
 #include "helpers.h"
 #include "test_harness.h"
 #include "world_internal.h"
 
 #include <stdio.h>
+#include <string.h>
 
 typedef struct Pile
 {
@@ -268,9 +270,76 @@ static void TestStillPairsKeepTheirBits(void)
     m3DestroyWorld(kept.world);
 }
 
+// Whether a body has a contact with a point.
+static bool Touches(const m3World* world, int32_t body)
+{
+    const m3Contacts* contacts = &world->contacts;
+    const int32_t* bodies = world->shapes.shapeBody;
+    for (int32_t k = 0; k < contacts->pairCount; ++k)
+    {
+        uint64_t key = contacts->pairKeys[k];
+        if ((bodies[key >> 32] == body || bodies[key & 0xFFFFFFFFu] == body) &&
+            contacts->manifolds[k].pointCount > 0)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A ball goes up and down over the floor beside the sleeping pile, a little too
+// little to leave the pair list and a little too much to keep its contact. The
+// list stays the same for long, so that the manifolds stay in their places, and
+// each step still reports what began and what ended.
+static void TestContactsTurnInAStillList(void)
+{
+    Pile pile = BuildPile();
+    m3World* world = pile.world;
+    while (m3World_GetCounters(world).awakeCount > 0 && world->stepCount < 3000)
+    {
+        Step(world, 1);
+    }
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.type = m3_dynamicBody;
+    bd.position = (m3Pos3){-15.0, 0.515, 0.0};
+    bd.gravityScale = 0.0f;
+    m3BodyId ball = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3Sphere sphere = {{0.0f, 0.0f, 0.0f}, 0.5f};
+    NewSphereShape(world, ball, &sd, &sphere);
+    int32_t begun = 0;
+    int32_t ended = 0;
+    int32_t sameList = 0;
+    bool touched = false;
+    bool told = true;
+    for (int32_t i = 0; i < 80; ++i)
+    {
+        m3Body_SetLinearVelocity(world, ball, (m3Vec3){0.0f, i / 4 % 2 == 0 ? 0.12f : -0.12f, 0});
+        Step(world, 1);
+        const m3Contacts* contacts = &world->contacts;
+        bool touches = Touches(world, (int32_t)ball.index1 - 1);
+        m3ContactEvents events = m3World_GetContactEvents(world);
+        int32_t begins = touches && !touched;
+        int32_t ends = touched && !touches;
+        told = told && events.beginCount == begins && events.endCount == ends;
+        begun += events.beginCount;
+        ended += events.endCount;
+        sameList +=
+            contacts->pairCount > 0 && memcmp(contacts->pairKeys, contacts->stashPairKeys,
+                                              (size_t)contacts->pairCount * sizeof(uint64_t)) == 0;
+        touched = touches;
+    }
+    CHECK(told, "every step reports the contacts that began and ended in it, and no other");
+    CHECK(begun >= 8 && ended >= 8, "the ball's contact comes and goes");
+    CHECK(sameList >= 70, "while the pairs stay the same");
+    CHECK(m3World_GetCounters(world).awakeCount == 1, "and the pile sleeps on");
+    m3DestroyWorld(world);
+}
+
 int main(void)
 {
     TestStillPairsKeepTheirBits();
+    TestContactsTurnInAStillList();
     if (s_failures == 0)
     {
         printf("test_still_pairs: all checks passed\n");
