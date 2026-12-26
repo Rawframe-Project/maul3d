@@ -348,7 +348,8 @@ static int32_t LostBalls(const m3World* world, const m3BodyId* bodies, int32_t c
 
 // Enough bodies that the passes over all movers and all contacts are shared: a
 // carpet of 900 rolling balls and sliding boxes on a floor of tiles, which
-// leave their boxes in the tree at different steps.
+// leave their boxes in the tree at different steps. A tile has more of them
+// than one shape's room among the candidates.
 static uint64_t RunCarpet(bool shared, int32_t* contactsOut, int32_t* lostOut)
 {
     static m3BodyId bodies[900];
@@ -374,9 +375,13 @@ static uint64_t RunCarpet(bool shared, int32_t* contactsOut, int32_t* lostOut)
     for (int32_t i = 0; i < 900; ++i)
     {
         int32_t row = i / 30;
-        bd.position = (m3Pos3){1.7 * (double)(i % 30), 0.42, 1.7 * (double)row};
+        bd.position = (m3Pos3){1.7 * (double)(i % 30), 0.4, 1.7 * (double)row};
         float vx = (float)RandRange(&rng, -14.0, 14.0);
         bd.linearVelocity = (m3Vec3){vx, 0.0f, (float)RandRange(&rng, -14.0, 14.0)};
+        if (i % 7 == 0)
+        {
+            bd.linearVelocity = (m3Vec3){0.0f, 0.0f, 0.0f};
+        }
         m3BodyId body = NewBody(world, &bd);
         bodies[i] = body;
         if (i % 2 == 0)

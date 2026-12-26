@@ -55,7 +55,7 @@ static void TestSortKeys(void)
     int32_t wrong = 0;
     for (int32_t round = 0; round < 40; ++round)
     {
-        int32_t count = round < 4 ? round : KEY_COUNT - 37 * round;
+        int32_t count = round < 20 ? 3 * round : KEY_COUNT - 37 * round;
         for (int32_t i = 0; i < count; ++i)
         {
             uint64_t r = NextKey();
@@ -84,9 +84,38 @@ static void TestSortKeys(void)
     CHECK(wrong == 0, "both sorts order keys as libc's sort does");
 }
 
+// Keys that lie in ascending runs, one to six of them, which are merged up to
+// four; the last run is one key alone every other time.
+static void TestSortRuns(void)
+{
+    static uint64_t keys[KEY_COUNT];
+    int32_t wrong = 0;
+    for (int32_t round = 0; round < 48; ++round)
+    {
+        int32_t runs = 1 + round % 6;
+        int32_t count = 60 + 61 * round;
+        int32_t from = 0;
+        for (int32_t r = 0; r < runs; ++r)
+        {
+            int32_t last = round % 2 != 0 ? count - 1 : count;
+            int32_t end = r == runs - 1 ? count : last * (r + 1) / runs;
+            uint64_t key = NextKey() % 900u;
+            for (int32_t i = from; i < end; ++i)
+            {
+                keys[i] = key;
+                key += NextKey() % 3u; // repeats, too
+            }
+            from = end;
+        }
+        wrong += SortsAsLibcDoes(keys, count) ? 0 : 1;
+    }
+    CHECK(wrong == 0, "and merge runs to the same order");
+}
+
 int main(void)
 {
     TestSortKeys();
+    TestSortRuns();
     if (s_failures == 0)
     {
         printf("test_key_sort: all checks passed\n");

@@ -35,25 +35,6 @@
 
 #include <string.h>
 
-// Begin-of-step centers of mass and rotations: the sweeps the continuous
-// pass needs.
-static void CaptureSweepStarts(const m3World* world, m3Pos3* com0, m3Quat* rot0)
-{
-    int32_t sweepMax = world->bodies.bodyPool.maxIndex;
-    for (int32_t i = 0; i < sweepMax; ++i)
-    {
-        if (world->bodies.bodyPool.alive[i] == 0)
-        {
-            continue;
-        }
-        m3Vec3 rlc = m3RotateVec3(world->bodies.transforms[i].q, world->bodies.localCenters[i]);
-        com0[i].x = world->bodies.transforms[i].p.x + (double)rlc.x;
-        com0[i].y = world->bodies.transforms[i].p.y + (double)rlc.y;
-        com0[i].z = world->bodies.transforms[i].p.z + (double)rlc.z;
-        rot0[i] = world->bodies.transforms[i].q;
-    }
-}
-
 // The gust's phase advances last in a step: rigid bodies and soft
 // particles were blown toward the same gust this step, and
 // m3World_GetWindVelocity reads the one the next step blows toward.
@@ -188,6 +169,36 @@ static void* ScratchArray(m3World* world, int32_t count, int32_t elementSize)
     return m3StackAlloc(&world->scratch, count > 0 ? count * elementSize : elementSize);
 }
 
+typedef struct BeginTask
+{
+    const m3World* world;
+    m3StepScratch* s;
+} BeginTask;
+
+// Begin-of-step centers of mass and rotations, the sweeps the continuous pass
+// needs, and drifts of zero.
+static void BeginRange(int32_t begin, int32_t end, void* context)
+{
+    const BeginTask* task = (const BeginTask*)context;
+    const m3Bodies* bodies = &task->world->bodies;
+    m3StepScratch* s = task->s;
+    for (int32_t i = begin; i < end; ++i)
+    {
+        s->deltaPos[i] = (m3Vec3){0.0f, 0.0f, 0.0f};
+        s->deltaRot[i] = m3MakeIdentityQuat();
+        if (bodies->bodyPool.alive[i] == 0)
+        {
+            continue;
+        }
+        const m3Transform* xf = &bodies->transforms[i];
+        m3Vec3 rlc = m3RotateVec3(xf->q, bodies->localCenters[i]);
+        s->com0[i].x = xf->p.x + (double)rlc.x;
+        s->com0[i].y = xf->p.y + (double)rlc.y;
+        s->com0[i].z = xf->p.z + (double)rlc.z;
+        s->rot0[i] = xf->q;
+    }
+}
+
 // The sweep starts, the island wake pass (a sleeping body touched by an
 // awake one joins this step) and the per-body drift accumulators. Returns
 // false on a short scratch, which the world's sizing rules out.
@@ -196,11 +207,22 @@ M3_NODISCARD static bool BeginStep(m3World* world, m3StepScratch* s)
     int32_t maxBody = world->bodies.bodyPool.maxIndex;
     s->com0 = (m3Pos3*)ScratchArray(world, maxBody, (int32_t)sizeof(m3Pos3));
     s->rot0 = (m3Quat*)ScratchArray(world, maxBody, (int32_t)sizeof(m3Quat));
-    if (s->com0 == NULL || s->rot0 == NULL)
+    s->deltaPos = (m3Vec3*)ScratchArray(world, maxBody, (int32_t)sizeof(m3Vec3));
+    s->deltaRot = (m3Quat*)ScratchArray(world, maxBody, (int32_t)sizeof(m3Quat));
+    if (s->com0 == NULL || s->rot0 == NULL || s->deltaPos == NULL || s->deltaRot == NULL)
     {
         return false; // unreachable at m3StepScratchBytes; a backstop
     }
-    CaptureSweepStarts(world, s->com0, s->rot0);
+    BeginTask task = {world, s};
+    const int32_t least = 512;
+    if (world->enqueueTask != NULL && maxBody > 2 * least)
+    {
+        m3RunTasks(world, BeginRange, &task, maxBody, least);
+    }
+    else
+    {
+        BeginRange(0, maxBody, &task);
+    }
     s->islandParent = m3IslandWakePass(world);
     if (s->islandParent == NULL)
     {
@@ -210,18 +232,7 @@ M3_NODISCARD static bool BeginStep(m3World* world, m3StepScratch* s)
         world,
         world->contacts.pairCount + m3FurtherRoom(&world->contacts, world->contacts.pairCount),
         (int32_t)sizeof(m3ContactConstraint));
-    s->deltaPos = (m3Vec3*)ScratchArray(world, maxBody, (int32_t)sizeof(m3Vec3));
-    s->deltaRot = (m3Quat*)ScratchArray(world, maxBody, (int32_t)sizeof(m3Quat));
-    if (s->contacts.constraints == NULL || s->deltaPos == NULL || s->deltaRot == NULL)
-    {
-        return false;
-    }
-    for (int32_t i = 0; i < maxBody; ++i)
-    {
-        s->deltaPos[i] = (m3Vec3){0.0f, 0.0f, 0.0f};
-        s->deltaRot[i] = m3MakeIdentityQuat();
-    }
-    return true;
+    return s->contacts.constraints != NULL;
 }
 
 // Contact and joint constraints, the graph coloring, the mover list and
