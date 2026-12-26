@@ -217,8 +217,8 @@ since it gusts. A drag of 0, the default, leaves rigid bodies alone.
 
 ## Sleep
 
-A body at rest falls asleep and costs nothing until something wakes
-it ([determinism](determinism.md#the-step)). `m3Body_EnableSleep`
+A body at rest falls asleep and costs next to nothing until something
+wakes it ([determinism](determinism.md#the-step)). `m3Body_EnableSleep`
 keeps one body awake, `m3Body_SetSleepThreshold` changes its resting
 speed, and `m3Body_SetAwake` wakes it or puts it to sleep at once with
 its velocities zeroed. Only a dynamic body sleeps: a static or kinematic

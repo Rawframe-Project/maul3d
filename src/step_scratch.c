@@ -42,7 +42,8 @@ int64_t m3StepScratchBytes(const m3World* world)
         2 * m3StackBytes(bodies, (int64_t)sizeof(float));   // buoyancy drag
     int64_t pairUpdate =
         m3PairUpdateScratchBytes(world->shapes.shapeCapacity, world->contacts.pairCapacity);
-    int64_t contactUpdate = m3ContactUpdateScratchBytes(pairs);
+    int64_t contactUpdate = m3StackBytes(pairs, 1) + // what turned
+                            m3ContactUpdateScratchBytes(pairs);
     int64_t updates = contactUpdate > pairUpdate ? contactUpdate : pairUpdate;
     return solve > updates ? solve : updates;
 }

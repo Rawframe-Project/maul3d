@@ -53,9 +53,7 @@ typedef struct Ways
 typedef struct PairPass
 {
     m3World* world;
-    const uint64_t* oldKeys;
-    const m3Manifold* oldManifolds;
-    int32_t oldCount;
+    const m3OldContacts* old;
     m3Manifold* found; // NULL in a world without ground in many pieces
     uint8_t* foundCounts;
     float dt;
@@ -71,7 +69,7 @@ static Ways OldWays(const PairPass* pass, uint64_t key, int32_t old)
     {
         return ways;
     }
-    ways.way[ways.count++] = (m3Manifold*)&pass->oldManifolds[old];
+    ways.way[ways.count++] = (m3Manifold*)&pass->old->manifolds[old];
     const m3Contacts* contacts = &pass->world->contacts;
     for (int32_t from = m3FirstFurther(contacts, key);
          from < contacts->furtherCount && contacts->furtherKeys[from] == key &&
@@ -246,6 +244,10 @@ M3_NODISCARD static bool PairStill(const m3World* world, int32_t shapeA, int32_t
     return still;
 }
 
+// Whether kept manifolds have the bits a rebuild gives, checked in every
+// build with assertions; Release builds compile the check out, and the
+// helpers with it.
+#ifndef NDEBUG
 // Whether two objects hold the same bytes: the same bits, a negative
 // zero told from a positive one.
 M3_NODISCARD static bool SameBytes(const void* a, const void* b, size_t size)
@@ -262,10 +264,6 @@ M3_NODISCARD static bool SameBytes(const void* a, const void* b, size_t size)
     return true;
 }
 
-// Whether kept manifolds have the bits a rebuild gives, checked in every
-// build with assertions; Release builds compile the check out, and the
-// helper with it.
-#ifndef NDEBUG
 M3_NODISCARD static bool KeptAsRenewed(m3World* world, int32_t shapeA, int32_t shapeB,
                                        const Ways* kept, m3FullTest test)
 {
@@ -305,21 +303,31 @@ static void UpdateOnly(const PairPass* pass, int32_t pair, uint64_t key, int32_t
     int32_t shapeB = (int32_t)(key & 0xFFFFFFFFu);
     Ways previous;
     previous.count = old >= 0 ? 1 : 0;
-    previous.way[0] = old >= 0 ? (m3Manifold*)&pass->oldManifolds[old] : NULL;
+    previous.way[0] = old >= 0 ? (m3Manifold*)&pass->old->manifolds[old] : NULL;
     m3FullTest* test = &world->contacts.tests[pair];
-    if (old >= 0)
-    {
-        *test = world->contacts.stashTests[old];
-    }
-    else
+    if (old < 0)
     {
         memset(test, 0, sizeof(*test));
+    }
+    else if (pass->old->turned == NULL)
+    {
+        *test = world->contacts.stashTests[old];
     }
     if (old >= 0 && BodiesStill(world, shapeA, shapeB) && AllCarried(previous.way[0]))
     {
         ASSERT_RENEWED(world, shapeA, shapeB, &previous, *test);
-        world->contacts.manifolds[pair] = *previous.way[0];
+        if (pass->old->turned == NULL)
+        {
+            world->contacts.manifolds[pair] = *previous.way[0];
+        }
         return;
+    }
+    m3Manifold last;
+    if (old >= 0 && pass->old->turned != NULL)
+    {
+        // The new manifold is written where the last one lies.
+        last = *previous.way[0];
+        previous.way[0] = &last;
     }
     world->contacts.manifolds[pair] = Renew(world, shapeA, shapeB, &previous, test);
 }
@@ -347,7 +355,10 @@ static void UpdatePair(const PairPass* pass, int32_t pair, uint64_t key, int32_t
     if (PairStill(world, shapeA, shapeB, &previous))
     {
         ASSERT_REBUILT(world, shapeA, shapeB, &previous);
-        world->contacts.manifolds[pair] = *previous.way[0];
+        if (pass->old->turned == NULL)
+        {
+            world->contacts.manifolds[pair] = *previous.way[0];
+        }
         for (int32_t w = 1; w < previous.count; ++w)
         {
             further.manifolds[further.count++] = *previous.way[w];
@@ -355,9 +366,44 @@ static void UpdatePair(const PairPass* pass, int32_t pair, uint64_t key, int32_t
     }
     else
     {
+        m3Manifold last;
+        if (previous.count > 0 && pass->old->turned != NULL)
+        {
+            // The new manifold is written where the last one lies.
+            last = *previous.way[0];
+            previous.way[0] = &last;
+        }
         world->contacts.manifolds[pair] = Rebuild(world, shapeA, shapeB, &previous, &further);
     }
     pass->foundCounts[pair] = (uint8_t)further.count;
+}
+
+static void UpdateOne(const PairPass* pass, int32_t pair, uint64_t key, int32_t old)
+{
+    if (pass->found == NULL)
+    {
+        UpdateOnly(pass, pair, key, old);
+    }
+    else
+    {
+        UpdatePair(pass, pair, key, old);
+    }
+}
+
+// The pairs of a list that is the last step's: each keeps its place, and what
+// is still there is not even copied.
+static void RenewInPlace(const PairPass* pass, int32_t begin, int32_t end)
+{
+    const m3Contacts* contacts = &pass->world->contacts;
+    for (int32_t i = begin; i < end; ++i)
+    {
+        bool touched = contacts->manifolds[i].pointCount > 0;
+        UpdateOne(pass, i, contacts->pairKeys[i], i);
+        bool touches = contacts->manifolds[i].pointCount > 0;
+        pass->old->turned[i] = (uint8_t)(touches == touched ? m3_turnNone
+                                         : touches          ? m3_turnBegan
+                                                            : m3_turnEnded);
+    }
 }
 
 // Collects the further manifolds in pair order. When their table is full, or
@@ -387,6 +433,19 @@ static void GatherFurther(const PairPass* pass)
     m3FurtherClear(pass->world, count, before);
 }
 
+// Whether two poses are the same bits.
+M3_NODISCARD static bool SamePose(const m3Transform* a, const m3Transform* b)
+{
+    uint64_t x[5];
+    uint64_t y[5];
+    _Static_assert(sizeof(a->p) + sizeof(a->q) == sizeof(x), "a pose is five words");
+    memcpy(x, &a->p, sizeof(a->p));
+    memcpy(x + 3, &a->q, sizeof(a->q));
+    memcpy(y, &b->p, sizeof(b->p));
+    memcpy(y + 3, &b->q, sizeof(b->q));
+    return ((x[0] ^ y[0]) | (x[1] ^ y[1]) | (x[2] ^ y[2]) | (x[3] ^ y[3]) | (x[4] ^ y[4])) == 0;
+}
+
 // Before the pairs, serially: each body's run of passes still at one
 // pose. A static or sleeping body at the same pose bits as at the last
 // pass extends its run; any other body restarts it at this pose.
@@ -396,16 +455,15 @@ static void UpdateStillness(m3World* world)
     for (int32_t i = 0; i < b->bodyPool.maxIndex; ++i)
     {
         bool resting = b->types[i] == (uint8_t)m3_staticBody || b->awake[i] == 0;
-        m3Transform pose = b->transforms[i];
-        if (resting && SameBytes(&pose.p, &b->stillPose[i].p, sizeof(pose.p)) &&
-            SameBytes(&pose.q, &b->stillPose[i].q, sizeof(pose.q)))
+        const m3Transform* pose = &b->transforms[i];
+        if (resting && SamePose(pose, &b->stillPose[i]))
         {
             b->stillPasses[i] = (uint8_t)(b->stillPasses[i] < 2 ? b->stillPasses[i] + 1 : 2);
         }
         else
         {
             b->stillPasses[i] = 0;
-            b->stillPose[i] = pose;
+            b->stillPose[i] = *pose;
         }
     }
 }
@@ -416,24 +474,22 @@ static void ContactTask(int32_t startIndex, int32_t endIndex, void* taskContext)
 {
     const PairPass* pass = (const PairPass*)taskContext;
     const uint64_t* keys = pass->world->contacts.pairKeys;
+    if (pass->old->turned != NULL)
+    {
+        RenewInPlace(pass, startIndex, endIndex);
+        return;
+    }
     // Both lists are in key order, so one walks along the other.
-    int32_t at =
-        startIndex < endIndex ? FirstOld(pass->oldKeys, pass->oldCount, keys[startIndex]) : 0;
+    const uint64_t* oldKeys = pass->old->keys;
+    int32_t oldCount = pass->old->count;
+    int32_t at = startIndex < endIndex ? FirstOld(oldKeys, oldCount, keys[startIndex]) : 0;
     for (int32_t i = startIndex; i < endIndex; ++i)
     {
-        while (at < pass->oldCount && pass->oldKeys[at] < keys[i])
+        while (at < oldCount && oldKeys[at] < keys[i])
         {
             at += 1;
         }
-        int32_t old = at < pass->oldCount && pass->oldKeys[at] == keys[i] ? at : -1;
-        if (pass->found == NULL)
-        {
-            UpdateOnly(pass, i, keys[i], old);
-        }
-        else
-        {
-            UpdatePair(pass, i, keys[i], old);
-        }
+        UpdateOne(pass, i, keys[i], at < oldCount && oldKeys[at] == keys[i] ? at : -1);
     }
 }
 
@@ -443,12 +499,11 @@ int64_t m3ContactUpdateScratchBytes(int64_t pairs)
            m3StackBytes(pairs, 1);
 }
 
-m3Result m3UpdateContacts(m3World* world, const uint64_t* oldKeys, const m3Manifold* oldManifolds,
-                          int32_t oldCount, float dt)
+m3Result m3UpdateContacts(m3World* world, const m3OldContacts* old, float dt)
 {
     UpdateStillness(world);
     int32_t pairs = world->contacts.pairCount;
-    PairPass pass = {world, oldKeys, oldManifolds, oldCount, NULL, NULL, dt};
+    PairPass pass = {world, old, NULL, NULL, dt};
     if (world->contacts.furtherKeys != NULL)
     {
         pass.found =

@@ -248,16 +248,26 @@ static void EmitPairChange(m3World* world, uint64_t key, bool began)
 
 // Serial, after the parallel narrow phase, so events append in pair
 // order.
-void m3EmitContactEvents(m3World* world, const uint64_t* oldKeys, const m3Manifold* oldManifolds,
-                         int32_t oldCount)
+void m3EmitContactEvents(m3World* world, const m3OldContacts* old)
 {
+    if (old->turned != NULL)
+    {
+        for (int32_t i = 0; i < old->count; ++i)
+        {
+            if (old->turned[i] != m3_turnNone)
+            {
+                EmitPairChange(world, world->contacts.pairKeys[i], old->turned[i] == m3_turnBegan);
+            }
+        }
+        return;
+    }
     int32_t iNew = 0;
     int32_t iOld = 0;
-    while (iNew < world->contacts.pairCount || iOld < oldCount)
+    while (iNew < world->contacts.pairCount || iOld < old->count)
     {
         uint64_t keyNew =
             iNew < world->contacts.pairCount ? world->contacts.pairKeys[iNew] : UINT64_MAX;
-        uint64_t keyOld = iOld < oldCount ? oldKeys[iOld] : UINT64_MAX;
+        uint64_t keyOld = iOld < old->count ? old->keys[iOld] : UINT64_MAX;
         uint64_t key = keyNew < keyOld ? keyNew : keyOld;
         bool touchNew = false;
         bool touchOld = false;
@@ -268,7 +278,7 @@ void m3EmitContactEvents(m3World* world, const uint64_t* oldKeys, const m3Manifo
         }
         if (keyOld == key)
         {
-            touchOld = oldManifolds[iOld].pointCount > 0;
+            touchOld = old->manifolds[iOld].pointCount > 0;
             iOld += 1;
         }
         if (touchNew != touchOld)

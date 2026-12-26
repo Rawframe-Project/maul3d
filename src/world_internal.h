@@ -791,6 +791,26 @@ typedef struct m3Broadphase
     uint8_t candidatesFresh;
 } m3Broadphase;
 
+// Whether a pair whose list went on began or ceased to touch in a step.
+typedef enum m3Turn
+{
+    m3_turnNone,
+    m3_turnBegan,
+    m3_turnEnded,
+} m3Turn;
+
+// The last step's contacts, as the narrow phase and the event walk read them.
+// When the step found the same pairs again the manifolds and tests stay in
+// their places, turned is not NULL, and the narrow phase writes an m3Turn a
+// pair there: the manifolds are then no longer the last step's.
+typedef struct m3OldContacts
+{
+    const uint64_t* keys; // ascending
+    const m3Manifold* manifolds;
+    int32_t count;
+    uint8_t* turned;
+} m3OldContacts;
+
 // Contacts: candidate pairs in ascending key order and their manifolds
 // (warm-start impulses live here, so this is snapshot state), last
 // step's pairs for the impulse carry, the cold-pair harvest, and the
@@ -801,9 +821,10 @@ typedef struct m3Contacts
     // manifolds (persistent: warm-start impulses live here and ride
     // the snapshot).
     uint64_t* pairKeys;
-    // The previous step's pairs and manifolds, copied here before the
+    // The previous step's pairs and manifolds, put here before the
     // scan overwrites them so the narrowphase can carry warm-start
-    // impulses. Sized to the pair capacity once at creation, so a step
+    // impulses. The manifolds and tests go back to their places when the
+    // scan finds the same pairs again. Sized to the pair capacity once at creation, so a step
     // never allocates. Scratch only: never snapshotted or hashed.
     uint64_t* stashPairKeys;
     m3Manifold* stashManifolds;

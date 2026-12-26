@@ -9,10 +9,8 @@
 #include "world_internal.h"
 
 // Rebuilds the manifolds of the current pairs in pair order, carrying warm-start impulses forward
-// by feature id from the PREVIOUS step's stash (the caller copies keys and manifolds to step
-// scratch BEFORE m3UpdatePairs overwrites them; oldKeys are sorted).
-m3Result m3UpdateContacts(m3World* world, const uint64_t* oldKeys, const m3Manifold* oldManifolds,
-                          int32_t oldCount, float dt);
+// by feature id from those of the last step.
+m3Result m3UpdateContacts(m3World* world, const m3OldContacts* old, float dt);
 
 // The scratch m3UpdateContacts takes, for m3StepScratchBytes.
 int64_t m3ContactUpdateScratchBytes(int64_t pairs);

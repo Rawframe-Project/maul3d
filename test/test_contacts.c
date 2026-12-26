@@ -107,8 +107,9 @@ static void TestWarmStartCarry(void)
     m3Sphere sphere = {{0.0f, 0.0f, 0.0f}, 0.5f};
     NewSphereShape(world, ball, &sd, &sphere);
 
+    m3OldContacts old = {NULL, NULL, 0, NULL};
     CHECK(m3UpdatePairs(w), "the pairs are found");
-    CHECK(m3UpdateContacts(w, NULL, NULL, 0, 1.0f / 60.0f) == m3_success, "first contact build");
+    CHECK(m3UpdateContacts(w, &old, 1.0f / 60.0f) == m3_success, "first contact build");
     CHECK(w->contacts.pairCount == 1 && w->contacts.manifolds[0].pointCount == 1,
           "one plane contact");
     CHECK((w->contacts.manifolds[0].points[0].flags & 1) == 0, "a fresh contact is not persisted");
@@ -119,11 +120,11 @@ static void TestWarmStartCarry(void)
     uint64_t stashKeys[4];
     m3Manifold stashManifolds[4];
     int32_t stashCount = w->contacts.pairCount;
+    old = (m3OldContacts){stashKeys, stashManifolds, stashCount, NULL};
     memcpy(stashKeys, w->contacts.pairKeys, (size_t)stashCount * sizeof(uint64_t));
     memcpy(stashManifolds, w->contacts.manifolds, (size_t)stashCount * sizeof(m3Manifold));
     CHECK(m3UpdatePairs(w), "the pairs are found");
-    CHECK(m3UpdateContacts(w, stashKeys, stashManifolds, stashCount, 1.0f / 60.0f) == m3_success,
-          "rebuild");
+    CHECK(m3UpdateContacts(w, &old, 1.0f / 60.0f) == m3_success, "rebuild");
     CHECK(NearF(w->contacts.manifolds[0].points[0].normalImpulse, 3.5f, 1.0e-6f),
           "the warm-start impulse carries by feature id");
     CHECK((w->contacts.manifolds[0].points[0].flags & 1) == 1,
@@ -133,11 +134,11 @@ static void TestWarmStartCarry(void)
     m3Body_SetLinearVelocity(world, ball, (m3Vec3){0.0f, 0.0f, 0.0f});
     w->bodies.transforms[ball.index1 - 1].p.y = 10.0;
     stashCount = w->contacts.pairCount;
+    old.count = stashCount;
     memcpy(stashKeys, w->contacts.pairKeys, (size_t)stashCount * sizeof(uint64_t));
     memcpy(stashManifolds, w->contacts.manifolds, (size_t)stashCount * sizeof(m3Manifold));
     CHECK(m3UpdatePairs(w), "the pairs are found");
-    CHECK(m3UpdateContacts(w, stashKeys, stashManifolds, stashCount, 1.0f / 60.0f) == m3_success,
-          "rebuild after separation");
+    CHECK(m3UpdateContacts(w, &old, 1.0f / 60.0f) == m3_success, "rebuild after separation");
     int32_t contacts = 0;
     for (int32_t i = 0; i < w->contacts.pairCount; ++i)
     {
