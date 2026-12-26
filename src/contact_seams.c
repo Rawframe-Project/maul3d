@@ -379,6 +379,20 @@ static int32_t StandingShape(const m3World* world, const SeamContacts* seams, in
     return (int32_t)(entry % 2 != 0 ? key & 0xFFFFFFFFu : key >> 32);
 }
 
+// Runs a pass over the contacts, on the workers where it is worth waking them.
+static void RunShared(m3World* world, m3TaskFunction* pass, void* task, int32_t count)
+{
+    const int32_t least = 256;
+    if (world->enqueueTask != NULL && count > 2 * least)
+    {
+        m3RunTasks(world, pass, task, count, least);
+    }
+    else
+    {
+        pass(0, count, task);
+    }
+}
+
 typedef struct AskTask
 {
     const m3World* world;
@@ -451,15 +465,7 @@ M3_NODISCARD static bool Gather(m3World* world, const m3ContactConstraint* const
         out->pairs[i] = constraints[i].manifoldIndex;
     }
     AskTask task = {world, out};
-    const int32_t least = 256;
-    if (world->enqueueTask != NULL && count > 2 * least)
-    {
-        m3RunTasks(world, AskRange, &task, count, least);
-    }
-    else
-    {
-        AskRange(0, count, &task);
-    }
+    RunShared(world, AskRange, &task, count);
     OpenLists(world, out, count);
     for (int32_t entry = 2 * count - 1; entry >= 0; --entry)
     {
@@ -595,9 +601,10 @@ M3_NODISCARD static bool StandsInTheWay(m3World* world, const GroundContact* edg
 
 // Whether a hull's contact is with the side of a ground that is level with the
 // face it stands on and goes on behind that side. A step half as high as the
-// hull is no part of the floor, however low.
-M3_NODISCARD static bool IsSideOfFloor(m3World* world, const GroundContact* edge,
-                                       const GroundContact* face)
+// hull is no part of the floor, however low. Without lift the last question is
+// left out, which moves the body for a moment: then it is whether it may be.
+M3_NODISCARD static bool IsSideOfFloor(const m3World* world, const GroundContact* edge,
+                                       const GroundContact* face, m3World* lift)
 {
     m3Vec3 on = MiddleOnGround(world, face);
     float height = LevelHeight(world, edge, face, on);
@@ -618,16 +625,17 @@ M3_NODISCARD static bool IsSideOfFloor(m3World* world, const GroundContact* edge
     at = m3Add3(on, m3Sub3(at, m3MulSV3(m3Dot3(at, face->normal), face->normal)));
     return HasFace(world, face, on, face->normal) &&
            HasFace(world, edge, m3Add3(at, m3MulSV3(behind, inward)), face->normal) &&
-           !StandsInTheWay(world, edge, face, inward);
+           (lift == NULL || !StandsInTheWay(lift, edge, face, inward));
 }
 
 // Whether a contact is with an edge that is level with a face the shape
 // touches. A contact with a face of its own ground never is, so of two grounds
 // at least one stays, and it holds: only an edge is looked for ahead
 // (contact_ahead.c). own says that no other ground has such a face, only the
-// edge's own.
-M3_NODISCARD static bool IsLevelEdge(m3World* world, const SeamContacts* seams, int32_t entry,
-                                     bool* own)
+// edge's own. Without lift, the same world, it reads alone and says no only
+// where the full answer is no.
+M3_NODISCARD static bool IsLevelEdge(const m3World* world, const SeamContacts* seams, int32_t entry,
+                                     m3World* lift, bool* own)
 {
     GroundContact edge;
     *own = false;
@@ -650,7 +658,8 @@ M3_NODISCARD static bool IsLevelEdge(m3World* world, const SeamContacts* seams, 
         {
             continue;
         }
-        if (round ? IsBesideCore(world, seams, &edge, &face) : IsSideOfFloor(world, &edge, &face))
+        if (round ? IsBesideCore(world, seams, &edge, &face)
+                  : IsSideOfFloor(world, &edge, &face, lift))
         {
             if (round && HasFace(world, &edge, MiddleOnGround(world, &edge), edge.normal))
             {
@@ -667,6 +676,20 @@ M3_NODISCARD static bool IsLevelEdge(m3World* world, const SeamContacts* seams, 
     return level;
 }
 
+// Asks the rule of each contact without lifting a body, which the workers can
+// do side by side, and leaves those marked that may be with a level edge.
+static void SiftRange(int32_t begin, int32_t end, void* context)
+{
+    const AskTask* task = (const AskTask*)context;
+    for (int32_t i = begin; i < end; ++i)
+    {
+        bool own;
+        task->seams->asks[i] = task->seams->asks[i] != 0 &&
+                               (IsLevelEdge(task->world, task->seams, 2 * i, NULL, &own) ||
+                                IsLevelEdge(task->world, task->seams, 2 * i + 1, NULL, &own));
+    }
+}
+
 bool m3MarkLevelSeams(m3World* world, m3ContactConstraint* constraints, int32_t count, float dt)
 {
     SeamContacts seams;
@@ -675,12 +698,15 @@ bool m3MarkLevelSeams(m3World* world, m3ContactConstraint* constraints, int32_t 
     {
         return false;
     }
+    AskTask task = {world, &seams};
+    RunShared(world, SiftRange, &task, count);
     for (int32_t i = 0; i < count; ++i)
     {
         for (int32_t entry = 2 * i;
              seams.asks[i] != 0 && entry < 2 * i + 2 && !constraints[i].aside; ++entry)
         {
-            constraints[i].aside = IsLevelEdge(world, &seams, entry, &constraints[i].ownFace);
+            constraints[i].aside =
+                IsLevelEdge(world, &seams, entry, world, &constraints[i].ownFace);
         }
     }
     return true;
