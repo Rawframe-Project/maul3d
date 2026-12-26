@@ -7,6 +7,7 @@
 
 #include "body_state.h"
 #include "rigid_flow.h"
+#include "rigid_flow_wide.h"
 #include "solver_math.h"
 #include "world_internal.h"
 
@@ -196,87 +197,177 @@ void m3CapMoverSpeeds(m3World* world, const int32_t* movers, int32_t begin, int3
     }
 }
 
-// A dynamic body free to turn about every axis rotates as a free rigid
-// body through the substep, which turns its spin with its pose and keeps
-// its world angular momentum; the solve has already applied every
-// impulse. A kinematic body, a body with a locked rotation axis or one
-// whose moments leave float range turns at its spin. Returns the new
-// rotation, and stores the new spin.
-static m3Quat TurnPose(m3World* world, int32_t i, uint8_t locks, m3Quat q, float h)
+// Whether a body turns as a free rigid body: a dynamic one that can turn about
+// every axis. A kinematic body, a body with a locked rotation axis or one whose
+// moments leave float range turns at its spin.
+M3_NODISCARD static bool TurnsFreely(const m3World* world, int32_t i)
 {
-    m3Vec3 w = world->bodies.angularVelocities[i];
-    m3Vec3 moments = world->bodies.principalMoments[i];
-    if (world->bodies.types[i] == (uint8_t)m3_dynamicBody && (locks & 56u) == 0 &&
-        m3FreeRotationApplies(moments))
-    {
-        m3Quat turned;
-        m3FreeRotation(moments, world->bodies.principalFrames[i], q, w, h, &turned,
-                       &world->bodies.angularVelocities[i]);
-        return turned;
-    }
-    return m3IntegrateRotation(q, m3MulSV3(h, w));
+    return world->bodies.types[i] == (uint8_t)m3_dynamicBody &&
+           (world->bodies.bodyLocks[i] & 56u) == 0 &&
+           m3FreeRotationApplies(world->bodies.principalMoments[i]);
 }
 
+// Motion locks: locked components re-zero every substep, in the stored
+// velocity too, so contacts cannot bank motion on a frozen axis.
+static void HoldLocks(m3World* world, int32_t i)
+{
+    uint8_t locks = world->bodies.bodyLocks[i];
+    if (locks == 0)
+    {
+        return;
+    }
+    float* v = &world->bodies.linearVelocities[i].x;
+    float* w = &world->bodies.angularVelocities[i].x;
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        v[k] = (locks & (1u << k)) != 0 ? 0.0f : v[k];
+        w[k] = (locks & (8u << k)) != 0 ? 0.0f : w[k];
+    }
+}
+
+// Rigid bodies rotate about the center of mass: this is where it is after the
+// substep. A centered body (local center zero) reduces to the plain origin.
+static m3Pos3 MovedCenter(const m3World* world, int32_t i, float h)
+{
+    const m3Transform* xf = &world->bodies.transforms[i];
+    m3Vec3 v = world->bodies.linearVelocities[i];
+    m3Vec3 rlc = m3RotateVec3(xf->q, world->bodies.localCenters[i]);
+    return (m3Pos3){xf->p.x + (double)rlc.x + (double)(h * v.x),
+                    xf->p.y + (double)rlc.y + (double)(h * v.y),
+                    xf->p.z + (double)rlc.z + (double)(h * v.z)};
+}
+
+// Turns the body to q and places its origin back from the center of mass.
+static void PlaceBody(m3World* world, int32_t i, m3Pos3 center, m3Quat q)
+{
+    m3Vec3 rlc = m3RotateVec3(q, world->bodies.localCenters[i]);
+    world->bodies.transforms[i].q = q;
+    world->bodies.transforms[i].p = m3HoldPosition(
+        (m3Pos3){center.x - (double)rlc.x, center.y - (double)rlc.y, center.z - (double)rlc.z});
+}
+
+// One body's turn through the substep, by itself. The free rotation turns the
+// spin with the pose and keeps the world angular momentum; the solve has
+// already applied every impulse.
+static void TurnOne(m3World* world, int32_t i, m3Pos3 center, m3Quat* drift, float h)
+{
+    m3Quat q = world->bodies.transforms[i].q;
+    m3Vec3 w = world->bodies.angularVelocities[i];
+    m3Quat turned;
+    if (TurnsFreely(world, i))
+    {
+        m3FreeRotation(world->bodies.principalMoments[i], world->bodies.principalFrames[i], q, w, h,
+                       &turned, &world->bodies.angularVelocities[i]);
+    }
+    else
+    {
+        turned = m3IntegrateRotation(q, m3MulSV3(h, w));
+    }
+    PlaceBody(world, i, center, turned);
+    m3Quat turn = m3MulQuat(turned, (m3Quat){-q.x, -q.y, -q.z, q.w});
+    *drift = m3NormalizeQuat(m3MulQuat(turn, *drift));
+}
+
+// Bodies that wait to be turned together.
+typedef struct TurnBatch
+{
+    m3TurnBlock block;
+    m3Pos3 centers[M3_TURN_LANES];
+    int32_t bodies[M3_TURN_LANES];
+    int32_t count;
+    bool round; // all of equal moments, or none
+} TurnBatch;
+
+static void PutQuat(float to[4][M3_TURN_LANES], int32_t lane, m3Quat q)
+{
+    to[0][lane] = q.x;
+    to[1][lane] = q.y;
+    to[2][lane] = q.z;
+    to[3][lane] = q.w;
+}
+
+static void PutVec3(float to[3][M3_TURN_LANES], int32_t lane, m3Vec3 v)
+{
+    to[0][lane] = v.x;
+    to[1][lane] = v.y;
+    to[2][lane] = v.z;
+}
+
+static void PutBody(const m3World* world, TurnBatch* batch, int32_t lane, int32_t i, m3Quat drift)
+{
+    PutQuat(batch->block.q, lane, world->bodies.transforms[i].q);
+    PutQuat(batch->block.drift, lane, drift);
+    PutQuat(batch->block.frame, lane, world->bodies.principalFrames[i]);
+    PutVec3(batch->block.w, lane, world->bodies.angularVelocities[i]);
+    PutVec3(batch->block.moments, lane, world->bodies.principalMoments[i]);
+}
+
+// Turns the bodies that wait, and leaves none. A body whose lane is not done
+// turns by itself, with the bits the lane would have had.
+static void TurnBatched(m3World* world, TurnBatch* batch, m3Quat* deltaRot, float h)
+{
+    int32_t count = batch->count;
+    uint32_t done = 0;
+    if (count > 2)
+    {
+        for (int32_t lane = count; lane < M3_TURN_LANES; ++lane)
+        {
+            int32_t first = batch->bodies[0];
+            PutBody(world, batch, lane, first, deltaRot[first]);
+        }
+        done = m3TurnWide(&batch->block, h, batch->round);
+    }
+    for (int32_t lane = 0; lane < count; ++lane)
+    {
+        int32_t i = batch->bodies[lane];
+        if ((done & (1u << lane)) == 0)
+        {
+            TurnOne(world, i, batch->centers[lane], &deltaRot[i], h);
+            continue;
+        }
+        const m3TurnBlock* b = &batch->block;
+        PlaceBody(world, i, batch->centers[lane],
+                  (m3Quat){b->q[0][lane], b->q[1][lane], b->q[2][lane], b->q[3][lane]});
+        deltaRot[i] =
+            (m3Quat){b->drift[0][lane], b->drift[1][lane], b->drift[2][lane], b->drift[3][lane]};
+        world->bodies.angularVelocities[i] = (m3Vec3){b->w[0][lane], b->w[1][lane], b->w[2][lane]};
+    }
+    batch->count = 0;
+}
+
+// Integrates positions and accumulates the substep deltas the separation
+// tracking reads. Free bodies turn eight at a time, those of equal moments
+// apart from the others; no body reads another, so the order makes no
+// difference.
 void m3IntegratePositions(m3World* world, const int32_t* movers, int32_t begin, int32_t end,
                           m3Vec3* deltaPos, m3Quat* deltaRot, float h)
 {
-    // Integrate positions and accumulate the substep deltas the
-    // separation tracking reads.
+    TurnBatch batches[2];
+    batches[0].count = 0;
+    batches[0].round = false;
+    batches[1].count = 0;
+    batches[1].round = true;
     for (int32_t m = begin; m < end; ++m)
     {
         int32_t i = movers[m];
-        m3Vec3 v = world->bodies.linearVelocities[i];
-        m3Vec3 w = world->bodies.angularVelocities[i];
-        uint8_t locks = world->bodies.bodyLocks[i];
-        if (locks != 0)
+        HoldLocks(world, i);
+        m3Pos3 center = MovedCenter(world, i, h);
+        deltaPos[i] = m3Add3(deltaPos[i], m3MulSV3(h, world->bodies.linearVelocities[i]));
+        if (!TurnsFreely(world, i))
         {
-            // Motion locks: locked components re-zero
-            // every substep, in the STORED velocity too, so
-            // contacts cannot bank motion on a frozen axis.
-            if (locks & 1u)
-            {
-                v.x = 0.0f;
-            }
-            if (locks & 2u)
-            {
-                v.y = 0.0f;
-            }
-            if (locks & 4u)
-            {
-                v.z = 0.0f;
-            }
-            if (locks & 8u)
-            {
-                w.x = 0.0f;
-            }
-            if (locks & 16u)
-            {
-                w.y = 0.0f;
-            }
-            if (locks & 32u)
-            {
-                w.z = 0.0f;
-            }
-            world->bodies.linearVelocities[i] = v;
-            world->bodies.angularVelocities[i] = w;
+            TurnOne(world, i, center, &deltaRot[i], h);
+            continue;
         }
-        // Rigid bodies rotate about the center of mass: advance
-        // the COM, spin, then place the origin back. A centered
-        // body (lc zero) reduces to the plain origin update.
-        m3Vec3 lc = world->bodies.localCenters[i];
-        m3Vec3 rlcOld = m3RotateVec3(world->bodies.transforms[i].q, lc);
-        double cx = world->bodies.transforms[i].p.x + (double)rlcOld.x + (double)(h * v.x);
-        double cy = world->bodies.transforms[i].p.y + (double)rlcOld.y + (double)(h * v.y);
-        double cz = world->bodies.transforms[i].p.z + (double)rlcOld.z + (double)(h * v.z);
-        m3Quat q = world->bodies.transforms[i].q;
-        world->bodies.transforms[i].q = TurnPose(world, i, locks, q, h);
-        m3Vec3 rlcNew = m3RotateVec3(world->bodies.transforms[i].q, lc);
-        world->bodies.transforms[i].p.x = cx - (double)rlcNew.x;
-        world->bodies.transforms[i].p.y = cy - (double)rlcNew.y;
-        world->bodies.transforms[i].p.z = cz - (double)rlcNew.z;
-        world->bodies.transforms[i].p = m3HoldPosition(world->bodies.transforms[i].p);
-        deltaPos[i] = m3Add3(deltaPos[i], m3MulSV3(h, v));
-        m3Quat turn = m3MulQuat(world->bodies.transforms[i].q, (m3Quat){-q.x, -q.y, -q.z, q.w});
-        deltaRot[i] = m3NormalizeQuat(m3MulQuat(turn, deltaRot[i]));
+        m3Vec3 moments = world->bodies.principalMoments[i];
+        TurnBatch* batch = &batches[moments.y == moments.x && moments.z == moments.x ? 1 : 0];
+        PutBody(world, batch, batch->count, i, deltaRot[i]);
+        batch->centers[batch->count] = center;
+        batch->bodies[batch->count++] = i;
+        if (batch->count == M3_TURN_LANES)
+        {
+            TurnBatched(world, batch, deltaRot, h);
+        }
     }
+    TurnBatched(world, &batches[0], deltaRot, h);
+    TurnBatched(world, &batches[1], deltaRot, h);
 }

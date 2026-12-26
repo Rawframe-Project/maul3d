@@ -510,7 +510,10 @@ void m3RunContactBlock(m3World* world, const m3ContactPlan* plan, m3ContactBlock
         if (stage == m3_contactRelax)
         {
             TwistRow(&p, block, budget);
-            RollingRow(&p, block, budget);
+            if (block->rolls)
+            {
+                RollingRow(&p, block, budget);
+            }
             FrictionRows(&p, block, budget);
         }
     }
@@ -570,6 +573,7 @@ void m3PackContactLane(const m3World* world, m3ContactBlock* block, int32_t lane
     block->massScale[lane] = c->softness.massScale;
     block->impulseScale[lane] = c->softness.impulseScale;
     block->rollingResistance[lane] = c->rollingResistance;
+    block->rolls = block->rolls || c->rollingResistance > 0.0f;
     PutV3(block->rollingImpulse, lane, c->rollingImpulse);
     PutMat(block->rollingK, lane, &c->rollingK);
     for (int32_t k = 0; k < M3_MANIFOLD_MAX_POINTS; ++k)

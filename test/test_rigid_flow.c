@@ -7,6 +7,7 @@
 
 #include "helpers.h"
 #include "rigid_flow.h"
+#include "rigid_flow_wide.h"
 #include "test_harness.h"
 #include "world_internal.h"
 
@@ -457,8 +458,224 @@ static void TestSphereKeepsSpin(void)
     m3DestroyWorld(world);
 }
 
+static float Random(uint64_t* state, float lo, float hi)
+{
+    *state = *state * 6364136223846793005ull + 1442695040888963407ull;
+    return lo + (hi - lo) * (float)(*state >> 40) / 16777216.0f;
+}
+
+typedef struct FreeBody
+{
+    m3Quat q;
+    m3Quat drift;
+    m3Quat frame;
+    m3Vec3 w;
+    m3Vec3 moments; // largest first
+} FreeBody;
+
+static m3Quat RandomTurn(uint64_t* rng)
+{
+    m3Quat q = {Random(rng, -1.0f, 1.0f), Random(rng, -1.0f, 1.0f), Random(rng, -1.0f, 1.0f),
+                Random(rng, -1.0f, 1.0f)};
+    return m3NormalizeQuat(q);
+}
+
+// Boxes, rods and plates of any mass, or round bodies. One in eight does not
+// turn, one spins about an axis alone, and one turns so fast that a substep is
+// more than a quarter turn.
+static FreeBody RandomBody(uint64_t* rng, bool round)
+{
+    FreeBody b;
+    b.q = RandomTurn(rng);
+    b.drift = Random(rng, 0.0f, 1.0f) < 0.3f ? m3MakeIdentityQuat() : RandomTurn(rng);
+    b.frame = Random(rng, 0.0f, 1.0f) < 0.5f ? m3MakeIdentityQuat() : RandomTurn(rng);
+    float most = powf(10.0f, Random(rng, -6.0f, 8.0f));
+    float middle = most * (Random(rng, 0.0f, 1.0f) < 0.3f ? 1.0f : Random(rng, 0.5f, 1.0f));
+    b.moments = (m3Vec3){most, middle, middle * Random(rng, 0.001f, 1.0f)};
+    b.moments = round ? (m3Vec3){most, most, most} : b.moments;
+    int32_t kind = (int32_t)Random(rng, 0.0f, 7.999f);
+    float rate = kind == 0 ? 0.0f : (kind == 1 ? 900.0f : powf(10.0f, Random(rng, -9.0f, 1.7f)));
+    b.w = (m3Vec3){Random(rng, -rate, rate), Random(rng, -rate, rate), Random(rng, -rate, rate)};
+    b.w = kind == 2 ? (m3Vec3){0.0f, -b.w.y, 0.0f} : b.w;
+    return b;
+}
+
+static void PutLane(m3TurnBlock* block, int32_t lane, const FreeBody* b)
+{
+    for (int32_t k = 0; k < 4; ++k)
+    {
+        block->q[k][lane] = (&b->q.x)[k];
+        block->drift[k][lane] = (&b->drift.x)[k];
+        block->frame[k][lane] = (&b->frame.x)[k];
+    }
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        block->w[k][lane] = (&b->w.x)[k];
+        block->moments[k][lane] = (&b->moments.x)[k];
+    }
+}
+
+static bool LaneIs(const m3TurnBlock* block, int32_t lane, const FreeBody* b)
+{
+    FreeBody there = *b;
+    for (int32_t k = 0; k < 4; ++k)
+    {
+        (&there.q.x)[k] = block->q[k][lane];
+        (&there.drift.x)[k] = block->drift[k][lane];
+    }
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        (&there.w.x)[k] = block->w[k][lane];
+    }
+    return memcmp(&there, b, sizeof(there)) == 0;
+}
+
+typedef struct LaneCount
+{
+    int32_t done;
+    int32_t wrong;    // done, with other bits than by itself
+    int32_t touched;  // not done, and not as it was
+    int32_t slowLeft; // not done, though it turns slowly
+} LaneCount;
+
+static void CountLane(const m3TurnBlock* block, int32_t lane, bool done, const FreeBody* was,
+                      float h, LaneCount* count)
+{
+    FreeBody b = *was;
+    if (!done)
+    {
+        // A thin rod turns about its own axis as fast as it is thin.
+        float thin = b.moments.x / b.moments.z;
+        count->touched += LaneIs(block, lane, &b) ? 0 : 1;
+        count->slowLeft += h * m3Length3(b.w) * thin < 0.2f ? 1 : 0;
+        return;
+    }
+    m3FreeRotation(b.moments, b.frame, was->q, was->w, h, &b.q, &b.w);
+    m3Quat turn = m3MulQuat(b.q, (m3Quat){-was->q.x, -was->q.y, -was->q.z, was->q.w});
+    b.drift = m3NormalizeQuat(m3MulQuat(turn, b.drift));
+    count->done += 1;
+    count->wrong += LaneIs(block, lane, &b) ? 0 : 1;
+}
+
+// Eight bodies at once turn to the bits of one after the other, and a lane that
+// is not done is left as it was, which only one that turns fast for its shape
+// is.
+static void TestEightAtOnce(void)
+{
+    uint64_t rng = 0x7A11ull;
+    LaneCount count = {0, 0, 0, 0};
+    for (int32_t round = 0; round < 20000; ++round)
+    {
+        bool even = round % 4 == 0;
+        float h = round % 3 == 0 ? 1.0f / 60.0f : 1.0f / 240.0f;
+        FreeBody bodies[M3_TURN_LANES];
+        m3TurnBlock block;
+        for (int32_t lane = 0; lane < M3_TURN_LANES; ++lane)
+        {
+            bodies[lane] = RandomBody(&rng, even);
+            PutLane(&block, lane, &bodies[lane]);
+        }
+        uint32_t done = m3TurnWide(&block, h, even);
+        for (int32_t lane = 0; lane < M3_TURN_LANES; ++lane)
+        {
+            CountLane(&block, lane, (done & (1u << lane)) != 0, &bodies[lane], h, &count);
+        }
+    }
+    CHECK(count.wrong == 0, "eight bodies at once turn to the bits of one by one");
+    CHECK(count.touched == 0 && count.slowLeft == 0,
+          "a lane is left alone only for a body that turns fast");
+    CHECK(count.done > 20000 * M3_TURN_LANES / 2, "and most are done");
+}
+
+// What is not a number goes to the one by one form, which has its own rules.
+static void TestNoNumberIsDone(void)
+{
+    uint64_t rng = 0x7A12ull;
+    int32_t taken = 0;
+    for (int32_t k = 0; k < 6; ++k)
+    {
+        m3TurnBlock block;
+        for (int32_t lane = 0; lane < M3_TURN_LANES; ++lane)
+        {
+            FreeBody b = RandomBody(&rng, k % 2 == 0);
+            b.w = (m3Vec3){0.1f, 0.2f, 0.3f};
+            PutLane(&block, lane, &b);
+        }
+        block.w[k / 2][3] = k < 3 ? NAN : INFINITY;
+        taken += m3TurnWide(&block, 1.0f / 240.0f, k % 2 == 0) == 0xF7u ? 0 : 1;
+    }
+    CHECK(taken == 0, "a spin that is no number is left, and its neighbors are done");
+}
+
+#define DANCERS 21
+
+// A body of its own shape and spin in free space: every fifth is round, one
+// turns fast, one has a locked axis and one is kinematic.
+static m3BodyId AddDancer(m3World* world, int32_t k)
+{
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.type = k == 7 ? m3_kinematicBody : m3_dynamicBody;
+    bd.gravityScale = 0.0f;
+    bd.enableSleep = false;
+    bd.position = (m3Pos3){10.0 * (double)k, 0.0, 0.0};
+    bd.linearVelocity = (m3Vec3){0.0f, 0.1f * (float)k, 0.0f};
+    bd.angularVelocity = (m3Vec3){0.3f * (float)k, 2.0f, k == 4 ? 600.0f : -1.0f};
+    m3BodyId body = NewBody(world, &bd);
+    if (k == 11)
+    {
+        m3MotionLocks locks = {false, true, false, true, false, false};
+        m3Body_SetMotionLocks(world, body, locks);
+    }
+    m3ShapeDef sd = m3DefaultShapeDef();
+    sd.localPosition = (m3Vec3){0.1f * (float)(k % 3), 0.0f, 0.05f};
+    float x = k % 5 == 0 ? 0.5f : 0.1f + 0.05f * (float)k;
+    NewBoxShape(world, body, &sd, (m3Vec3){x, 0.5f, 0.5f});
+    return body;
+}
+
+// Bodies that turn together in a step turn as each does alone.
+static void TestTogetherAsAlone(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* together = NewWorld(&def);
+    m3BodyId bodies[DANCERS];
+    for (int32_t k = 0; k < DANCERS; ++k)
+    {
+        bodies[k] = AddDancer(together, k);
+    }
+    for (int32_t i = 0; i < 60; ++i)
+    {
+        (void)m3World_Step(together, 1.0f / 60.0f, 4);
+    }
+    int32_t differ = 0;
+    for (int32_t k = 0; k < DANCERS; ++k)
+    {
+        m3World* world = NewWorld(&def);
+        m3BodyId alone = AddDancer(world, k);
+        for (int32_t i = 0; i < 60; ++i)
+        {
+            (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        }
+        m3Transform a = m3Body_GetTransform(together, bodies[k]);
+        m3Transform b = m3Body_GetTransform(world, alone);
+        m3Vec3 wa = m3Body_GetAngularVelocity(together, bodies[k]);
+        m3Vec3 wb = m3Body_GetAngularVelocity(world, alone);
+        differ += memcmp(&a.p, &b.p, sizeof(a.p)) == 0 && memcmp(&a.q, &b.q, sizeof(a.q)) == 0 &&
+                          memcmp(&wa, &wb, sizeof(wa)) == 0
+                      ? 0
+                      : 1;
+        CHECK(k != 11 || wa.x == 0.0f, "a locked axis does not turn");
+        m3DestroyWorld(world);
+    }
+    CHECK(differ == 0, "bodies turn together as each does alone");
+    m3DestroyWorld(together);
+}
+
 int main(void)
 {
+    TestEightAtOnce();
+    TestNoNumberIsDone();
+    TestTogetherAsAlone();
     TestPrincipalAxesOfDiagonal();
     TestPrincipalAxesOfTurnedTensor();
     TestPrincipalAxesOfRandomTensors();
