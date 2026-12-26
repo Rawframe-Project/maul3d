@@ -304,7 +304,9 @@ M3_NODISCARD static bool PoseStands(const m3JointConstraint* c, const m3Vec3* de
                                     const m3Quat* deltaRot)
 {
     m3JointPose now = CurrentPose(c, deltaPos, deltaRot);
-    return memcmp(&now, &c->kept.pose, sizeof(now)) == 0;
+    const void* there = &now;
+    const void* kept = &c->kept.pose;
+    return memcmp(there, kept, sizeof(now)) == 0;
 }
 #endif
 
