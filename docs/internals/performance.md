@@ -27,22 +27,22 @@ With workers, each engine runs on the pool its tasks suit:
 
 Two hulls that hardly move, or a hull on a plane, keep their contact from step to step and are not tested anew: the method is Box3D's [contact recycling](https://github.com/erincatto/box3d), the rules are in `src/kept_contact.c`. Jolt keeps its contacts too, by a cache of its own.
 
-Maul3D hands its host at most twelve tasks a step, one after the other: three of the search for pairs, the narrow phase, where the bodies begin, four of the preparation of the contacts (which can be the edge of a level floor, a second look at those, the rows, and packing them into lanes), the solver's substeps as one task whose pieces work through its stages together, which bodies moved fast, and the bounds of those that moved. What changes the tree, or moves a body for a moment, stays on the calling thread, and does only what the workers have marked. The stages are the passes over the bodies, the joints in waves that share no dynamic body, and the contacts by color. It once handed over a few hundred, one a color and stage of each substep. On Jolt's pool, which wakes a sleeping thread for each job, those made a step slower with workers than without them. With `M3_POOL=jolt`, Maul3D on Jolt's pool at eight threads now takes 4.0 ms a `stack` step, 3.3 ms a `ragdolls` step and 5.2 ms a `sleep` step, against 31.7, 27.5 and 15.7 ms with the many tasks, about what it takes on the spinning pool.
+Maul3D hands its host at most twelve tasks a step, one after the other: three of the search for pairs, the narrow phase, where the bodies begin, four of the preparation of the contacts (which can be the edge of a level floor, a second look at those, the rows, and packing them into lanes), the solver's substeps as one task whose pieces work through its stages together, which bodies moved fast, and the bounds of those that moved. What changes the tree, or moves a body for a moment, stays on the calling thread, and does only what the workers have marked. The stages are the passes over the bodies, the joints in waves that share no dynamic body, and the contacts by color. It once handed over a few hundred, one a color and stage of each substep. On Jolt's pool, which wakes a sleeping thread for each job, those made a step slower with workers than without them. With `M3_POOL=jolt`, Maul3D on Jolt's pool at eight threads took 31.7 ms a `stack` step, 27.5 ms a `ragdolls` step and 15.7 ms a `sleep` step with the many tasks. With twelve it takes 3.9, 3.8 and 4.3 ms, about twice what it takes on the spinning pool. With the five of 1.14.0 it took 3.8, 3.4 and 4.9 ms in the same run: on a pool like that the last seven tasks help `sleep`, do nothing for `stack` and make `ragdolls` slower. Beside Jolt in the same runs Maul3D is there about as fast for `stack` (0.95 and 1.02 times its time in two rounds) and slower for `ragdolls` (1.73 and 1.65) and `sleep` (2.85 and 2.91). So what the table for eight threads below calls met holds for a host whose workers spin.
 
 ## Where the targets stand
 
-Measured on 1.14.0, on an AMD Ryzen 9 9950X (32 logical CPUs) under WSL2 (Linux 6.6), with the `linux-differential` preset (Clang 20, Release).
+Measured on the code of 1.14.1, on an AMD Ryzen 9 9950X (32 logical CPUs) under WSL2 (Linux 6.6), with the `linux-differential` preset (Clang 20, Release).
 
-Instructions are the calling thread's user instructions from the kernel's counter on one thread. The load does not change them, so they are the measure of work. Times are the best of three runs and move with the load, so take the ratios, whose two sides ran in turn, before the times. The four scenes that step were timed in four rounds, three at the head of [#638](https://github.com/Rawframe-Project/maul3d/pull/638) and one at the final code, between which no step of theirs changed. The tables hold the last one, at a load average between 1.7 and 4.6. In the middle of the four the ratio is 0.87 for `stack`, 2.19 for `ragdolls`, 2.01 for `sleep` and 0.70 for `vehicles` on one thread, and 0.70, 1.16, 2.76 and 0.50 on eight. The queries were timed in four runs at a load average between 4 and 6; their ratio was 1.00 to 1.30 for `rays` and 0.80 to 1.05 for `sphere casts`, and the table holds the middle. A ratio is Maul3D's over Jolt's, so above 1 is slower.
+Instructions are the calling thread's user instructions from the kernel's counter on one thread. The load does not change them, so they are the measure of work. Times are the best of three runs and move with the load, so take the ratios, whose two sides ran in turn, before the times. The four scenes that step were timed in two rounds by turns with 1.14.0, at a load average between 1.7 and 3.9, while other programs on the desktop kept about four CPUs busy. The tables hold the second. In the first the ratio was 0.79 for `stack`, 1.69 for `ragdolls`, 1.76 for `sleep` and 0.46 for `vehicles` on one thread, and 0.47, 0.94, 1.54 and 0.33 on eight. 1.14.0 in the same rounds was at 0.87, 2.23, 1.97 and 0.69 on one thread, and at 0.67, 1.09, 2.60 and 0.50 on eight. On eight that is 4 to 6 % lower than on the calmer machine that 1.14.0's own table came from, for all but `vehicles`, so take those ratios as that much too good. The queries are those of 1.14.0, as nothing they do has changed since. They were timed in four runs at a load average between 4 and 6; their ratio was 1.00 to 1.30 for `rays` and 0.80 to 1.05 for `sphere casts`, and the table holds the middle. A ratio is Maul3D's over Jolt's, so above 1 is slower.
 
 ### One thread
 
 | Scene | Maul3D instructions | Jolt instructions | Ratio | Maul3D time | Jolt time | Ratio | Target |
 |---|---|---|---|---|---|---|---|
-| `stack`, a step | 77,542,991 | 54,382,167 | 1.43 | 4.6 ms | 5.2 ms | 0.87 | met |
-| `ragdolls`, a step | 78,599,614 | 25,788,990 | 3.05 | 6.0 ms | 2.8 ms | 2.18 | not met ([#465](https://github.com/Rawframe-Project/maul3d/issues/465)) |
-| `sleep`, a step | 89,598,159 | 29,704,243 | 3.02 | 6.2 ms | 3.1 ms | 2.00 | not met ([#466](https://github.com/Rawframe-Project/maul3d/issues/466)) |
-| `vehicles`, a step | 2,494,479 | 3,008,337 | 0.83 | 181 µs | 263 µs | 0.69 | met |
+| `stack`, a step | 71,463,987 | 54,380,531 | 1.31 | 4.6 ms | 5.8 ms | 0.79 | met |
+| `ragdolls`, a step | 61,887,058 | 25,788,912 | 2.40 | 5.1 ms | 3.0 ms | 1.69 | not met ([#465](https://github.com/Rawframe-Project/maul3d/issues/465)) |
+| `sleep`, a step | 80,707,846 | 29,704,125 | 2.72 | 6.3 ms | 3.7 ms | 1.70 | not met ([#466](https://github.com/Rawframe-Project/maul3d/issues/466)) |
+| `vehicles`, a step | 1,982,653 | 3,008,338 | 0.66 | 127 µs | 280 µs | 0.45 | met |
 | `rays`, a ray | 2,902 | 2,301 | 1.26 | 0.5 µs | 0.5 µs | 1.04 | not met ([#467](https://github.com/Rawframe-Project/maul3d/issues/467)) |
 | `sphere casts`, a cast | 9,061 | 6,920 | 1.31 | 0.9 µs | 0.9 µs | 1.01 | not met ([#468](https://github.com/Rawframe-Project/maul3d/issues/468)) |
 
@@ -50,12 +50,14 @@ Instructions are the calling thread's user instructions from the kernel's counte
 
 | Scene | Maul3D time | Jolt time | Ratio | Target |
 |---|---|---|---|---|
-| `stack`, a step | 2.04 ms | 2.79 ms | 0.73 | met |
-| `ragdolls`, a step | 2.0 ms | 1.5 ms | 1.32 | not met ([#465](https://github.com/Rawframe-Project/maul3d/issues/465)) |
-| `sleep`, a step | 2.9 ms | 1.0 ms | 2.91 | not met ([#466](https://github.com/Rawframe-Project/maul3d/issues/466)) |
-| `vehicles`, a step | 194 µs | 388 µs | 0.50 | met |
+| `stack`, a step | 1.8 ms | 3.6 ms | 0.50 | met |
+| `ragdolls`, a step | 1.8 ms | 2.1 ms | 0.84 | met, narrowly |
+| `sleep`, a step | 2.3 ms | 1.4 ms | 1.62 | not met ([#466](https://github.com/Rawframe-Project/maul3d/issues/466)) |
+| `vehicles`, a step | 156 µs | 434 µs | 0.36 | met |
 
 Queries run on the calling thread in both engines, so they have no row here.
+
+On a Mac with an M5 Pro the ratio in the middle of three rounds is 1.00 for `stack`, 1.68 for `ragdolls`, 1.72 for `sleep` and 0.35 for `vehicles` on one thread, and 0.74, 1.22, 2.26 and 0.34 on eight. So the ragdolls are not met there.
 
 ## The sanity columns
 

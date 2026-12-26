@@ -153,7 +153,7 @@ of a hull or a cylinder, for the work of building it; a mesh, a height field and
 a voxel chunk, for their content, and the first of them for the table of further
 directions above; and a restore or a replay, for its checks and for what it lands.
 
-The pairs are the larger part of a world, about 1.5 KB each and 12 KB for each
+The pairs are the larger part of a world, about 1.6 KB each and 13 KB for each
 shape when `pairCapacity` is left 0. A world of many shapes that stand and
 never meet one another, as the trees of a wood, needs far fewer: lower it
 as long as `m3Counters.pairsDropped` stays at zero in your busiest scene.
@@ -164,19 +164,19 @@ at those capacities, so stepping never allocates.
 `persistentBytes`), and a world whose scratch would pass 2 GiB, or that
 the allocator refuses, is not created (`m3_errorCapacity`).
 
-As a guide for budgets, here is what release 1.0.0 takes on a 64-bit
+As a guide for budgets, here is what release 1.14.1 takes on a 64-bit
 target. The figures were measured on x86-64 Linux with a clang-20
 build, by creating worlds whose capacities differ by a known count and
 comparing their `m3World_GetMemoryUsage`. Such a world takes about
 
 ```text
-918 * pairCapacity + 126 * bodyCapacity + 416 * jointCapacity + 57 KiB
+936 * pairCapacity + 127 * bodyCapacity + 4 * shapeCapacity + 1845 * jointCapacity + 57 KiB
 ```
 
-bytes of scratch, and each pair also keeps 564 bytes of persistent
-tables, so the default 8 pairs cost about 11.6 KiB per shape. The
+bytes of scratch, and each pair also keeps 708 bytes of persistent
+tables, so the default 8 pairs cost about 12.8 KiB per shape. The
 default world (1024 bodies, 2048 shapes and 16,384 pairs, 64 joints)
-takes 14.5 MiB of scratch beside 21.7 MiB of pools and arrays. A later
+takes 14.9 MiB of scratch beside 13.1 MiB of pools and arrays. A later
 release may change these figures.
 
 Each shape's own ceilings, hulls of 64 vertices from up to 256 input
