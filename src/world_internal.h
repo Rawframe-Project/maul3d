@@ -1166,6 +1166,17 @@ typedef struct m3Recorder
     int32_t journalOverflow;
 } m3Recorder;
 
+// What the steps before have taught about the host's threads: how long it takes
+// to call them, and how long the calling thread was alone between two rounds of
+// shared work, by the round's place in the step, in milliseconds. It decides
+// only when threads stay (parallel.h), so it is no state.
+#define M3_CREW_ROUNDS 16
+typedef struct m3CrewHabits
+{
+    double call;
+    double gaps[M3_CREW_ROUNDS];
+} m3CrewHabits;
+
 // The world: global state and knobs, then one block per subsystem. Every
 // array is described once in the state table (world_state.c).
 typedef struct m3World
@@ -1198,6 +1209,8 @@ typedef struct m3World
     uint64_t stepCount;
     m3Heap heap; // the def's allocator; every allocation of this world goes through it
     m3EnqueueTaskFunction* enqueueTask; // host threading hooks (never state)
+    struct m3Crew* crew;                // of the running step, else null (parallel.h)
+    m3CrewHabits crewHabits;            // when threads stay; no result depends on it
     m3FinishTaskFunction* finishTask;
     void* userTaskContext;
     // Persistent bytes this world holds (arrays at create plus

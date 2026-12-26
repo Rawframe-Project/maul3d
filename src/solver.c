@@ -408,7 +408,7 @@ static void AddPass(SubstepRun* run, int32_t pass)
     }
 }
 
-// The substeps, as one staged run: one task for the host's workers
+// The substeps, as one staged run: one round for the host's workers
 // however many substeps and colors there are.
 static void SolveSubsteps(m3World* world, m3StepScratch* s, int32_t substeps)
 {
@@ -491,7 +491,7 @@ M3_NODISCARD static bool FindContacts(m3World* world, int32_t oldCount, float dt
     return found;
 }
 
-m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
+static m3Result StepPhases(m3World* world, float dt, int32_t substeps)
 {
     // The profile is written to the world only when the step completes,
     // so a stalled step keeps the previous one. Observer data only.
@@ -539,6 +539,7 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
     prof.solve = (float)(m3NowMs() - t0);
 
     FinishMoves(world, &s, &prof);
+    m3SendCrewHome(world); // what follows runs on this thread alone
     int32_t islands = LabelIslands(world, s.islandParent);
     t0 = m3NowMs();
     if (world->sleepEnabled != 0)
@@ -567,6 +568,18 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
     M3_ASSERT(world->scratch.overflow == 0);
     M3_ASSERT(m3FurtherIntact(world));
     return m3_success;
+}
+
+m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
+{
+    m3Crew crew;
+    m3GatherCrew(world, &crew);
+    m3Result result = StepPhases(world, dt, substeps);
+    if (result != m3_success)
+    {
+        m3SendCrewHome(world); // a scratch that ran short, before the phases did
+    }
+    return result;
 }
 
 static M3_NOINLINE m3Result WorldStepWorker(m3World* world, float dt, int32_t substepCount)
