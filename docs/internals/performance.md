@@ -31,29 +31,29 @@ Maul3D hands its host at most five tasks a step, one after the other: two of the
 
 ## Where the targets stand
 
-Measured on the code of 1.13.1, on an AMD Ryzen 9 9950X (32 logical CPUs) under WSL2 (Linux 6.6), with the `linux-differential` preset (Clang 20, Release). Light work ran beside it, at a load average between 2 and 6, so take the times' ratios, whose two sides ran in turn, before the times.
+Measured on 1.14.0, on an AMD Ryzen 9 9950X (32 logical CPUs) under WSL2 (Linux 6.6), with the `linux-differential` preset (Clang 20, Release).
 
-Instructions are the calling thread's user instructions from the kernel's counter on one thread. The load does not change them, so they are the measure of work. Times are the best of three runs and move with the load: `stack`, `ragdolls` and `sleep` were timed in three passes, and the tables hold the one at the lowest load. Over the three, the ratio on eight threads was 0.86 to 1.02 for `stack`, 1.45 to 1.55 for `ragdolls` and 3.79 to 3.96 for `sleep`; on one thread 1.16 to 1.18, 2.21 to 2.35 and 2.30 to 2.52. A ratio is Maul3D's over Jolt's, so above 1 is slower.
+Instructions are the calling thread's user instructions from the kernel's counter on one thread. The load does not change them, so they are the measure of work. Times are the best of three runs and move with the load, so take the ratios, whose two sides ran in turn, before the times. The four scenes that step were timed in four rounds, three at the head of [#638](https://github.com/Rawframe-Project/maul3d/pull/638) and one at the final code, between which no step of theirs changed. The tables hold the last one, at a load average between 1.7 and 4.6. In the middle of the four the ratio is 0.87 for `stack`, 2.19 for `ragdolls`, 2.01 for `sleep` and 0.70 for `vehicles` on one thread, and 0.70, 1.16, 2.76 and 0.50 on eight. The queries were timed in four runs at a load average between 4 and 6; their ratio was 1.00 to 1.30 for `rays` and 0.80 to 1.05 for `sphere casts`, and the table holds the middle. A ratio is Maul3D's over Jolt's, so above 1 is slower.
 
 ### One thread
 
 | Scene | Maul3D instructions | Jolt instructions | Ratio | Maul3D time | Jolt time | Ratio | Target |
 |---|---|---|---|---|---|---|---|
-| `stack`, a step | 114,754,329 | 54,384,622 | 2.11 | 6.4 ms | 5.5 ms | 1.17 | not met ([#464](https://github.com/Rawframe-Project/maul3d/issues/464)) |
-| `ragdolls`, a step | 78,067,731 | 25,788,323 | 3.03 | 6.5 ms | 2.9 ms | 2.27 | not met ([#465](https://github.com/Rawframe-Project/maul3d/issues/465)) |
-| `sleep`, a step | 113,840,479 | 29,705,274 | 3.83 | 8.4 ms | 3.7 ms | 2.30 | not met ([#466](https://github.com/Rawframe-Project/maul3d/issues/466)) |
-| `vehicles`, a step | 2,494,470 | 3,008,303 | 0.83 | 205 µs | 289 µs | 0.71 | met |
-| `rays`, a ray | 2,963 | 2,301 | 1.29 | 0.4 µs | 0.3 µs | 1.32 | not met ([#467](https://github.com/Rawframe-Project/maul3d/issues/467)) |
-| `sphere casts`, a cast | 10,018 | 6,920 | 1.45 | 0.9 µs | 0.8 µs | 1.19 | not met ([#468](https://github.com/Rawframe-Project/maul3d/issues/468)) |
+| `stack`, a step | 77,542,991 | 54,382,167 | 1.43 | 4.6 ms | 5.2 ms | 0.87 | met |
+| `ragdolls`, a step | 78,599,614 | 25,788,990 | 3.05 | 6.0 ms | 2.8 ms | 2.18 | not met ([#465](https://github.com/Rawframe-Project/maul3d/issues/465)) |
+| `sleep`, a step | 89,598,159 | 29,704,243 | 3.02 | 6.2 ms | 3.1 ms | 2.00 | not met ([#466](https://github.com/Rawframe-Project/maul3d/issues/466)) |
+| `vehicles`, a step | 2,494,479 | 3,008,337 | 0.83 | 181 µs | 263 µs | 0.69 | met |
+| `rays`, a ray | 2,902 | 2,301 | 1.26 | 0.5 µs | 0.5 µs | 1.04 | not met ([#467](https://github.com/Rawframe-Project/maul3d/issues/467)) |
+| `sphere casts`, a cast | 9,061 | 6,920 | 1.31 | 0.9 µs | 0.9 µs | 1.01 | not met ([#468](https://github.com/Rawframe-Project/maul3d/issues/468)) |
 
 ### Eight threads
 
 | Scene | Maul3D time | Jolt time | Ratio | Target |
 |---|---|---|---|---|
-| `stack`, a step | 3.20 ms | 3.14 ms | 1.02 | not met ([#464](https://github.com/Rawframe-Project/maul3d/issues/464)) |
-| `ragdolls`, a step | 3.2 ms | 2.0 ms | 1.55 | not met ([#465](https://github.com/Rawframe-Project/maul3d/issues/465)) |
-| `sleep`, a step | 5.2 ms | 1.3 ms | 3.96 | not met ([#466](https://github.com/Rawframe-Project/maul3d/issues/466)) |
-| `vehicles`, a step | 234 µs | 418 µs | 0.56 | met |
+| `stack`, a step | 2.04 ms | 2.79 ms | 0.73 | met |
+| `ragdolls`, a step | 2.0 ms | 1.5 ms | 1.32 | not met ([#465](https://github.com/Rawframe-Project/maul3d/issues/465)) |
+| `sleep`, a step | 2.9 ms | 1.0 ms | 2.91 | not met ([#466](https://github.com/Rawframe-Project/maul3d/issues/466)) |
+| `vehicles`, a step | 194 µs | 388 µs | 0.50 | met |
 
 Queries run on the calling thread in both engines, so they have no row here.
 
@@ -62,9 +62,9 @@ Queries run on the calling thread in both engines, so they have no row here.
 The differential prints each side's state at the end of a run, so that a fast side cannot be one that skipped the work.
 
 - **`stack`:** 1,240 boxes stay awake on both sides, at a mean height of 7.77 m in Maul3D and 7.75 m in Jolt, so both pyramids stand.
-- **`ragdolls`:** 1,600 of the 1,600 bodies are awake at the end in Maul3D and 1,590 in Jolt, at mean heights of 0.30 m and 0.27 m.
-- **`sleep`:** 700 bodies are still awake in Maul3D at the end and 376 in Jolt.
+- **`ragdolls`:** 1,590 of the 1,600 bodies are awake at the end on both sides, at mean heights of 0.30 m and 0.27 m.
+- **`sleep`:** 38 bodies are still awake in Maul3D at the end and 376 in Jolt.
 - **`vehicles`:** the chassis ride at a mean height of 0.88 m in Maul3D and 0.84 m in Jolt.
-- **Queries:** all 20,000 rays and all 20,000 casts hit on both sides. The mean fractions are 0.834 against 0.835 for the rays and 0.806 against 0.802 for the casts.
+- **Queries:** all 20,000 rays and all 20,000 casts hit on both sides. The mean fractions are 0.834 against 0.835 for the rays and 0.805 against 0.802 for the casts.
 
 A run with workers reaches the same values on both sides as a run on one thread.
