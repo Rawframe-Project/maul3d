@@ -9,10 +9,38 @@ API, and an entry says what each changed result changes.
 
 ## [1.14.3](https://github.com/Rawframe-Project/maul3d/compare/v1.14.2...v1.14.3) (2026-12-26)
 
+A world in which most bodies sleep steps in about half the time. 10,000 boxes that fall
+into heaps and settle are still behind
+[Jolt](https://github.com/Rawframe-Project/maul3d/blob/main/docs/internals/performance.md):
+1.53 times its time on one thread of an M5 Pro and 2.08 times on eight, where 1.14.2 took
+1.58 and 2.13 in the same runs.
 
-### Changed
+**No result changes.** Snapshots, journal tapes and replay containers of 1.14.2 open and
+go on as they did, and nothing has to be built again but the library.
 
-* **world:** what sleeps is left where it lies ([#662](https://github.com/Rawframe-Project/maul3d/issues/662)) ([31686fd](https://github.com/Rawframe-Project/maul3d/commit/31686fdab091810263c1bc1f65a8fc168546b338))
+10,000 boxes that have come to rest on a floor, on one thread, microseconds a step:
+
+| | Ryzen 9 9950X, 1.14.2 | 1.14.3 | M5 Pro, 1.14.2 | 1.14.3 |
+|---|---|---|---|---|
+| all asleep | 689 | 251 | 494 | 244 |
+| 20 more boxes in flight beside them | 712 | 284 | 524 | 274 |
+| 40 more boxes whose pairs change | 704 | 325 | 538 | 303 |
+
+The Ryzen was not quiet when this was timed.
+
+### Faster
+
+- **What sleeps is left where it lies.** Each step copied the contacts of every pair from
+  one place to another, asleep or not, and read them again for the events, the islands
+  and the solver. When a step finds the same pairs as the last one, they stay in their
+  place, and what sleeps far from all that is awake is not looked at. A step in which the
+  pairs change still copies all of them.
+  ([#662](https://github.com/Rawframe-Project/maul3d/pull/662),
+  [#466](https://github.com/Rawframe-Project/maul3d/issues/466))
+
+### Cost
+
+- Where everything is awake, a step takes up to 0.7 % more instructions.
 
 ## [1.14.2](https://github.com/Rawframe-Project/maul3d/compare/v1.14.1...v1.14.2) (2026-12-26)
 
