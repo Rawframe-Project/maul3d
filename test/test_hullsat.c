@@ -198,6 +198,12 @@ static void MakeHulls(m3HullData hulls[k_hulls], uint32_t* state)
             m3Vec3 points[64];
             int32_t count = i % 3 == 1 ? 8 * (1 + i / 3) : (i == 2 ? 4 : 8 + i);
             LayPoints(points, count, i % 3 == 1, state);
+            // Thin plates, which others go through, so that the way out is the
+            // other face's as often.
+            for (int32_t k = 0; k < count && i % 5 == 2; ++k)
+            {
+                points[k].y *= 0.03f;
+            }
             CHECK(m3CreateHullShape(world, body, &sd, points, count, &shape) == m3_success,
                   "a hull is made");
         }

@@ -23,6 +23,7 @@
 #include "world_internal.h"
 
 #include <float.h>
+#include <math.h>
 #include <string.h>
 
 // Room for a count of things rounded up to whole registers.
@@ -546,10 +547,90 @@ static M3_NOINLINE m3Manifold ContactOfPolygon(const ClipPoint* poly, int32_t co
     return manifold;
 }
 
+// The least width of a convex polygon in a plane of normal n: over its edges, the
+// least of how far the others reach from the line of one.
+static float LeastWidth(const ClipPoint* poly, int32_t count, m3Vec3 n)
+{
+    float least = FLT_MAX;
+    for (int32_t k = 0; k < count; ++k)
+    {
+        m3Vec3 along = m3Sub3(poly[k + 1 < count ? k + 1 : 0].p, poly[k].p);
+        m3Vec3 across = m3Cross3(n, along);
+        float length = m3Length3(across);
+        if (length < 1.0e-6f)
+        {
+            continue; // two of its points are one
+        }
+        float most = 0.0f;
+        for (int32_t i = 0; i < count; ++i)
+        {
+            most = m3MaxF(most, m3AbsF(m3Dot3(across, m3Sub3(poly[i].p, poly[k].p))));
+        }
+        least = m3MinF(least, most / length);
+    }
+    return least < FLT_MAX ? least : 0.0f;
+}
+
+// Whether the points of a clipped face show that no axis parts the hulls by more
+// than most. Such a point lies in the one hull, and its foot on the reference face
+// in the other. So along any axis n the hulls are no farther apart than n says of a
+// point and any foot. With x and top the least and the greatest height of the
+// points, width no more than the least width of their feet, and n at the angle t to
+// the face's normal, that is
+//   x cos t                     by the lowest point and its foot,
+//   top cos t - width sin t     by the two that lie farthest apart along n,
+// and for an axis that points into the reference hull also
+//   reach sin t - (depth + x) |cos t|   by its deepest corner, at reach from them.
+M3_NODISCARD static bool FaceSettles(const PosedHull* ref, int32_t face, const ClipPoint* poly,
+                                     int32_t count, float most)
+{
+    m3Vec3 n = Normal(ref, face);
+    float offset = ref->offsets[face];
+    float x = FLT_MAX;
+    float top = 0.0f;
+    float far2 = 0.0f;
+    for (int32_t k = 0; k < count; ++k)
+    {
+        float height = m3Dot3(n, poly[k].p) - offset;
+        x = m3MinF(x, height);
+        top = m3MaxF(top, height);
+        m3Vec3 d = m3Sub3(poly[k].p, poly[0].p);
+        far2 = m3MaxF(far2, m3Dot3(d, d));
+    }
+    if (count < 3 || !(x <= most))
+    {
+        return false;
+    }
+    if (x >= 0.0f)
+    {
+        return true;
+    }
+    float width = LeastWidth(poly, count, n);
+    float below = m3MaxF(-most, 0.0f);
+    float cosine = below / -x;
+    float sine = sqrtf(m3MaxF(1.0f - cosine * cosine, 0.0f));
+    float turned = (below - x) / width;
+    if (!(sine * width >= top + below && turned < 1.0f))
+    {
+        return false;
+    }
+    int32_t deepest = 0;
+    float depth = 0.0f;
+    for (int32_t v = 0; v < ref->hull->vertexCount; ++v)
+    {
+        float under = offset - m3Dot3(n, Corner(ref, v));
+        deepest = under > depth ? v : deepest;
+        depth = m3MaxF(depth, under);
+    }
+    float reach = m3Length3(m3Sub3(Corner(ref, deepest), poly[0].p)) + sqrtf(far2);
+    return (depth + x) * sqrtf(1.0f - turned * turned) - turned * reach >= below;
+}
+
 // A face contact: the other hull's face most opposed to the reference normal,
-// clipped to the reference face.
+// clipped to the reference face. settles says whether no edges can part the hulls
+// by more than most.
 static M3_NOINLINE m3Manifold FaceContact(const PosedHull* a, const PosedHull* b, bool refIsA,
-                                          int32_t refFace, float reach)
+                                          int32_t refFace, float reach, float most, bool* settles)
 {
     const PosedHull* ref = refIsA ? a : b;
     const PosedHull* inc = refIsA ? b : a;
@@ -557,6 +638,7 @@ static M3_NOINLINE m3Manifold FaceContact(const PosedHull* a, const PosedHull* b
     ClipPoint poly[M3_HULL_MAX_FACE_INDICES];
     int32_t count =
         ClipIncident(ref, refFace, inc, MostOpposed(inc, refN), refIsA ? 0u : M3_ID_REF_B, poly);
+    *settles = FaceSettles(ref, refFace, poly, count, most);
     return ContactOfPolygon(poly, count, refN, ref->offsets[refFace], refIsA, reach);
 }
 
@@ -584,11 +666,18 @@ m3Manifold m3CollideHulls(const m3HullData* hullA, const m3HullData* hullB, m3Qu
     // features from step to step.
     const float tolerance = 0.1f * 0.005f;
     float faceBest = m3MaxF(faceA.separation, faceB.separation);
+    bool refIsA = faceB.separation <= faceA.separation + tolerance;
+    bool settles;
+    m3Manifold face = FaceContact(&a, &b, refIsA, refIsA ? faceA.face : faceB.face, reach,
+                                  faceBest + 0.5f * tolerance, &settles);
+    if (settles)
+    {
+        return face;
+    }
     EdgeAxis edge = BestEdges(&a, &b, faceBest + tolerance, reach);
     if (edge.edgeA >= 0)
     {
         return edge.separation > reach ? empty : EdgeContact(&a, &b, &edge);
     }
-    bool refIsA = faceB.separation <= faceA.separation + tolerance;
-    return FaceContact(&a, &b, refIsA, refIsA ? faceA.face : faceB.face, reach);
+    return face;
 }
