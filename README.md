@@ -15,7 +15,7 @@ Written in C. No dependencies. MIT.</p>
 
 <p align="center"><a href="docs/user/getting-started.md">Get started</a> · <a href="docs/user/samples.md">Samples</a> · <a href="https://rawframe-project.github.io/maul3d/">Documentation</a> · <a href="https://rawframe-project.github.io/maul3d/api.html">API reference</a></p>
 
-A 38 ton steel ball, a concrete frame, 3,200 pieces of concrete and brick. Maul3D computed every movement and saved a snapshot at every tick, then ran time backward by restoring them. STATE is a hash of the world, and every restored one matches the original. The clips on this page are such runs, rendered in Blender, which adds the dust and the steel bars.
+A 38 ton steel ball, a concrete frame, 3,200 pieces of concrete and brick. Maul3D computed every movement and saved a snapshot at every tick, then ran time backward by restoring them. The program decides which columns crack, and when, and puts the pieces in their place. STATE is a hash of the world, and every restored one matches the original. The clips on this page are such runs, rendered in Blender, which adds the dust and the steel bars.
 
 ## What one millimeter does
 
@@ -91,18 +91,16 @@ target_link_libraries(game PRIVATE maul3d::maul3d)
 
 ## How fast is it?
 
-<img src="docs/media/benchmark.svg" width="100%" alt="Milliseconds per step on eight threads. Box pyramid: Maul3D 1.8, Jolt 3.6. 160 ragdolls: 1.8 and 2.1. 10,000 boxes going to sleep: 2.3 and 1.4. 100 cars: 0.16 and 0.43.">
-
-On eight threads, Maul3D is ahead of Jolt 5.7.0 in three of these four scenes and behind in one. On one thread Jolt is about 1.7 times faster at ragdolls and at the 10,000 boxes. Measured on a Ryzen 9 9950X, each engine at its default solver settings, and Jolt without its cross-platform determinism. Jolt's car model does more work. The [performance page](docs/internals/performance.md) has the method, every number and the open targets.
+The [performance page](docs/internals/performance.md) measures the engine beside Jolt 5.7.0 on the same scenes, on one thread and on several. It says where each of the two is ahead, how it was measured, and which targets are still open.
 
 ## Maul3D or Jolt?
 
-[Jolt Physics](https://github.com/jrouwe/JoltPhysics) is excellent, and the engine Maul3D measures itself against. Jolt can be deterministic too; in Maul3D every build is, and they all agree.
+[Jolt Physics](https://github.com/jrouwe/JoltPhysics/tree/v5.7.0) is excellent, and the engine Maul3D measures itself against. Jolt can be deterministic too; in Maul3D every build is, and they all agree.
 
 | Choose Maul3D if you need | Choose Jolt if you need |
 |---|---|
 | Exact snapshots, rollback and replays as the core of the design | An engine proven in shipped games |
-| Voxel destruction inside the same rollback | The best single-thread speed for ragdolls and large piles |
+| Voxel destruction inside the same rollback | Tracked vehicles and motorcycles, or a build for iOS and Android |
 | A plain C API that any language can call | A C++ API with a large community |
 
 ## What is inside
