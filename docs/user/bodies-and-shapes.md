@@ -250,9 +250,10 @@ crate that falls flat on another or on a plane stays within a few
 millimeters of where it fell, and one that comes down on an edge tips
 over it. On a mesh, a height field or voxels, and for the other shapes,
 the contact is made when the two are 2 cm apart or overlap: on a mesh a
-crate of half a meter slid 6 mm on average and 3 cm at most. A door, a
-lift or a piston that `m3Body_SetTargetTransform` drives is met by the
-way it goes in that step, from rest as well.
+crate of half a meter slid 6 mm on average and 3 cm at most. A lift or a
+piston that `m3Body_SetTargetTransform` drives is met by the way it goes
+in that step, from rest as well. What turns, such as a door on its hinge,
+may be met one step later.
 
 A fast crate that lands is told in the step in which it meets the other,
 where up to release 1.14 it could be told one step later. If a third body
