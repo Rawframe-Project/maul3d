@@ -8,6 +8,7 @@
 #include "helpers.h"
 #include "rigid_flow.h"
 #include "rigid_flow_wide.h"
+#include "solver_math.h"
 #include "test_harness.h"
 #include "world_internal.h"
 
@@ -607,6 +608,58 @@ static void TestNoNumberIsDone(void)
     CHECK(taken == 0, "a spin that is no number is left, and its neighbors are done");
 }
 
+// The inertia of eight bodies in the world's axes has the bits of one by one.
+static void TestInertiaOfEight(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    uint64_t rng = 0x7A13ull;
+    int32_t slots[M3_TURN_LANES];
+    for (int32_t lane = 0; lane < M3_TURN_LANES; ++lane)
+    {
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = m3_dynamicBody;
+        m3BodyId body = NewBody(world, &bd);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        m3Sphere off = {{0.7f, 0.1f * (float)lane, -0.4f}, 0.2f}; // no principal axis is the body's
+        NewBoxShape(world, body, &sd, (m3Vec3){0.2f + 0.1f * (float)lane, 0.5f, 0.3f});
+        NewSphereShape(world, body, &sd, &off);
+        slots[lane] = body.index1 - 1;
+    }
+    int32_t wrong = 0;
+    for (int32_t round = 0; round < 500; ++round)
+    {
+        m3InertiaBlock block;
+        for (int32_t lane = 0; lane < M3_TURN_LANES; ++lane)
+        {
+            FreeBody b = RandomBody(&rng, false);
+            world->bodies.transforms[slots[lane]].q = b.q;
+            const float q[4] = {b.q.x, b.q.y, b.q.z, b.q.w};
+            const float* local = &world->bodies.invInertiaLocal[slots[lane]].cx.x;
+            for (int32_t k = 0; k < 4; ++k)
+            {
+                block.q[k][lane] = q[k];
+            }
+            for (int32_t k = 0; k < 9; ++k)
+            {
+                block.local[k / 3][k % 3][lane] = local[k];
+            }
+        }
+        m3InertiaWide(&block);
+        for (int32_t lane = 0; lane < M3_TURN_LANES; ++lane)
+        {
+            m3Mat3 one = m3WorldInvInertia(world, slots[lane]);
+            const float* column = &one.cx.x;
+            for (int32_t k = 0; k < 9; ++k)
+            {
+                wrong += memcmp(&column[k], &block.world[k / 3][k % 3][lane], sizeof(float)) != 0;
+            }
+        }
+    }
+    CHECK(wrong == 0, "eight inertias at once have the bits of one by one");
+    m3DestroyWorld(world);
+}
+
 #define DANCERS 21
 
 // A body of its own shape and spin in free space: every fifth is round, one
@@ -675,6 +728,7 @@ int main(void)
 {
     TestEightAtOnce();
     TestNoNumberIsDone();
+    TestInertiaOfEight();
     TestTogetherAsAlone();
     TestPrincipalAxesOfDiagonal();
     TestPrincipalAxesOfTurnedTensor();

@@ -147,6 +147,17 @@ static m3World* BuildRound(const Round* round, uint64_t* rng)
     return world;
 }
 
+// Every body's inverse inertia in the world's axes, as the step works it out.
+static const m3Mat3* Inertia(const m3World* world)
+{
+    static m3Mat3 inertia[1024];
+    for (int32_t i = 0; i < world->bodies.bodyPool.maxIndex; ++i)
+    {
+        inertia[i] = m3WorldInvInertia(world, i);
+    }
+    return inertia;
+}
+
 // The bodies' speeds and how far they have moved, twice.
 typedef struct Side
 {
@@ -283,7 +294,8 @@ static void RunRoundOfEight(int32_t r, uint64_t* rng, Tally* tally)
     Round round = RandomRound(rng, r);
     m3World* world = BuildRound(&round, rng);
     Launch(&one, &round, rng);
-    CHECK(m3PrepareJoints(world, one.joints, h) == M3_LANES, "eight joints prepare");
+    CHECK(m3PrepareJoints(world, one.joints, Inertia(world), h) == M3_LANES,
+          "eight joints prepare");
     eight = one;
     CHECK(m3JointHasLanes(&eight.joints[0]), "their kind has a form of eight");
     m3PackJointLanes(&lanes, eight.joints, at);
@@ -428,7 +440,7 @@ static void CheckRoom(const m3JointOrder* order, const m3JointConstraint* joints
 static void CheckOrder(m3World* world, int32_t chains, int32_t links, bool eights)
 {
     static m3JointConstraint joints[512];
-    int32_t count = m3PrepareJoints(world, joints, 1.0f / 240.0f);
+    int32_t count = m3PrepareJoints(world, joints, Inertia(world), 1.0f / 240.0f);
     CHECK(count == chains * links, "every joint is prepared");
     m3StackReset(&world->scratch);
     m3JointOrder order;

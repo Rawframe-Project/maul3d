@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
 //
-// Each function here is one of rigid_flow.c or core_math.h, operation by
+// Each function here is one of rigid_flow.c, solver_math.c or core_math.h, operation by
 // operation and in the same order, on eight lanes (docs/internals/rotation.md).
 // No fused multiply-add: the one by one form has none.
 
@@ -177,4 +177,26 @@ uint32_t m3TurnWide(m3TurnBlock* block, float h, bool round)
         done |= marks[lane] != 0.0f ? 1u << lane : 0u;
     }
     return done;
+}
+
+void m3InertiaWide(m3InertiaBlock* block)
+{
+    const m3f8 zero = m3F8Zero();
+    const m3f8 one = m3F8Set1(1.0f);
+    const m3LaneV3 basis[3] = {{one, zero, zero}, {zero, one, zero}, {zero, zero, one}};
+    m3LaneQuat q = m3LaneLoadQuat(block->q);
+    m3LaneQuat back = m3LaneConjugate(q);
+    m3LaneV3 x = m3LaneLoadV3(block->local[0]);
+    m3LaneV3 y = m3LaneLoadV3(block->local[1]);
+    m3LaneV3 z = m3LaneLoadV3(block->local[2]);
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        m3LaneV3 e = m3LaneRotate(back, basis[k]);
+        m3LaneV3 column =
+            m3LaneRotate(q, m3LaneAdd3(m3LaneAdd3(m3LaneScale3(e.x, x), m3LaneScale3(e.y, y)),
+                                       m3LaneScale3(e.z, z)));
+        m3F8Store(block->world[k][0], column.x);
+        m3F8Store(block->world[k][1], column.y);
+        m3F8Store(block->world[k][2], column.z);
+    }
 }

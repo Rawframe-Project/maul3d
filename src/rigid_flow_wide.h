@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
 //
-// The turn of a substep for eight free bodies at once, with the bits that
-// rigid_flow.h gives them one by one.
+// The turn of a substep for eight free bodies at once, and the inertia of eight
+// in the world, with the bits that rigid_flow.h and solver_math.h give them one
+// by one.
 
 #ifndef MAUL3D_SRC_RIGID_FLOW_WIDE_H
 #define MAUL3D_SRC_RIGID_FLOW_WIDE_H
@@ -32,5 +33,17 @@ typedef struct m3TurnBlock
 // the short way (more than a quarter turn, or residual turns in pieces) is
 // not, nor is one whose spin is not finite; its lane is left as it was.
 uint32_t m3TurnWide(m3TurnBlock* block, float h, bool round);
+
+// A matrix is its columns x, y, z, each a vector.
+typedef struct m3InertiaBlock
+{
+    float q[4][M3_TURN_LANES];
+    float local[3][3][M3_TURN_LANES];
+    float world[3][3][M3_TURN_LANES];
+} m3InertiaBlock;
+
+// Writes world, the local inverse inertias in the world's axes, as
+// m3WorldInvInertia does for a dynamic body.
+void m3InertiaWide(m3InertiaBlock* block);
 
 #endif // MAUL3D_SRC_RIGID_FLOW_WIDE_H
