@@ -532,7 +532,7 @@ static void TestStagedSolveOnEveryHost(void)
     LazyTask lazy = {NULL, NULL, 0, 1, 0, 0};
     CHECK(SettleStacksAndChain(LazyEnqueue, LazyFinish, &lazy) == serial,
           "ranges run inside enqueueTask, one after another, land on the serial twin");
-    CHECK(lazy.tasks >= 3 * 60, "contacts, their preparation and the substeps are tasks");
+    CHECK(lazy.tasks >= 60, "every step hands work over");
     lazy.inFinish = 1;
     CHECK(SettleStacksAndChain(LazyEnqueue, LazyFinish, &lazy) == serial,
           "ranges run inside finishTask, one after another, land on the serial twin");

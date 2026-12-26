@@ -8,6 +8,7 @@
 
 #include "broad_phase.h"
 #include "helpers.h"
+#include "parallel.h"
 #include "state_prefix.h"
 #include "test_harness.h"
 #include "world_internal.h"
@@ -52,7 +53,10 @@ static void CheckPairs(m3World* world, const char* what)
     int32_t count = world->contacts.pairCount;
     CHECK(count <= ROOM, "the scan fits the test");
     memcpy(keys, world->contacts.pairKeys, (size_t)count * sizeof(uint64_t));
+    m3Crew crew; // as within a step
+    m3GatherCrew(world, &crew);
     CHECK(m3UpdatePairs(world), "the pairs are found");
+    m3SendCrewHome(world);
     CHECK(world->contacts.pairCount == count &&
               memcmp(world->contacts.pairKeys, keys, (size_t)count * sizeof(uint64_t)) == 0,
           what);

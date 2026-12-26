@@ -94,6 +94,12 @@ static inline m3Quat m3IntegrateRotation(m3Quat q, m3Vec3 deltaRotation)
 // hash input.
 double m3NowMs(void);
 
+// Offers the CPU to another thread that is ready to run, if there is one.
+void m3YieldThread(void);
+
+// A number that no other running thread has.
+uint64_t m3ThisThread(void);
+
 // Hostile-input guards: every def field that reaches
 // simulation state must be finite. NaN comparisons are false and
 // inf minus inf is NaN, so the x - x == 0 form refuses NaN and both

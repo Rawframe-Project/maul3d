@@ -50,12 +50,13 @@ extern "C"
     /// narrow phase, whose deepest calls, a height field's and a voxel
     /// chunk's pairs, keep under 48 KiB on the stack in an optimized
     /// build and under 56 KiB in one without optimization: give the
-    /// threads that run ranges at least 64 KiB of stack. The solver's
-    /// substeps are one task whose ranges join in working through its
-    /// stages in order; a range may spin while other ranges finish a
-    /// stage, but never waits for a range that has not started, so any
-    /// schedule finishes, the ranges run inside enqueueTask or
-    /// finishTask included.
+    /// threads that run ranges at least 64 KiB of stack. A step hands
+    /// over a few tasks, one at a time. Their ranges stay for the rounds
+    /// of work that follow soon, and may spin or yield while they wait for
+    /// the next; none waits for a range that has not started, so any
+    /// schedule finishes, the ranges run inside enqueueTask or finishTask
+    /// included. Host code that the step calls must not wait for work that
+    /// needs one of the threads the ranges hold.
     typedef void m3TaskFunction(int32_t startIndex, int32_t endIndex, void* taskContext);
     typedef void* m3EnqueueTaskFunction(m3TaskFunction* task, int32_t itemCount, int32_t minRange,
                                         void* taskContext, void* userContext);
@@ -104,8 +105,8 @@ extern "C"
         // finds more keeps the pairs of the lowest shape indexes and
         // drops the rest for that step: the shapes of a dropped pair get
         // no contact and pass through each other. m3Counters.pairsDropped
-        // counts them; raise this when it grows. A pair takes 1.5 KB, so
-        // the default is 12 KB for each shape: set it lower for a world
+        // counts them; raise this when it grows. A pair takes 1.6 KB, so
+        // the default is 13 KB for each shape: set it lower for a world
         // whose shapes mostly stand and never meet, as the trees of a wood.
         int32_t pairCapacity;
         m3EnqueueTaskFunction* enqueueTask; // both null = serial (the default)
@@ -178,8 +179,8 @@ extern "C"
     /// cookie, its version and the rest of its fields. A def whose step
     /// scratch, sized at its capacities, would pass 2 GiB is refused before
     /// anything is allocated; when the allocator refuses, nothing is left
-    /// allocated. The world takes the scratch a step needs here, about 918
-    /// bytes per pair of pairCapacity, 126 per body and 416 per joint on a
+    /// allocated. The world takes the scratch a step needs here, about 936
+    /// bytes per pair of pairCapacity, 127 per body and 1,845 per joint on a
     /// 64-bit target (m3MemoryUsage.scratchCapacity), so no step asks the
     /// allocator. *worldOut is null on any failure. No world exists yet, so
     /// no refusal counts misuse.

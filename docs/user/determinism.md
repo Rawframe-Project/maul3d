@@ -123,23 +123,40 @@ keeps under 48 KiB of stack in an optimized build and under 56 KiB in
 one without optimization, so give the threads that run pieces at least
 64 KiB.
 
-A step hands over up to twelve tasks, one after the other: three of the
-search for pairs, the narrow phase, one that writes down where the
-bodies begin, four that prepare the contacts, the solver's substeps as
-one task, one that finds which bodies moved fast, and one that finds
-which boxes in the tree have to follow their bodies. The next one is
-handed over after `finishTask` of the one before, so no more than one is
-ever pending. One with little to do is done on
-the calling thread instead, since waking a worker takes longer, so a
-step of a few bodies hands over nothing, nor does the solver where most
-of the work has to run in order, as for a [long
-rope](joints.md#ropes-and-worker-threads). Each piece of the solver's
-task joins the others in working through the substeps' stages in order,
-and a piece that finds every part of a stage taken waits, spinning, for
-the pieces running them. It never waits for a piece that has not
-started, so the step finishes whether the host runs the pieces at once,
-one after another, inside `enqueueTask`, or not before `finishTask`. A
-host gets the most from a step with one piece per thread it can spare.
+A step shares the search for pairs, the narrow phase, the preparation of
+the contacts, the solver's substeps and the continuous phase, in up to
+twelve rounds. The first one calls your threads by a task, and the pieces
+that you run of it stay for the rounds that follow soon, so a pool whose
+threads sleep between tasks need not wake them for each. Between some
+rounds the calling thread has work that cannot be shared. Where that took
+longer in the step before than about two such calls, the pieces return,
+and the next round hands over a task of its own. The next one always comes
+after `finishTask` of the one before, so no more than one is ever pending.
+
+A step of a few bodies hands over nothing, since calling a worker takes
+longer than the work, nor does the solver where most of the work has to
+run in order, as for a [long rope](joints.md#ropes-and-worker-threads).
+
+What this asks of a host:
+
+- **One piece for each thread it can spare** gets the most from a step.
+  Pieces beyond that return at once when their turn comes.
+- **No piece waits for one that has not started.** The calling thread takes
+  part and could finish alone. So a host may start threads late, start
+  fewer than it promised, run the pieces one after another, inside
+  `enqueueTask`, or not before `finishTask`.
+- **A piece holds its thread** until the round is over, and through the short
+  gaps before the next. While it waits it spins for some microseconds and
+  then offers its CPU to other threads. Another task on the same pool waits
+  that long. Two worlds may share a pool: the one that gets no thread steps
+  alone.
+- **Nothing that the step calls may wait for one of those threads:** a
+  pre-solve callback that hands work to the same pool and waits for it can
+  wait for ever.
+
+Waiting costs processor time, and [performance.md](../internals/performance.md)
+says how much. A host that wants none of it leaves the hooks null, and the
+world steps on the calling thread.
 
 Separate worlds share nothing: two worlds can step on two threads at
 once and land on the same bits as stepped one after the other. Between

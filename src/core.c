@@ -15,6 +15,8 @@
 #include <intrin.h>
 #include <windows.h>
 #else
+#include <pthread.h>
+#include <sched.h>
 #include <time.h>
 #endif
 
@@ -34,6 +36,24 @@ double m3NowMs(void)
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return 1000.0 * (double)ts.tv_sec + (double)ts.tv_nsec / 1000000.0;
+#endif
+}
+
+void m3YieldThread(void)
+{
+#ifdef _WIN32
+    (void)SwitchToThread();
+#else
+    (void)sched_yield();
+#endif
+}
+
+uint64_t m3ThisThread(void)
+{
+#ifdef _WIN32
+    return (uint64_t)GetCurrentThreadId();
+#else
+    return (uint64_t)(uintptr_t)pthread_self();
 #endif
 }
 
