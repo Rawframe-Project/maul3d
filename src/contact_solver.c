@@ -369,6 +369,46 @@ M3_NODISCARD static bool Store(m3World* world, const m3ContactConstraint* c)
            world->shapes.shapeHitEvents[(int32_t)(key & 0xFFFFFFFFu)] != 0;
 }
 
+typedef struct PackTask
+{
+    m3World* world;
+    m3ContactPlan* plan;
+} PackTask;
+
+// Fills blocks from their colors' lists. A block reads its own constraints and
+// writes itself alone.
+static void PackRange(int32_t begin, int32_t end, void* context)
+{
+    const PackTask* task = (const PackTask*)context;
+    const m3ContactPlan* plan = task->plan;
+    const m3SolverColoring* coloring = &plan->coloring;
+    int32_t color = 0;
+    for (int32_t b = begin; b < end; ++b)
+    {
+        while (b >= plan->blockStarts[color + 1])
+        {
+            color += 1;
+        }
+        int32_t first = coloring->starts[color] + (b - plan->blockStarts[color]) * M3_LANES;
+        int32_t left = coloring->starts[color + 1] - first;
+        m3ContactBlock* block = &plan->blocks[b];
+        memset(block, 0, sizeof(*block));
+        block->lanes = left < M3_LANES ? left : M3_LANES;
+        for (int32_t lane = 0; lane < M3_LANES; ++lane)
+        {
+            if (lane < block->lanes)
+            {
+                int32_t index = coloring->lists[first + lane];
+                m3PackContactLane(task->world, block, lane, &plan->constraints[index], index);
+            }
+            else
+            {
+                m3PadContactLane(block, lane);
+            }
+        }
+    }
+}
+
 // Packs each color's constraints, in list order, into lane blocks. The
 // overflow stays scalar: its constraints share bodies and run in order.
 // A dynamic side is always awake (prepare keeps only awake islands'
@@ -396,28 +436,15 @@ static void PackBlocks(m3World* world, m3ContactPlan* plan)
     {
         return; // the scalar rows give the same result
     }
-    for (int32_t color = 0; color < M3_GRAPH_COLORS; ++color)
+    PackTask task = {world, plan};
+    const int32_t least = 32;
+    if (world->enqueueTask != NULL && blockCount > 2 * least)
     {
-        const int32_t* list = coloring->lists + coloring->starts[color];
-        int32_t size = coloring->starts[color + 1] - coloring->starts[color];
-        for (int32_t first = 0; first < size; first += M3_LANES)
-        {
-            m3ContactBlock* block = &plan->blocks[plan->blockStarts[color] + first / M3_LANES];
-            memset(block, 0, sizeof(*block));
-            block->lanes = size - first < M3_LANES ? size - first : M3_LANES;
-            for (int32_t lane = 0; lane < M3_LANES; ++lane)
-            {
-                if (lane < block->lanes)
-                {
-                    int32_t index = list[first + lane];
-                    m3PackContactLane(world, block, lane, &plan->constraints[index], index);
-                }
-                else
-                {
-                    m3PadContactLane(block, lane);
-                }
-            }
-        }
+        m3RunTasks(world, PackRange, &task, blockCount, least);
+    }
+    else
+    {
+        PackRange(0, blockCount, &task);
     }
 }
 
