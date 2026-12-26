@@ -19,29 +19,24 @@
 #include <float.h>
 #include <string.h>
 
-// The previous step's manifold for a key, or -1. The old keys are sorted
-// (canonical order), so the lookup is a binary search.
-static int32_t FindOld(const uint64_t* oldKeys, int32_t oldCount, uint64_t key)
+// The place of the first old key that is not below key.
+static int32_t FirstOld(const uint64_t* oldKeys, int32_t oldCount, uint64_t key)
 {
     int32_t lo = 0;
-    int32_t hi = oldCount - 1;
-    while (lo <= hi)
+    int32_t hi = oldCount;
+    while (lo < hi)
     {
         int32_t mid = (lo + hi) / 2;
-        if (oldKeys[mid] == key)
-        {
-            return mid;
-        }
         if (oldKeys[mid] < key)
         {
             lo = mid + 1;
         }
         else
         {
-            hi = mid - 1;
+            hi = mid;
         }
     }
-    return -1;
+    return lo;
 }
 
 // The manifolds of one pair: the first and the further ones.
@@ -68,11 +63,10 @@ typedef struct PairPass
 
 // What a pair had after the last step. None when it is new or touched
 // nothing.
-static Ways OldWays(const PairPass* pass, uint64_t key)
+static Ways OldWays(const PairPass* pass, uint64_t key, int32_t old)
 {
     Ways ways;
     ways.count = 0;
-    int32_t old = FindOld(pass->oldKeys, pass->oldCount, key);
     if (old < 0)
     {
         return ways;
@@ -303,13 +297,12 @@ M3_NODISCARD static bool KeptAsRebuilt(m3World* world, int32_t shapeA, int32_t s
 #endif
 
 // A pair that can touch in one direction only: renewed, or kept as it is when
-// it is still.
-static void UpdateOnly(const PairPass* pass, int32_t pair, uint64_t key)
+// it is still. old is its place after the last step, or -1.
+static void UpdateOnly(const PairPass* pass, int32_t pair, uint64_t key, int32_t old)
 {
     m3World* world = pass->world;
     int32_t shapeA = (int32_t)(key >> 32);
     int32_t shapeB = (int32_t)(key & 0xFFFFFFFFu);
-    int32_t old = FindOld(pass->oldKeys, pass->oldCount, key);
     Ways previous;
     previous.count = old >= 0 ? 1 : 0;
     previous.way[0] = old >= 0 ? (m3Manifold*)&pass->oldManifolds[old] : NULL;
@@ -333,7 +326,7 @@ static void UpdateOnly(const PairPass* pass, int32_t pair, uint64_t key)
 
 // One pair in a world with ground in many pieces. A sensor only asks whether
 // it touches, so it has no further manifolds.
-static void UpdatePair(const PairPass* pass, int32_t pair, uint64_t key)
+static void UpdatePair(const PairPass* pass, int32_t pair, uint64_t key, int32_t old)
 {
     m3World* world = pass->world;
     int32_t shapeA = (int32_t)(key >> 32);
@@ -344,11 +337,11 @@ static void UpdatePair(const PairPass* pass, int32_t pair, uint64_t key)
     if (!(m3ManyPieces(types[shapeA]) || m3ManyPieces(types[shapeB])) || sensors[shapeA] != 0 ||
         sensors[shapeB] != 0)
     {
-        UpdateOnly(pass, pair, key);
+        UpdateOnly(pass, pair, key, old);
         return;
     }
     memset(&world->contacts.tests[pair], 0, sizeof(m3FullTest));
-    Ways previous = OldWays(pass, key);
+    Ways previous = OldWays(pass, key, old);
     m3FurtherList further = {pass->found + (size_t)pair * M3_MAX_FURTHER, 0,
                              m3FurtherReach(world, shapeA, shapeB, pass->dt)};
     if (PairStill(world, shapeA, shapeB, &previous))
@@ -422,16 +415,24 @@ static void UpdateStillness(m3World* world)
 static void ContactTask(int32_t startIndex, int32_t endIndex, void* taskContext)
 {
     const PairPass* pass = (const PairPass*)taskContext;
+    const uint64_t* keys = pass->world->contacts.pairKeys;
+    // Both lists are in key order, so one walks along the other.
+    int32_t at =
+        startIndex < endIndex ? FirstOld(pass->oldKeys, pass->oldCount, keys[startIndex]) : 0;
     for (int32_t i = startIndex; i < endIndex; ++i)
     {
-        uint64_t key = pass->world->contacts.pairKeys[i];
+        while (at < pass->oldCount && pass->oldKeys[at] < keys[i])
+        {
+            at += 1;
+        }
+        int32_t old = at < pass->oldCount && pass->oldKeys[at] == keys[i] ? at : -1;
         if (pass->found == NULL)
         {
-            UpdateOnly(pass, i, key);
+            UpdateOnly(pass, i, keys[i], old);
         }
         else
         {
-            UpdatePair(pass, i, key);
+            UpdatePair(pass, i, keys[i], old);
         }
     }
 }
