@@ -153,7 +153,7 @@ of a hull or a cylinder, for the work of building it; a mesh, a height field and
 a voxel chunk, for their content, and the first of them for the table of further
 directions above; and a restore or a replay, for its checks and for what it lands.
 
-The pairs are the larger part of a world, about 1.5 KB each and 12 KB for each
+The pairs are the larger part of a world, about 1.6 KB each and 13 KB for each
 shape when `pairCapacity` is left 0. A world of many shapes that stand and
 never meet one another, as the trees of a wood, needs far fewer: lower it
 as long as `m3Counters.pairsDropped` stays at zero in your busiest scene.
