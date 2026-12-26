@@ -7,6 +7,86 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.14.0](https://github.com/Rawframe-Project/maul3d/compare/v1.13.1...v1.14.0) (2026-12-26)
+
+A column of boxes now stands by itself. Ten boxes of 10 cm fell over within a
+second and twenty of 1 m within four, awake and untouched; both stand now, at the
+default settings. The same change makes a pyramid of 1,240 boxes as fast as in
+[Jolt](https://github.com/Rawframe-Project/maul3d/blob/main/docs/internals/performance.md)
+or faster on eight threads, and on one thread on x86; on one thread of a Mac it takes
+1.12 times Jolt's time. Results change: **snapshots, journal tapes and replay
+containers of 1.13 are refused** with `m3_errorVersion`, so record them anew.
+
+**Build your program again with these headers.** `m3CreateWorld` refuses a def made
+with those of another minor version.
+
+A step's time as a multiple of Jolt's in the same run, 1.13.1 and 1.14.0:
+
+| Scene | Threads | x86, 1.13.1 | 1.14.0 | Mac, 1.13.1 | 1.14.0 |
+|---|---|---|---|---|---|
+| pyramid of 1,240 boxes | 1 | 1.18 | 0.87 | 1.47 | 1.12 |
+| | 8 | 0.77 | 0.70 | 1.04 | 0.95 |
+| 10,000 boxes that fall asleep | 1 | 2.40 | 2.01 | 2.35 | 1.91 |
+| | 8 | 2.96 | 2.76 | 3.44 | 3.15 |
+| 160 ragdolls | 1 | 2.21 | 2.19 | 2.14 | 2.15 |
+| | 8 | 1.18 | 1.16 | 1.53 | 1.50 |
+| 100 vehicles | 1 | 0.67 | 0.70 | 0.53 | 0.53 |
+| | 8 | 0.52 | 0.50 | 0.49 | 0.53 |
+
+The middle of four runs on x86 and of three on the Mac. Still behind Jolt: the
+10,000 boxes and the ragdolls, on both machines.
+
+### Changed results
+
+- **Two hulls that hardly move, and a hull on a plane, keep their contact from step to
+  step.** Before, it was made anew each step and leaned over with the boxes. Friction
+  and slopes are as they were: a 2 cm box on a tilting platform slips at 32.7 degrees
+  in both releases. The idea is Box3D's contact recycling; the code is ours.
+  ([#638](https://github.com/Rawframe-Project/maul3d/pull/638),
+  [#466](https://github.com/Rawframe-Project/maul3d/issues/466),
+  [stacks](https://github.com/Rawframe-Project/maul3d/blob/main/docs/user/bodies-and-shapes.md#stacks))
+- **A rotation or a direction that is near unit length is taken at unit length** by
+  every call. `m3Body_SetTransform`, a shape's `localRotation`, a servo's or a
+  spherical joint's target, the wind and the box queries kept it as it came, up to a
+  percent off: a floor turned by (0, 0.707, 0, 0.707) held a crate 50 m out by a
+  contact three centimetres beside it.
+  ([#638](https://github.com/Rawframe-Project/maul3d/pull/638))
+- **A voxel edit and a water volume wake only the bodies they reach.** They also woke
+  some that slept up to 10 cm beside.
+  ([#641](https://github.com/Rawframe-Project/maul3d/pull/641),
+  [#628](https://github.com/Rawframe-Project/maul3d/issues/628))
+- **A character no longer misses a floor hundreds of metres wide made of one box.**
+  Of 30,000 casts at a floor of 200 m, 48 missed it before and none does now.
+  ([#641](https://github.com/Rawframe-Project/maul3d/pull/641))
+
+### New
+
+- **Every shape a sweep meets, in order:** `m3World_CastSphereAll`,
+  `m3World_CastCapsuleAll`, `m3World_CastBoxAll` and `m3World_CastHullAll`, by the
+  rules of `m3World_CastRayAll`. For all that a sword's swing passes, or the sensors
+  before the wall.
+  ([#642](https://github.com/Rawframe-Project/maul3d/pull/642),
+  [#639](https://github.com/Rawframe-Project/maul3d/issues/639),
+  [queries](https://github.com/Rawframe-Project/maul3d/blob/main/docs/user/queries-and-events.md))
+
+### Cost
+
+- A world takes 120 bytes more for each pair of its `pairCapacity`: 59.2 MB instead
+  of 55.2 for 4,096 bodies and shapes.
+- A snapshot of 1,000 crates takes 0.92 MB instead of 0.82, and about a tenth longer
+  to restore.
+- A step of a sleeping world takes 2.6 to 4.2 % more instructions.
+- 100 vehicles on one thread take 0.70 of Jolt's time on x86, 0.67 before; on the Mac
+  the same instructions as before.
+
+### Known
+
+- Tall or small columns still fall at the default settings: 40 boxes of 1 m, 20 of
+  10 cm, ten dice of 1 cm. Stiffer contacts with more substeps hold them; the page on
+  [stacks](https://github.com/Rawframe-Project/maul3d/blob/main/docs/user/bodies-and-shapes.md#stacks)
+  has the two lines.
+- The entries under Known of 1.13.0 still hold, but for the two of #628.
+
 ## [1.13.1](https://github.com/Rawframe-Project/maul3d/compare/v1.13.0...v1.13.1) (2026-12-25)
 
 In this release a step is faster, most of all on several threads. On eight threads
