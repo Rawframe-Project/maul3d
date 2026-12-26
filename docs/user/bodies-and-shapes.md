@@ -243,6 +243,12 @@ not. Two hulls that hardly move keep their contact from step to step,
 as does one on a plane, so a column does not lean over by a little more
 in each.
 
+A box that falls flat stays where it fell, and one that comes down on an
+edge tips over it. Two hulls, or a hull and a plane, that come together
+fast get their contact in the step in which they meet, as a whole, and
+one that only passes by gets none. So a fast crate that lands is told in
+that step, where up to release 1.14 it could be told one step later.
+
 A contact is a stiff spring, and each box sinks into the one below it
 by what lies on it. The sink is a length, the same for a crate and for
 a die, so small boxes and tall columns are the ones that still fall at

@@ -83,10 +83,11 @@ static void CollideMeshPair(m3World* world, m3Manifold* fresh, int32_t shapeA, i
     CollideMesh(world, fresh, shapeA, shapeB, NULL);
 }
 
-static void CollidePlaneHullPair(m3World* world, m3Manifold* fresh, int32_t shapeA, int32_t shapeB)
+static void PlaneHullWithin(const m3World* world, m3Manifold* fresh, int32_t shapeA, int32_t shapeB,
+                            float reach)
 {
     uint8_t typeA = world->shapes.shapeType[shapeA];
-    // Plane versus hull: every hull vertex below the margin is a
+    // Plane versus hull: every hull vertex within the reach is a
     // candidate, four of them spread over the patch survive, in
     // ascending vertex order. Feature id = vertex index, so the
     // carry follows each corner across rebuilds.
@@ -112,7 +113,7 @@ static void CollidePlaneHullPair(m3World* world, m3Manifold* fresh, int32_t shap
         double wy = xf->p.y + (double)r.y;
         double wz = xf->p.z + (double)r.z;
         double sep = (double)n.x * wx + (double)n.y * wy + (double)n.z * wz - offset;
-        if ((float)sep < M3_SPECULATIVE_DISTANCE)
+        if ((float)sep < reach)
         {
             candIndex[candCount] = v;
             candSep[candCount] = (float)sep;
@@ -158,7 +159,13 @@ static void CollidePlaneHullPair(m3World* world, m3Manifold* fresh, int32_t shap
     }
 }
 
-static void CollideHullHullPair(m3World* world, m3Manifold* fresh, int32_t shapeA, int32_t shapeB)
+static void CollidePlaneHullPair(m3World* world, m3Manifold* fresh, int32_t shapeA, int32_t shapeB)
+{
+    PlaneHullWithin(world, fresh, shapeA, shapeB, M3_SPECULATIVE_DISTANCE);
+}
+
+static void HullHullWithin(const m3World* world, m3Manifold* fresh, int32_t shapeA, int32_t shapeB,
+                           float reach)
 {
     // Hull versus hull: the SAT runs in A's frame on a
     // float relative pose (doubles localized here), then the
@@ -174,7 +181,8 @@ static void CollideHullHullPair(m3World* world, m3Manifold* fresh, int32_t shape
     m3Vec3 dp = {(float)(xfB->p.x - xfA->p.x), (float)(xfB->p.y - xfA->p.y),
                  (float)(xfB->p.z - xfA->p.z)};
     m3Vec3 pRel = m3InvRotateVec3(xfA->q, dp);
-    *fresh = m3CollideHulls(m3ShapeHull(world, shapeA), m3ShapeHull(world, shapeB), qRel, pRel);
+    *fresh =
+        m3CollideHulls(m3ShapeHull(world, shapeA), m3ShapeHull(world, shapeB), qRel, pRel, reach);
     if (fresh->pointCount > 0)
     {
         fresh->normal = m3RotateVec3(xfA->q, fresh->normal);
@@ -194,6 +202,11 @@ static void CollideHullHullPair(m3World* world, m3Manifold* fresh, int32_t shape
                                 xfA->p.z + (double)rB.z);
         }
     }
+}
+
+static void CollideHullHullPair(m3World* world, m3Manifold* fresh, int32_t shapeA, int32_t shapeB)
+{
+    HullHullWithin(world, fresh, shapeA, shapeB, M3_SPECULATIVE_DISTANCE);
 }
 
 static void CollidePlaneCapsulePair(m3World* world, m3Manifold* fresh, int32_t shapeA,
@@ -578,6 +591,26 @@ static const PairCollider s_colliders[M3_SHAPE_TYPE_COUNT][M3_SHAPE_TYPE_COUNT] 
                              {CollideVoxelPair},
                              {CollideHeightFieldPair}},
 };
+
+bool m3CollideWithin(const m3World* world, int32_t shapeA, int32_t shapeB, float reach,
+                     m3Manifold* found)
+{
+    uint8_t typeA = world->shapes.shapeType[shapeA];
+    uint8_t typeB = world->shapes.shapeType[shapeB];
+    bool hullA = typeA == (uint8_t)m3_hullShape;
+    bool hullB = typeB == (uint8_t)m3_hullShape;
+    if (hullA && hullB)
+    {
+        HullHullWithin(world, found, shapeA, shapeB, reach);
+        return true;
+    }
+    if ((hullA && typeB == (uint8_t)m3_planeShape) || (typeA == (uint8_t)m3_planeShape && hullB))
+    {
+        PlaneHullWithin(world, found, shapeA, shapeB, reach);
+        return true;
+    }
+    return false;
+}
 
 m3Manifold m3CollidePair(m3World* world, int32_t shapeA, int32_t shapeB, m3FurtherList* further)
 {

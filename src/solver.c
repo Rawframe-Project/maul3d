@@ -556,7 +556,7 @@ static void FinishMoves(m3World* world, const m3StepScratch* s, m3Profile* prof)
 M3_NODISCARD static bool FindContacts(m3World* world, m3OldContacts* old, float dt, m3Profile* prof)
 {
     double t0 = m3NowMs();
-    if (!m3UpdatePairs(world)) // a full table keeps the lowest keys
+    if (!m3UpdatePairs(world, dt)) // a full table keeps the lowest keys
     {
         return false;
     }

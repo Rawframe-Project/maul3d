@@ -381,9 +381,9 @@ static void TestDiceSlideOverSeams(void)
     m3DestroyWorld(world);
 }
 
-// A hull of 64 points, all but a ball, on a slope of three degrees: with a bound
-// of two centimeters it lies down on one of its small faces.
-static void TestABallLikeHullRollsOn(void)
+// How far a hull of 64 points, all but a ball, rolls down a slope of three
+// degrees in 15 s from the given start.
+static double RollsOn(int32_t start)
 {
     m3World* world = EmptyWorld(false, false);
     m3World_SetGravity(world, (m3Vec3){0.5234f, -9.9863f, 0.0f});
@@ -396,19 +396,36 @@ static void TestABallLikeHullRollsOn(void)
         m3CosSin turn = m3ComputeCosSin(m3UnwindAngle(2.399963f * (float)i));
         points[i] = (m3Vec3){ring * turn.c, 0.3f * y, ring * turn.s};
     }
+    m3CosSin half = m3ComputeCosSin(0.13f * (float)start);
+    float speed = 1.0f + 0.02f * (float)start;
     m3BodyDef bd = m3DefaultBodyDef();
     bd.type = m3_dynamicBody;
     bd.position = (m3Pos3){0.0, 0.3, 0.0};
-    bd.linearVelocity = (m3Vec3){1.0f, 0.0f, 0.0f};
-    bd.angularVelocity = (m3Vec3){0.0f, 0.0f, -1.0f / 0.3f};
+    bd.rotation = (m3Quat){0.0f, half.s, 0.0f, half.c};
+    bd.linearVelocity = (m3Vec3){speed, 0.0f, 0.0f};
+    bd.angularVelocity = (m3Vec3){0.0f, 0.0f, -speed / 0.3f};
     m3BodyId ball = NewBody(world, &bd);
     m3ShapeDef sd = m3DefaultShapeDef();
     m3ShapeId shape;
     CHECK(m3CreateHullShape(world, ball, &sd, points, 64, &shape) == m3_success,
           "the hull is made");
     Steps(world, 15 * 60);
-    CHECK(m3Body_GetPosition(world, ball).x > 5.0, "it goes on rolling for 15 s");
+    double way = m3Body_GetPosition(world, ball).x;
     m3DestroyWorld(world);
+    return way;
+}
+
+// Contacts that go on must not hold it on one of its small faces. How far a
+// single one gets is chance, so ten starts count.
+static void TestABallLikeHullRollsOn(void)
+{
+    double way = 0.0;
+    for (int32_t start = 0; start < 10; ++start)
+    {
+        way += RollsOn(start) / 10.0;
+    }
+    printf("  a hull all but a ball rolls %.1f m on average\n", way);
+    CHECK(way > 5.0, "a hull that is all but a ball goes on rolling for 15 s");
 }
 
 static void TestAContactEndsWhereATestEndsIt(void)

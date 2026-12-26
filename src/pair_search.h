@@ -67,7 +67,7 @@ typedef struct m3PairScan
 } m3PairScan;
 
 // False on a short scratch, which the world's sizing rules out.
-M3_NODISCARD bool m3BeginPairScan(m3World* world, m3PairScan* scan);
+M3_NODISCARD bool m3BeginPairScan(m3World* world, float dt, m3PairScan* scan);
 
 // Adds each hot pair of shapes in the tree whose fresh bounds overlap.
 void m3FindTreePairs(m3World* world, m3PairScan* scan);

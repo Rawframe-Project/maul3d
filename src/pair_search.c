@@ -498,7 +498,27 @@ typedef struct BoundsTask
 {
     const m3World* world;
     m3PairScan* scan;
+    float dt;
 } BoundsTask;
+
+// A hull's box also takes in the way its body goes in the step, as far as a
+// contact holds what it meets there (contact_meet.c).
+static m3Aabb3d BoundsOnTheWay(const m3World* world, int32_t shape, float dt)
+{
+    m3Aabb3d box = m3ShapeBounds(world, shape);
+    if (world->shapes.shapeType[shape] != (uint8_t)m3_hullShape)
+    {
+        return box;
+    }
+    m3Vec3 way = m3MulSV3(dt, world->bodies.linearVelocities[world->shapes.shapeBody[shape]]);
+    const float along[3] = {way.x, way.y, way.z};
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        box.lo[k] += (double)m3MaxF(m3MinF(along[k], 0.0f), -M3_MEET_REACH);
+        box.hi[k] += (double)m3MinF(m3MaxF(along[k], 0.0f), M3_MEET_REACH);
+    }
+    return box;
+}
 
 static void BoundsRange(int32_t begin, int32_t end, void* context)
 {
@@ -506,11 +526,11 @@ static void BoundsRange(int32_t begin, int32_t end, void* context)
     for (int32_t k = begin; k < end; ++k)
     {
         int32_t shape = task->scan->moving[k];
-        task->scan->bounds[shape] = m3ShapeBounds(task->world, shape);
+        task->scan->bounds[shape] = BoundsOnTheWay(task->world, shape, task->dt);
     }
 }
 
-bool m3BeginPairScan(m3World* world, m3PairScan* scan)
+bool m3BeginPairScan(m3World* world, float dt, m3PairScan* scan)
 {
     int32_t shapes = world->shapes.shapePool.maxIndex;
     int32_t room = shapes > 0 ? shapes : 1;
@@ -523,7 +543,7 @@ bool m3BeginPairScan(m3World* world, m3PairScan* scan)
         return false;
     }
     ListMoving(world, scan);
-    BoundsTask task = {world, scan};
+    BoundsTask task = {world, scan, dt};
     const int32_t least = 128;
     if (world->enqueueTask != NULL && scan->movingCount > 4 * least)
     {

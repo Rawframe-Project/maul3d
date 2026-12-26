@@ -344,8 +344,9 @@ static void TestVetoedContactPushesNothing(void)
         }
         CHECK(m3Body_GetPosition(world, body).y < start - 0.1, "and the body falls through");
         open = false;
+        double fell = m3Body_GetPosition(world, body).y;
         (void)m3World_Step(world, 1.0f / 60.0f, 4);
-        CHECK(hatch != HATCH_BOX || m3Body_GetLinearVelocity(world, body).y > 0.0f,
+        CHECK(hatch != HATCH_BOX || m3Body_GetPosition(world, body).y > fell,
               "shut again it lifts the crate out");
         int64_t bytes = 0;
         CHECK(m3World_StopJournal(world, &bytes) == m3_success &&

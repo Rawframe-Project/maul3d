@@ -247,7 +247,7 @@ static void TestTheAxisIsTheOneByOnes(void)
         }
         Pose(&posedB, b, q, p);
         Axis axis = OneByOne(&posedA, &posedB);
-        m3Manifold m = m3CollideHulls(a, b, q, p);
+        m3Manifold m = m3CollideHulls(a, b, q, p, M3_SPECULATIVE_DISTANCE);
         if (m.pointCount == 0)
         {
             // Apart, or a face whose clipped points all lie too high.

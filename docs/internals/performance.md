@@ -57,7 +57,16 @@ Instructions are the calling thread's user instructions from the kernel's counte
 
 Queries run on the calling thread in both engines, so they have no row here.
 
-On a Mac with an M5 Pro the ratio in the middle of three rounds is 1.00 for `stack`, 1.68 for `ragdolls`, 1.72 for `sleep` and 0.35 for `vehicles` on one thread, and 0.74, 1.22, 2.26 and 0.34 on eight. So the ragdolls are not met there.
+### On a Mac
+
+Maul3D's time a step over Jolt's on an M5 Pro, the middle of two rounds, 1.14.3 and this code by turns. Both tables above are older than this one: x86 is still to be timed anew.
+
+| Scene | 1 thread, 1.14.3 | now | 8 threads, 1.14.3 | now | Target |
+|---|---|---|---|---|---|
+| `stack` | 0.97 | 0.97 | 0.73 | 0.73 | met |
+| `ragdolls` | 1.25 | 1.27 | 1.11 | 1.14 | not met ([#465](https://github.com/Rawframe-Project/maul3d/issues/465)) |
+| `sleep` | 1.58 | 1.25 | 2.17 | 1.85 | not met ([#466](https://github.com/Rawframe-Project/maul3d/issues/466)) |
+| `vehicles` | 0.35 | 0.36 | 0.34 | 0.34 | met |
 
 ## The sanity columns
 
@@ -65,8 +74,26 @@ The differential prints each side's state at the end of a run, so that a fast si
 
 - **`stack`:** 1,240 boxes stay awake on both sides, at a mean height of 7.77 m in Maul3D and 7.75 m in Jolt, so both pyramids stand.
 - **`ragdolls`:** 1,590 of the 1,600 bodies are awake at the end on both sides, at mean heights of 0.30 m and 0.27 m.
-- **`sleep`:** 38 bodies are still awake in Maul3D at the end and 376 in Jolt.
+- **`sleep`:** 324 bodies are still awake in Maul3D at the end and 376 in Jolt, at mean heights of 1.35 m and 1.30 m.
 - **`vehicles`:** the chassis ride at a mean height of 0.88 m in Maul3D and 0.84 m in Jolt.
 - **Queries:** all 20,000 rays and all 20,000 casts hit on both sides. The mean fractions are 0.834 against 0.835 for the rays and 0.805 against 0.802 for the casts.
 
 A run with workers reaches the same values on both sides as a run on one thread.
+
+## What stands and what slides
+
+A heap that does not come to rest costs more than any search for contacts, so it counts how bodies land. Two drops, at 60 steps a second, each engine at its own settings and friction 0.6:
+
+- **Towers:** four boxes of 0.6 to 1 m over each other, 1.5 m apart, each up to 10 cm off the middle. 3,456 of them: turned by 0, 17, 45 and 90 degrees, and made from the bottom up, from the top down and shuffled. A tower stands if all four lie at their height after 8 s.
+- **Flat falls:** a cube of 1 m, a plank and a pillar of 0.5 by 2 m, 360 times each, from 0.1 to 3.3 m and turned about the vertical. The number is how far each has slid from where it fell, on average.
+
+| | towers that stand | cube | plank | pillar |
+|---|---:|---:|---:|---:|
+| Maul3D 1.14.2, 4 substeps | 2,085 | 6.9 mm | 4.3 mm | 7.9 mm |
+| Maul3D now, 4 substeps | 2,736 | 0.1 mm | 0.2 mm | 0.1 mm |
+| Maul3D now, 8 substeps | 2,798 | | | |
+| Jolt, 1 collision step | 1,213 | 0.0 mm | 0.0 mm | 6.2 mm |
+| Jolt, 2 collision steps | 3,184 | 0.0 mm | 0.0 mm | 5.0 mm |
+| Box3D at `8441b4a0`, 4 substeps | 3,023 | 6.4 mm | 5.0 mm | 9.3 mm |
+
+The time is compared at one collision step of Jolt. With two, more towers stand there than here, and more do in Box3D too. No pillar falls over in any of them.
