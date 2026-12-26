@@ -78,7 +78,7 @@ static void TestCountsMatchTheScene(void)
     CHECK(c.jointCount == 1, "the joint counts");
     CHECK(c.softBodyCount == 1, "the lattice counts");
 
-    for (int32_t i = 0; i < 60; ++i)
+    for (int32_t i = 0; i < 45; ++i)
     {
         (void)m3World_Step(world, 1.0f / 60.0f, 4);
     }

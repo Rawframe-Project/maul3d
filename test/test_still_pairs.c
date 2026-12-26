@@ -12,8 +12,8 @@
 // the static floor, a static mesh repainted, a floor shape added into a
 // sleeping box, two touching sleeping boxes let collide (a new pair of
 // two still bodies that no change to either announces), the floor moved,
-// and a push. And a contact that comes and goes while the pairs stay the same
-// is reported in the step it does.
+// a new joint, another gravity, and a push. And a contact that comes and goes
+// while the pairs stay the same is reported in the step it does.
 
 #include "helpers.h"
 #include "test_harness.h"
@@ -223,6 +223,22 @@ static void PushTower(m3World* world, const Pile* pile)
     m3Body_ApplyLinearImpulse(world, pile->tower, (m3Vec3){3.0f, 0.0f, 0.0f});
 }
 
+static void TurnGravity(m3World* world, const Pile* pile)
+{
+    (void)pile;
+    m3World_SetGravity(world, (m3Vec3){1.0f, -9.0f, 0.0f});
+}
+
+static void JoinTowerToDumbbell(m3World* world, const Pile* pile)
+{
+    m3SphericalJointDef jd = m3DefaultSphericalJointDef();
+    jd.bodyIdA = pile->tower;
+    jd.bodyIdB = pile->dumbbell;
+    jd.localAnchorB =
+        m3Body_GetLocalPoint(world, pile->dumbbell, m3Body_GetPosition(world, pile->tower));
+    (void)NewSphericalJoint(world, &jd);
+}
+
 static void TestStillPairsKeepTheirBits(void)
 {
     Pile kept = BuildPile();
@@ -251,6 +267,8 @@ static void TestStillPairsKeepTheirBits(void)
         {FloorPressesTower, "a floor shape is added into a sleeping box"},
         {JoinShy, "two touching sleeping boxes start to collide"},
         {LowerFloor, "the static floor moves"},
+        {JoinTowerToDumbbell, "a new joint ties two still bodies"},
+        {TurnGravity, "gravity turns"},
         {PushTower, "a push wakes a tower"},
     };
     for (size_t c = 0; c < sizeof(changes) / sizeof(changes[0]); ++c)

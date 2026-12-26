@@ -52,7 +52,7 @@ static void CheckPairs(m3World* world, const char* what)
     int32_t count = world->contacts.pairCount;
     CHECK(count <= ROOM, "the scan fits the test");
     memcpy(keys, world->contacts.pairKeys, (size_t)count * sizeof(uint64_t));
-    CHECK(m3UpdatePairs(world), "the pairs are found");
+    CHECK(m3UpdatePairs(world, 1.0f / 60.0f), "the pairs are found");
     CHECK(world->contacts.pairCount == count &&
               memcmp(world->contacts.pairKeys, keys, (size_t)count * sizeof(uint64_t)) == 0,
           what);

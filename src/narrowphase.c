@@ -12,6 +12,7 @@
 #include "shape_state.h"
 #include "world_internal.h"
 
+#include <float.h>
 #include <string.h>
 
 typedef void m3CollidePairFunction(m3World* world, m3Manifold* fresh, int32_t shapeA,
@@ -83,10 +84,86 @@ static void CollideMeshPair(m3World* world, m3Manifold* fresh, int32_t shapeA, i
     CollideMesh(world, fresh, shapeA, shapeB, NULL);
 }
 
-static void CollidePlaneHullPair(m3World* world, m3Manifold* fresh, int32_t shapeA, int32_t shapeB)
+// The vertices of a hull that a plane may hold.
+typedef struct Corners
+{
+    int32_t index[M3_HULL_MAX_VERTS];
+    float sep[M3_HULL_MAX_VERTS];
+    double at[M3_HULL_MAX_VERTS][3];
+    int32_t count;
+} Corners;
+
+// How fast a corner of the hull comes to the plane, which goes as its body's
+// middle does.
+static float ClosingAt(const m3World* world, int32_t planeBody, int32_t hullBody,
+                       const double at[3], m3Vec3 n)
+{
+    const m3Bodies* bodies = &world->bodies;
+    m3Vec3 arm = m3AnchorFromCom(world, hullBody, at[0], at[1], at[2]);
+    m3Vec3 v = m3Add3(bodies->linearVelocities[hullBody],
+                      m3Cross3(bodies->angularVelocities[hullBody], arm));
+    return m3Dot3(m3Sub3(bodies->linearVelocities[planeBody], v), n);
+}
+
+// The corners of the face a hull turns toward a plane, a bit each.
+static uint64_t FaceToward(const m3HullData* hull, m3Quat q, m3Vec3 n)
+{
+    m3Vec3 local = m3InvRotateVec3(q, n);
+    int32_t best = 0;
+    for (int32_t f = 1; f < hull->faceCount; ++f)
+    {
+        best =
+            m3Dot3(hull->faceNormals[f], local) < m3Dot3(hull->faceNormals[best], local) ? f : best;
+    }
+    uint64_t corners = 0;
+    for (int32_t k = 0; k < hull->faceVertCounts[best]; ++k)
+    {
+        corners |= 1ull << hull->faceIndices[hull->faceVertStart[best] + k];
+    }
+    return corners;
+}
+
+// Of the corners within a longer reach leaves the face that comes down, and
+// those that a contact would hold at the time the first of all is at the plane.
+// Every corner of a small box that falls fast is within the reach, and it would
+// else be held by its upper ones.
+static void KeepWhatLands(const m3World* world, int32_t planeBody, int32_t hullBody, m3Vec3 n,
+                          uint64_t face, Corners* corners)
+{
+    float closing[M3_HULL_MAX_VERTS];
+    float first = FLT_MAX;
+    for (int32_t c = 0; c < corners->count; ++c)
+    {
+        closing[c] = ClosingAt(world, planeBody, hullBody, corners->at[c], n);
+        if (corners->sep[c] <= 0.0f)
+        {
+            first = 0.0f;
+        }
+        else if (closing[c] > 0.0f)
+        {
+            first = m3MinF(first, corners->sep[c] / closing[c]);
+        }
+    }
+    int32_t kept = 0;
+    for (int32_t c = 0; c < corners->count; ++c)
+    {
+        float then = corners->sep[c] - (first < FLT_MAX ? first * closing[c] : 0.0f);
+        if (then < M3_SPECULATIVE_DISTANCE || (face >> corners->index[c] & 1) != 0)
+        {
+            corners->index[kept] = corners->index[c];
+            corners->sep[kept] = corners->sep[c];
+            memcpy(corners->at[kept], corners->at[c], sizeof(corners->at[c]));
+            kept += 1;
+        }
+    }
+    corners->count = kept;
+}
+
+static void PlaneHullWithin(const m3World* world, m3Manifold* fresh, int32_t shapeA, int32_t shapeB,
+                            float reach)
 {
     uint8_t typeA = world->shapes.shapeType[shapeA];
-    // Plane versus hull: every hull vertex below the margin is a
+    // Plane versus hull: every hull vertex within the reach is a
     // candidate, four of them spread over the patch survive, in
     // ascending vertex order. Feature id = vertex index, so the
     // carry follows each corner across rebuilds.
@@ -101,10 +178,8 @@ static void CollidePlaneHullPair(m3World* world, m3Manifold* fresh, int32_t shap
     double offset;
     m3Vec3 n = m3PlaneWorld(world, planeShape, &offset);
 
-    int32_t candIndex[M3_HULL_MAX_VERTS];
-    float candSep[M3_HULL_MAX_VERTS];
-    double candW[M3_HULL_MAX_VERTS][3];
-    int32_t candCount = 0;
+    Corners corners;
+    corners.count = 0;
     for (int32_t v = 0; v < hull->vertexCount; ++v)
     {
         m3Vec3 r = m3RotateVec3(xf->q, hull->vertices[v]);
@@ -112,39 +187,44 @@ static void CollidePlaneHullPair(m3World* world, m3Manifold* fresh, int32_t shap
         double wy = xf->p.y + (double)r.y;
         double wz = xf->p.z + (double)r.z;
         double sep = (double)n.x * wx + (double)n.y * wy + (double)n.z * wz - offset;
-        if ((float)sep < M3_SPECULATIVE_DISTANCE)
+        if ((float)sep < reach)
         {
-            candIndex[candCount] = v;
-            candSep[candCount] = (float)sep;
-            candW[candCount][0] = wx;
-            candW[candCount][1] = wy;
-            candW[candCount][2] = wz;
-            candCount += 1;
+            corners.index[corners.count] = v;
+            corners.sep[corners.count] = (float)sep;
+            corners.at[corners.count][0] = wx;
+            corners.at[corners.count][1] = wy;
+            corners.at[corners.count][2] = wz;
+            corners.count += 1;
         }
+    }
+    if (reach > M3_SPECULATIVE_DISTANCE)
+    {
+        KeepWhatLands(world, planeBody, hullBody, n, FaceToward(hull, xf->q, n), &corners);
     }
     // Four candidates spread over the patch, in ascending vertex order.
     m3Vec3 candP[M3_HULL_MAX_VERTS];
-    for (int32_t c = 0; c < candCount; ++c)
+    for (int32_t c = 0; c < corners.count; ++c)
     {
-        candP[c] = (m3Vec3){(float)(candW[c][0] - candW[0][0]), (float)(candW[c][1] - candW[0][1]),
-                            (float)(candW[c][2] - candW[0][2])};
+        candP[c] = (m3Vec3){(float)(corners.at[c][0] - corners.at[0][0]),
+                            (float)(corners.at[c][1] - corners.at[0][1]),
+                            (float)(corners.at[c][2] - corners.at[0][2])};
     }
     int32_t kept[M3_MANIFOLD_MAX_POINTS];
-    int32_t keptCount = m3ReduceContactPoints(candP, candSep, candCount, n, kept);
+    int32_t keptCount = m3ReduceContactPoints(candP, corners.sep, corners.count, n, kept);
     fresh->normal = n; // plane (A) toward hull (B)
     fresh->pointCount = keptCount;
     for (int32_t k = 0; k < keptCount; ++k)
     {
         int32_t c = kept[k];
-        double sepD = (double)candSep[c];
-        double px = candW[c][0] - (double)n.x * sepD;
-        double py = candW[c][1] - (double)n.y * sepD;
-        double pz = candW[c][2] - (double)n.z * sepD;
+        double sepD = (double)corners.sep[c];
+        double px = corners.at[c][0] - (double)n.x * sepD;
+        double py = corners.at[c][1] - (double)n.y * sepD;
+        double pz = corners.at[c][2] - (double)n.z * sepD;
         fresh->points[k].anchorA = m3AnchorFromCom(world, planeBody, px, py, pz);
         fresh->points[k].anchorB =
-            m3AnchorFromCom(world, hullBody, candW[c][0], candW[c][1], candW[c][2]);
-        fresh->points[k].separation = candSep[c];
-        fresh->points[k].id = (uint16_t)candIndex[c];
+            m3AnchorFromCom(world, hullBody, corners.at[c][0], corners.at[c][1], corners.at[c][2]);
+        fresh->points[k].separation = corners.sep[c];
+        fresh->points[k].id = (uint16_t)corners.index[c];
     }
     if (planeShape != shapeA)
     {
@@ -158,7 +238,13 @@ static void CollidePlaneHullPair(m3World* world, m3Manifold* fresh, int32_t shap
     }
 }
 
-static void CollideHullHullPair(m3World* world, m3Manifold* fresh, int32_t shapeA, int32_t shapeB)
+static void CollidePlaneHullPair(m3World* world, m3Manifold* fresh, int32_t shapeA, int32_t shapeB)
+{
+    PlaneHullWithin(world, fresh, shapeA, shapeB, M3_SPECULATIVE_DISTANCE);
+}
+
+static void HullHullWithin(const m3World* world, m3Manifold* fresh, int32_t shapeA, int32_t shapeB,
+                           float reach)
 {
     // Hull versus hull: the SAT runs in A's frame on a
     // float relative pose (doubles localized here), then the
@@ -174,7 +260,8 @@ static void CollideHullHullPair(m3World* world, m3Manifold* fresh, int32_t shape
     m3Vec3 dp = {(float)(xfB->p.x - xfA->p.x), (float)(xfB->p.y - xfA->p.y),
                  (float)(xfB->p.z - xfA->p.z)};
     m3Vec3 pRel = m3InvRotateVec3(xfA->q, dp);
-    *fresh = m3CollideHulls(m3ShapeHull(world, shapeA), m3ShapeHull(world, shapeB), qRel, pRel);
+    *fresh =
+        m3CollideHulls(m3ShapeHull(world, shapeA), m3ShapeHull(world, shapeB), qRel, pRel, reach);
     if (fresh->pointCount > 0)
     {
         fresh->normal = m3RotateVec3(xfA->q, fresh->normal);
@@ -194,6 +281,11 @@ static void CollideHullHullPair(m3World* world, m3Manifold* fresh, int32_t shape
                                 xfA->p.z + (double)rB.z);
         }
     }
+}
+
+static void CollideHullHullPair(m3World* world, m3Manifold* fresh, int32_t shapeA, int32_t shapeB)
+{
+    HullHullWithin(world, fresh, shapeA, shapeB, M3_SPECULATIVE_DISTANCE);
 }
 
 static void CollidePlaneCapsulePair(m3World* world, m3Manifold* fresh, int32_t shapeA,
@@ -578,6 +670,26 @@ static const PairCollider s_colliders[M3_SHAPE_TYPE_COUNT][M3_SHAPE_TYPE_COUNT] 
                              {CollideVoxelPair},
                              {CollideHeightFieldPair}},
 };
+
+bool m3CollideWithin(const m3World* world, int32_t shapeA, int32_t shapeB, float reach,
+                     m3Manifold* found)
+{
+    uint8_t typeA = world->shapes.shapeType[shapeA];
+    uint8_t typeB = world->shapes.shapeType[shapeB];
+    bool hullA = typeA == (uint8_t)m3_hullShape;
+    bool hullB = typeB == (uint8_t)m3_hullShape;
+    if (hullA && hullB)
+    {
+        HullHullWithin(world, found, shapeA, shapeB, reach);
+        return true;
+    }
+    if ((hullA && typeB == (uint8_t)m3_planeShape) || (typeA == (uint8_t)m3_planeShape && hullB))
+    {
+        PlaneHullWithin(world, found, shapeA, shapeB, reach);
+        return true;
+    }
+    return false;
+}
 
 m3Manifold m3CollidePair(m3World* world, int32_t shapeA, int32_t shapeB, m3FurtherList* further)
 {
