@@ -1,235 +1,133 @@
-# Maul3D
+<h1 align="center">Maul3D</h1>
 
-[![CI](https://github.com/Rawframe-Project/maul3d/actions/workflows/ci.yml/badge.svg)](https://github.com/Rawframe-Project/maul3d/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/github/license/Rawframe-Project/maul3d)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/Rawframe-Project/maul3d)](https://github.com/Rawframe-Project/maul3d/releases)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Rawframe-Project/maul3d/badge)](https://scorecard.dev/viewer/?uri=github.com/Rawframe-Project/maul3d)
+<p align="center"><b>A 3D physics engine that can run time backward.</b><br>
+Same inputs, same bits, on every platform and at every thread count.<br>
+Written in C. No dependencies. MIT.</p>
 
-A deterministic 3D physics engine for games. Written in C23, with a
-plain C API whose headers also compile as C17 and C++17, no
-dependencies and an MIT license.
+<p align="center">
+<a href="https://github.com/Rawframe-Project/maul3d/actions/workflows/ci.yml"><img src="https://github.com/Rawframe-Project/maul3d/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+<a href="https://github.com/Rawframe-Project/maul3d/releases"><img src="https://img.shields.io/github/v/release/Rawframe-Project/maul3d?color=ff7a1a" alt="Release"></a>
+<a href="LICENSE"><img src="https://img.shields.io/github/license/Rawframe-Project/maul3d?color=565d65" alt="License: MIT"></a>
+<a href="https://scorecard.dev/viewer/?uri=github.com/Rawframe-Project/maul3d"><img src="https://api.scorecard.dev/projects/github.com/Rawframe-Project/maul3d/badge" alt="OpenSSF Scorecard"></a>
+</p>
 
-Same inputs, same bits, on every supported platform and at every
-thread count. A snapshot restores a world exactly, and the command
-journal records a session and replays it byte for byte, verifying
-every id and backing out atomically when a tape does not fit.
-Rollback netcode, lockstep multiplayer, replays and server-side
-verification are a few calls away:
+<p align="center"><img src="docs/media/collapse.webp" width="100%" alt="A steel wrecking ball swings into a four-storey concrete frame. Columns snap, floors fold and the building comes down in dust. Then time runs backward and it stands again."></p>
+
+<p align="center"><a href="docs/user/getting-started.md">Get started</a> · <a href="docs/user/samples.md">Samples</a> · <a href="https://rawframe-project.github.io/maul3d/">Documentation</a> · <a href="https://rawframe-project.github.io/maul3d/api.html">API reference</a></p>
+
+A 38 ton steel ball, a concrete frame, 3,200 pieces of concrete and brick. Maul3D computed every movement and saved a snapshot at every tick, then ran time backward by restoring them. STATE is a hash of the world, and every restored one matches the original. The clips on this page are such runs, rendered in Blender, which adds the dust and the steel bars.
+
+## What one millimeter does
+
+<img src="docs/media/same-bits.webp" width="100%" alt="Three copies of a brick chimney are hit by a steel ball. The first two, on one thread and on eight, break identically. In the third, where one brick started a millimeter to the side, the bricks turn orange as they leave the path.">
+
+Three worlds, the same ball. The first runs on one thread and the second on eight: every brick lands in the same place, and the two hashes agree at every tick. In the third, one brick started 1 mm to the side. A brick turns orange when it leaves the path it took in the first world.
+
+Physics is that sensitive, so two machines agree only if every bit agrees. In Maul3D it does. Players can send inputs instead of positions, a bug report can be a recording, and a server can check a result by running it again.
+
+## More than falling bricks
+
+<img src="docs/media/wall.webp" width="100%" alt="Four charges blow round holes through a thick concrete wall. Rubble flies toward the camera, dust spreads, and steel bars show in the holes.">
+
+**Destruction.** Voxel walls that explosions carve. What is cut loose is reported, ready to fall.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/media/truck.webp" width="100%" alt="A six-wheel truck drives over rubble, jumps off a concrete ramp and lands on a stack of crates."><br><b>Vehicles.</b> Suspension, tire grip, engine and gearbox, for cars, trucks and tanks.</td>
+<td width="50%"><img src="docs/media/dummies.webp" width="100%" alt="Eight crash test dummies tumble down a wide concrete stair."><br><b>Joints.</b> Twelve types, from hinges to pulleys, with limits, motors and springs.</td>
+</tr>
+</table>
+
+**Soft bodies and water.** Cloth, ropes and jelly that carry rigid bodies and blow in the wind, and water that lifts and drags.
+
+All of it rolls back: a snapshot holds the voxels, the vehicles, the cloth and the water too.
+
+## Multiplayer without sending positions
+
+<img src="docs/media/lockstep.svg" width="100%" alt="Lockstep: two players send each other only their inputs, a few bytes a tick. Each machine steps its own world, and both worlds reach the same hash.">
+
+When a late input proves a guess wrong, the world goes back and tries again:
 
 ```c
-int64_t size = m3World_GetSnapshotSize(world);
 int64_t written = 0;
-m3World_Snapshot(world, buffer, size, &written);
-/* ... mispredicted steps ... */
-m3World_Restore(world, buffer, size); // resimulate from here, bit for bit
+bool ok = m3World_Snapshot(world, buffer, size, &written) == m3_success;
+
+// ... a few predicted steps, then the other player's real input arrives ...
+
+ok = ok && m3World_Restore(world, buffer, written) == m3_success; // back to that tick, bit for bit
+ok = ok && m3World_Step(world, 1.0f / 60.0f, 4) == m3_success;    // forward again, with the right input
 ```
 
-## The Maul family
+[Snapshots and rollback](docs/user/snapshots-and-rollback.md) has the whole loop, and [the journal](docs/user/journal-and-replays.md) records a session into one file that replays and verifies itself. The `m3replay` tool finds the first frame where two runs differ.
 
-Maul3D has a 2D sibling, [Maul2D](https://github.com/Rawframe-Project/maul2d).
-The two are one family: two engines, one set of rules.
+## Quick start
 
-| | Maul2D | Maul3D |
-|---|---|---|
-| World | 2D | 3D |
-| Built for | platformers, puzzles, top-down games, machines, water | destruction, vehicles, characters, lockstep multiplayer |
-| Beyond rigid bodies | particle fluids, one-way chain terrain, geometry tools | voxel destruction, raycast vehicles, character controller, soft bodies, replay tools |
-| Repository | [Rawframe-Project/maul2d](https://github.com/Rawframe-Project/maul2d) | this one |
-
-What the family shares:
-
-- **One contract.** Same inputs, same bits; snapshots, restores and
-  journal replays are exact; bad input is refused with a reason and
-  never corrupts a world quietly.
-- **One vocabulary.** The same concept has the same name and only the
-  prefix changes: `m2CreateBody` and `m3CreateBody`,
-  `m2World_StartJournal` and `m3World_StartJournal`,
-  `m2World_GetContactEvents` and `m3World_GetContactEvents`.
-- **One set of rules.** The
-  [conventions](docs/internals/maul-conventions.md), the build
-  modules, the CI workflow and the tools are the same files in every
-  Maul library, and a check keeps them that way.
-- **One program.** Every symbol carries its engine's prefix, so both
-  libraries link into the same game without a clash.
-
-## Features
-
-- **Rigid bodies**: spheres, capsules, cylinders (faceted prisms on
-  the hull path), convex hulls of up to 64 vertices, triangle meshes
-  of up to 65k triangles with a BVH, heightfields, infinite planes and
-  compound children with local transforms; static, kinematic and
-  dynamic bodies; forces, impulses, motion locks, kinematic targets,
-  runtime type switching, per-shape materials with conveyor
-  velocities, and gusting wind fields.
-- **Voxel destruction inside rollback**: chunked voxel shapes with
-  merged-box collision, journaled carving, fracture events with island
-  recipes for host-spawned fragments, voxel continuous collision and
-  seam welding.
-- **Explosions in one call**: `m3World_Explode` pushes every body by
-  the area it shows to the blast, carves voxel chunks and shoves soft
-  particles, journaled and exact under rollback.
-- **Solver**: soft-step contacts with speculative margins, warm
-  starting, sub-steps and graph-colored SIMD solving. Parallel work
-  runs on your task system; the engine starts no threads, and serial
-  and threaded runs give identical results.
-- **Seven joint types**: spherical (with cone and twist limits),
-  revolute, prismatic, weld, distance, a generic six-degree-of-freedom
-  joint and a wheel joint, with limits, motors, springs with position
-  targets, reaction force readback, and breaking with events.
-- **Vehicles**: a raycast car with suspension, tire friction circles
-  and a drivetrain (torque curve, gearbox with automatic shifting,
-  clutch), skid-steer tank commands, or rigid wheel-joint carts.
-- **Character controller**: a collide-and-slide capsule with step
-  climbing, slope limits, ground snapping, moving platforms, pushing,
-  and crouching guarded by a stand-up overlap check.
-- **Soft bodies**: XPBD particle lattices (boxes, ropes, cloth) that
-  collide with the rigid world and with each other, anchor to bodies
-  or to other lattices, and respond to wind.
-- **Replays**: the M3RP container seals a snapshot, a journal and the
-  final hash into one file. The `m3replay` tool records, verifies,
-  seeks, plays and compares two runs down to the first diverging
-  frame; `m3lockstep` runs a two-peer lockstep exchange in one process
-  and checks both timelines at every checkpoint.
-- **Events and queries**: contact, sensor, hit, body move and joint
-  break events, and pre-solve vetoes; rays, sphere, capsule, box and
-  hull casts and overlaps, all filtered and in canonical order.
-  Positions are 64-bit, so worlds stay exact far from the origin.
-- **Integration**: 260 public functions, full state readback, debug
-  draw as wireframes and solid triangles, counters and profiling, and
-  allocator and assert hooks.
-
-## Getting started
+You need CMake 3.22 and a C23 compiler: GCC 14, Clang 19 or newer, Apple Clang, or `clang-cl` on Windows. Your own code can be C17 or C++17, built with any compiler, MSVC included.
 
 ```sh
+git clone https://github.com/Rawframe-Project/maul3d.git
+cd maul3d
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
-ctest --test-dir build
+cmake --install build --prefix /path/to/prefix
 ```
 
-The library needs a C23 compiler: GCC 14, Clang 19 or newer, or
-clang-cl on Windows. Configuring with an older one stops with an
-error, so where the default compiler is older, as Ubuntu 24.04's
-GCC 13 is, name one in the first line with `-DCMAKE_C_COMPILER=gcc-14`
-or `-DCMAKE_C_COMPILER=clang-20`. MSVC's cl cannot build the library,
-but a program built with it can include the public headers, which
-are C17 and C++17.
+On Windows, add `-T ClangCL` to the first `cmake` line and `--config Release` to the other two. Visual Studio needs its component "C++ Clang tools for Windows" for that.
 
-x64 builds use AVX2 and FMA (Haswell, 2013, and later); configure with
-`-DMAUL3D_SIMD=scalar` for a portable build that gives identical
-results. An AVX2 build started on a CPU without AVX2 refuses to create
-worlds instead of crashing.
+On Ubuntu 24.04, whose default compiler is older, add `-DCMAKE_C_COMPILER=gcc-14` to the first `cmake` line. Then, in your project:
 
-`cmake --install` installs the library, the headers, a CMake package
-and a pkg-config file, so `find_package(maul3d)` and
-`pkg-config maul3d` both work. Build a shared library with
-`-DMAUL3D_BUILD_SHARED=ON`. Every tagged release carries prebuilt
-libraries for Linux (x64 and arm64), Windows and macOS.
+```cmake
+find_package(maul3d REQUIRED CONFIG)
+target_link_libraries(game PRIVATE maul3d::maul3d)
+```
 
-## Samples, the testbed and bindings
+`pkg-config maul3d` works too. Start with [a first world](docs/user/getting-started.md#a-first-world).
 
-The [samples](docs/user/samples.md) are small complete programs: a falling
-stack that prints the same hash on every machine, the rollback loop,
-a car that turns into a tank, and a character on the stairs.
-`samples/minimal` is a standalone project that finds the installed
-package.
+**Platforms:** Linux, Windows, macOS and WebAssembly, on x64, 32-bit x86, arm64 and wasm32. x64 builds use AVX2; `-DMAUL3D_SIMD=scalar` builds for older processors, with the same results.
 
-The interactive testbed builds with `-DMAUL3D_BUILD_TESTBED=ON`. Its
-fourteen scenes cover benchmarks, voxel destruction, three kinds of
-vehicle, a playable character, cloth in gusting wind and a
-heightfield, with a recording panel that seals the session into an
-M3RP replay and verifies it. Hold R and time runs backward.
+**Other languages:** [C# and Godot](docs/user/bindings.md) bindings are in `bindings/`.
 
-`bindings/` holds the C# binding (one P/Invoke file), which keeps the
-same 1.x promise as the C headers, and a Godot starter kit (a
-GDExtension node), which follows Godot's versions and is outside it.
-CI checks both against the C API: every function they call, and every
-struct the C# side mirrors, field by field. [Bindings](docs/user/bindings.md)
-says how to build and use them.
+**Testbed:** configure with `-DMAUL3D_BUILD_TESTBED=ON` for fourteen interactive scenes. Hold <kbd>R</kbd> and time runs backward.
 
-## Determinism
+## How fast is it?
 
-- IEEE arithmetic only: no fast math and no floating-point
-  contraction, enforced when the build is configured.
-- One set of results from the AVX2, NEON and scalar kernels: the SIMD
-  contact kernel does the scalar rows' operations in the same order,
-  and a test holds the two paths to the same bits.
-- Fixed tessellations and canonical order on every path; journaled
-  defs are treated as untrusted input on replay.
-- Every CI cell checks the hashes the golden scenes print against the
-  values committed in `test/hashes.txt`, so twelve cells agree bit for
-  bit: GCC 14 on x64 and arm64 Linux, Clang 20 on x64 Linux, both on
-  32-bit x86 Linux, clang-cl on x64 and arm64 Windows, Clang on arm64
-  macOS, a shared library, Debug builds under AddressSanitizer on the
-  scalar backend and under ThreadSanitizer, and WebAssembly.
+<img src="docs/media/benchmark.svg" width="100%" alt="Milliseconds per step on eight threads. Box pyramid: Maul3D 1.8, Jolt 3.6. 160 ragdolls: 1.8 and 2.1. 10,000 boxes going to sleep: 2.3 and 1.4. 100 cars: 0.16 and 0.43.">
 
-## Benchmarks
+On eight threads, Maul3D is ahead of Jolt 5.7.0 in three of these four scenes and behind in one. On one thread Jolt is about 1.7 times faster at ragdolls and at the 10,000 boxes. Measured on a Ryzen 9 9950X, each engine at its default solver settings, and Jolt without its cross-platform determinism. Jolt's car model does more work. The [performance page](docs/internals/performance.md) has the method, every number and the open targets.
 
-The scenes in `bench/` (a pyramid, hull and mesh fields, a voxel fort,
-a 5000-body city block with destruction and a 10,000-body smoke test)
-print their timings. Their final world hashes are pinned in
-`test/hashes.txt` and checked by the Release-only `bench` test, which
-the nightly CI run executes on every platform.
+## Maul3D or Jolt?
 
-## Status
+[Jolt Physics](https://github.com/jrouwe/JoltPhysics) is excellent, and the engine Maul3D measures itself against. Jolt can be deterministic too; in Maul3D every build is, and they all agree.
 
-From 1.0.0 the API is settled, and every 1.x release keeps it: a
-program that builds against 1.y builds against any later 1.z and means
-the same. A minor release adds functions, types, enum values and
-fields at the end of a struct, and never removes or renames one; a
-patch release only fixes. A change that gives existing inputs a
-different result ships as a `feat` in a minor release, or as a `fix`
-in a patch release when it corrects a result the documentation
-already promised, and the [changelog](CHANGELOG.md) says what
-changes. A program built against
-another minor version's headers is refused at `m3CreateWorld` with
-`m3_errorVersion`. Defs carry a cookie, so a def that was not set up
-with its `m3Default...Def` function is refused. A snapshot, a journal
-tape and a replay file are read only within the minor version that
-wrote them, and a snapshot only by a release with the same results,
-though 1.13 opens one of 1.12.1 too; any other release refuses them with `m3_errorVersion`, so a host keeps
-assets, not state, across an upgrade.
+| Choose Maul3D if you need | Choose Jolt if you need |
+|---|---|
+| Exact snapshots, rollback and replays as the core of the design | An engine proven in shipped games |
+| Voxel destruction inside the same rollback | The best single-thread speed for ragdolls and large piles |
+| A plain C API that any language can call | A C++ API with a large community |
 
-## Documentation
+## What is inside
 
-- [The documentation site](https://rawframe-project.github.io/maul3d/):
-  the user pages, the API reference and the changelog as web pages.
-- [The documentation index](docs/README.md): every page, for using
-  the engine, for how it works and for running the project.
-- [The user pages](docs/user/getting-started.md): the engine and host
-  contract, one page per feature: bodies, joints, queries, rollback,
-  the journal, destruction, vehicles, the character, soft bodies and
-  water, from getting started to the integration checklist.
-- [The API reference](https://rawframe-project.github.io/maul3d/api.html):
-  every public function with its documentation, generated from the
-  headers.
-- [The state formats](docs/internals/state-formats.md): the
-  snapshot, the journal tape and the replay container, and the
-  16-byte prefix they share with maul2d.
-- [The free rotation](docs/internals/rotation.md): how a free body
-  turns through a substep, step by step.
-- [The conventions](docs/internals/maul-conventions.md): the rules
-  every Maul library follows, from naming to commits.
-- [The changelog](CHANGELOG.md): every release and what changed.
+- **Shapes**: spheres, capsules, cylinders, convex hulls, triangle meshes, height fields, planes, voxel chunks and compounds.
+- **Solver**: soft steps, warm starting, SIMD. Parallel work runs on your own task system, so the engine starts no threads.
+- **Character controller**: stairs, slopes, moving platforms, pushing and crouching.
+- **Queries and events**: ray, sphere, capsule, box and hull casts, overlaps, and contact, sensor, hit and joint break events.
+- **Large worlds**: positions are 64-bit, so a world stays exact far from the origin.
+- **Careful with input**: a bad argument, snapshot or recording is refused with a reason and changes nothing.
+
+## Stable API
+
+Maul3D is at 1.x and stays there: a program that builds against one release builds against every later one. The [changelog](CHANGELOG.md) says when a release changes simulation results. Snapshots and recordings are read within the minor version that wrote them, so a game keeps assets across an upgrade, not saved worlds.
+
+## Learn more
+
+[Getting started](docs/user/getting-started.md) · [Destruction](docs/user/destruction.md) · [Vehicles](docs/user/vehicles.md) · [Soft bodies](docs/user/soft-bodies.md) · [Joints](docs/user/joints.md) · [How determinism works](docs/internals/determinism.md) · [All pages](docs/README.md)
+
+Making a 2D game? [Maul2D](https://github.com/Rawframe-Project/maul2d) keeps the same promise in 2D, with the same names and rules, and both link into one program.
 
 ## Contributing
 
-Issues are welcome. Pull requests are accepted for issues a maintainer
-has approved; see
-[CONTRIBUTING.md](https://github.com/Rawframe-Project/.github/blob/main/CONTRIBUTING.md).
-The project is developed with AI coding agents, directed and reviewed
-by its maintainers; outside contributions follow the
-[AI policy](https://github.com/Rawframe-Project/.github/blob/main/AI_POLICY.md).
-
-## Acknowledgments
-
-The engine's algorithms follow published work: the soft step schedule
-and soft constraints, the collision, distance and hull methods, the
-mass properties and the particle model.
-[docs/internals/references.md](docs/internals/references.md) lists every source. The
-library itself uses no outside code. The testbed, which is not part
-of the library, is built on [raylib](https://github.com/raysan5/raylib)
-(zlib/libpng license), fetched when the testbed is configured.
+Bug reports and questions are welcome. Pull requests are accepted for issues a maintainer has approved; see [CONTRIBUTING.md](https://github.com/Rawframe-Project/.github/blob/main/CONTRIBUTING.md). Maul3D is developed with AI coding agents, directed and reviewed by its maintainers; outside contributions follow the [AI policy](https://github.com/Rawframe-Project/.github/blob/main/AI_POLICY.md).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+[MIT](LICENSE). The library uses no outside code; its algorithms follow published work, listed in [references](docs/internals/references.md). The testbed is built on [raylib](https://github.com/raysan5/raylib).
