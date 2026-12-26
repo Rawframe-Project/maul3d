@@ -25,7 +25,7 @@ int64_t m3StepScratchBytes(const m3World* world)
         m3StackBytes(bodies, (int64_t)sizeof(m3Pos3)) +  // sweep start centers
         m3StackBytes(bodies, (int64_t)sizeof(m3Quat)) +  // and rotations
         m3StackBytes(bodies, (int64_t)sizeof(int32_t)) + // island parents
-        2 * m3StackBytes(bodies, 1) +                    // wake and sleep flags
+        3 * m3StackBytes(bodies, 1) +                    // wake, sleep and soft touch flags
         m3StackBytes(pairs, (int64_t)sizeof(m3ContactConstraint)) +
         m3SeamScratchBytes(world->shapes.shapeCapacity, pairs) + // contacts by round shape
         m3StackBytes(bodies, (int64_t)sizeof(m3Vec3)) +          // position deltas

@@ -124,7 +124,8 @@ typedef struct m3StepScratch
 {
     m3Pos3* com0; // begin-of-step centers of mass (continuous, sleep, riders)
     m3Quat* rot0;
-    m3Mat3* inertia; // world inverse inertia of each body that moves, or zero
+    uint8_t* touched; // bodies a soft body pushed or pulled
+    m3Mat3* inertia;  // world inverse inertia of each body that moves, or zero
     int32_t* islandParent;
     m3ContactPlan contacts;
     m3Vec3* deltaPos; // per-body position and rotation drift within the step
@@ -248,6 +249,7 @@ static void BeginRange(int32_t begin, int32_t end, void* context)
         s->deltaPos[i] = (m3Vec3){0.0f, 0.0f, 0.0f};
         s->deltaRot[i] = m3MakeIdentityQuat();
         s->inertia[i] = m3MakeZeroMat3();
+        s->touched[i] = 0;
         if (bodies->bodyPool.alive[i] == 0)
         {
             continue;
@@ -285,8 +287,9 @@ M3_NODISCARD static bool BeginStep(m3World* world, m3StepScratch* s)
     s->deltaPos = (m3Vec3*)ScratchArray(world, maxBody, (int32_t)sizeof(m3Vec3));
     s->deltaRot = (m3Quat*)ScratchArray(world, maxBody, (int32_t)sizeof(m3Quat));
     s->inertia = (m3Mat3*)ScratchArray(world, maxBody, (int32_t)sizeof(m3Mat3));
+    s->touched = (uint8_t*)ScratchArray(world, maxBody, 1);
     if (s->com0 == NULL || s->rot0 == NULL || s->deltaPos == NULL || s->deltaRot == NULL ||
-        s->inertia == NULL)
+        s->inertia == NULL || s->touched == NULL)
     {
         return false; // unreachable at m3StepScratchBytes; a backstop
     }
@@ -488,7 +491,7 @@ static void AddPass(SubstepRun* run, int32_t pass)
 
 // The substeps, as one staged run: one task for the host's workers
 // however many substeps and colors there are.
-static void SolveSubsteps(m3World* world, m3StepScratch* s, int32_t substeps)
+static void SolveSubsteps(m3World* world, m3StepScratch* s, int32_t substeps, m3Profile* prof)
 {
     SubstepRun run;
     run.world = world;
@@ -504,7 +507,20 @@ static void SolveSubsteps(m3World* world, m3StepScratch* s, int32_t substeps)
     int32_t inOrder = s->jointOrder.inOrder;
     int32_t apart = s->moverCount + s->jointCount - inOrder + s->contacts.count;
     int32_t items = apart > 2 * inOrder ? apart : 0;
-    m3RunStages(world, substeps * run.count, DescribeSubstep, &run, items);
+    if (world->softBodies.softPool.maxIndex == 0)
+    {
+        m3RunStages(world, substeps * run.count, DescribeSubstep, &run, items);
+        return;
+    }
+    const m3SoftStep soft = {s->h, s->invH, s->deltaPos, s->deltaRot, s->touched};
+    for (int32_t k = 0; k < substeps; ++k)
+    {
+        m3RunStages(world, run.count, DescribeSubstep, &run, items);
+        double t0 = m3NowMs();
+        m3SoftBodySubstep(world, &soft);
+        m3ForgetJointPoses(&s->jointOrder, s->joints, s->jointCount);
+        prof->softBodies += (float)(m3NowMs() - t0);
+    }
 }
 
 // After the substeps: host forces are consumed (a force lives for one
@@ -611,11 +627,12 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
     {
         return ScratchRanShort();
     }
-    SolveSubsteps(world, &s, substeps);
+    SolveSubsteps(world, &s, substeps, &prof);
     FinishSolve(world, &s);
-    prof.solve = (float)(m3NowMs() - t0);
+    prof.solve = (float)(m3NowMs() - t0) - prof.softBodies;
 
     FinishMoves(world, &s, &prof);
+    m3FinishSoftBodies(world, s.touched);
     int32_t islands = LabelIslands(world, s.islandParent);
     t0 = m3NowMs();
     if (world->sleepEnabled != 0)
@@ -628,9 +645,6 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
     t0 = m3NowMs();
     m3CharacterCarryRiders(world, s.com0, s.rot0);
     prof.characters = (float)(m3NowMs() - t0);
-    t0 = m3NowMs();
-    m3SoftBodyPass(world, dt, substeps);
-    prof.softBodies = (float)(m3NowMs() - t0);
     AdvanceWind(world, dt);
 
     world->stepCount += 1;

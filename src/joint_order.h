@@ -51,6 +51,10 @@ void m3SolveJoints(m3World* world, m3JointConstraint* joints, const m3JointOrder
                    int32_t begin, int32_t end, const m3Vec3* deltaPos, const m3Quat* deltaRot,
                    const m3JointPass* pass);
 
+// Drops what the joints keep of their bodies' places, after something other than
+// the positions pass has moved some of those.
+void m3ForgetJointPoses(const m3JointOrder* order, m3JointConstraint* joints, int32_t count);
+
 // Writes the impulses of the eights back to their joints.
 void m3FinishJointOrder(const m3JointOrder* order, m3JointConstraint* joints);
 

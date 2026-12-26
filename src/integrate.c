@@ -375,3 +375,21 @@ void m3IntegratePositions(m3World* world, const int32_t* movers, int32_t begin, 
     TurnBatched(world, &batches[0], deltaRot, h);
     TurnBatched(world, &batches[1], deltaRot, h);
 }
+
+void m3NudgeBody(m3World* world, int32_t i, m3Vec3 way, m3Vec3 turn, m3Vec3* deltaPos,
+                 m3Quat* deltaRot)
+{
+    HoldLocks(world, i);
+    uint8_t locks = world->bodies.bodyLocks[i];
+    m3Vec3 to = {(locks & 1u) != 0 ? 0.0f : way.x, (locks & 2u) != 0 ? 0.0f : way.y,
+                 (locks & 4u) != 0 ? 0.0f : way.z};
+    m3Vec3 by = {(locks & 8u) != 0 ? 0.0f : turn.x, (locks & 16u) != 0 ? 0.0f : turn.y,
+                 (locks & 32u) != 0 ? 0.0f : turn.z};
+    const m3Transform* xf = &world->bodies.transforms[i];
+    m3Vec3 rlc = m3RotateVec3(xf->q, world->bodies.localCenters[i]);
+    m3Pos3 center = {xf->p.x + (double)(rlc.x + to.x), xf->p.y + (double)(rlc.y + to.y),
+                     xf->p.z + (double)(rlc.z + to.z)};
+    PlaceBody(world, i, center, m3IntegrateRotation(xf->q, by));
+    *deltaPos = m3Add3(*deltaPos, to);
+    *deltaRot = m3IntegrateRotation(*deltaRot, by);
+}

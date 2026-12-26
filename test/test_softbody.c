@@ -481,7 +481,7 @@ static void TestBallThroughCloth(void)
     }
     m3Vec3 v = m3Body_GetLinearVelocity(world, ball);
     m3Pos3 bp = m3Body_GetPosition(world, ball);
-    CHECK(bp.z > 0.3, "the ball passes through the fabric plane");
+    CHECK(bp.z > 0.3 && bp.z < 4.0 && fabs(bp.x) < 0.5, "the ball passes through the fabric plane");
     CHECK(v.z < 7.9f, "the fabric takes speed off the ball");
     // The ball drags the tangled curtain with it (three kilos of
     // fabric on a three-kilo ball): forward motion survives, most
@@ -538,7 +538,7 @@ static void TestClothFollowsBeam(void)
         }
         m3Pos3 corner = m3SoftBody_GetParticlePosition(world, cloth, 56);
         m3Pos3 beamP = m3Body_GetPosition(world, beam);
-        CHECK(beamP.x > 1.9, "the beam sails");
+        CHECK(beamP.x > 1.9 && beamP.x < 2.1 && fabs(beamP.y - 3.0) < 0.1, "the beam sails");
         CHECK(fabs(corner.x - (beamP.x - 0.7)) < 0.1, "the anchored corner tracks the beam");
         hashes[run] = m3World_Hash(world);
         if (run == 0)
@@ -588,7 +588,7 @@ static void TestBindTether(void)
         m3DestroyWorld(world);
     }
     CHECK(y[0] < 0.5, "the untethered cloth falls to the floor");
-    CHECK(y[1] > 2.7, "the tethered cloth hangs at its bind pose");
+    CHECK(y[1] > 2.7 && y[1] < 3.0, "the tethered cloth hangs at its bind pose");
 
     m3WorldDef wd = m3DefaultWorldDef();
     m3World* world = NewWorld(&wd);
@@ -717,7 +717,8 @@ static void TestPressure(void)
         }
         CHECK(hashes[0] == hashes[1], "twin cubes are bit-identical");
     }
-    CHECK(diag[1] > diag[0] * 1.2, "the pressurized cube inflates");
+    // To twice the volume at most, which is 1.59 times the square of a length.
+    CHECK(diag[1] > diag[0] * 1.2 && diag[1] < diag[0] * 1.6, "the pressurized cube inflates");
 
     m3WorldDef wd = m3DefaultWorldDef();
     m3World* world = NewWorld(&wd);
@@ -778,7 +779,7 @@ static void TestBendRods(void)
     // clamp); the stiff one reaches forward. Reach, not height, is
     // the right metric: even a rigid rod droops at the tip, but
     // only a floppy one CRUMPLES.
-    CHECK(tipY[1] > 0.3 && tipY[1] > tipY[0] + 1.5,
+    CHECK(tipY[1] > 0.3 && tipY[1] < 3.0 && tipY[1] > tipY[0] + 1.5 && tipY[0] > -3.0,
           "the stiff rope reaches forward where the floppy one crumples");
 
     // The wall: a hostile bend compliance refuses.
@@ -1023,6 +1024,123 @@ static void TestThinTriangles(void)
     }
 }
 
+static double MiddleOf(const m3World* world, m3SoftBodyId jelly)
+{
+    int32_t count = m3SoftBody_GetParticleCount(world, jelly);
+    double y = 0.0;
+    for (int32_t i = 0; i < count; ++i)
+    {
+        y += m3SoftBody_GetParticlePosition(world, jelly, i).y / (double)count;
+    }
+    return y;
+}
+
+static m3SoftBodyId NewJelly(m3World* world, double y)
+{
+    m3SoftBodyDef sb = m3DefaultSoftBodyDef();
+    sb.position = (m3Pos3){-0.2, y, -0.2};
+    sb.countX = 3;
+    sb.countY = 3;
+    sb.countZ = 3;
+    sb.spacing = 0.2f;
+    sb.compliance = 1.0e-4f;
+    sb.radius = 0.08f;
+    sb.particleMass = 0.2f; // 5.4 kg
+    return NewSoftBody(world, &sb);
+}
+
+// A crate flies up into a jelly that floats there. The two share the momentum,
+// and neither goes faster than they met: pushed by all the way that each particle
+// came, a crate of 0.2 kg was thrown back at 90 m/s.
+static void TestACrateMeetsAJelly(float density)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    def.gravity = (m3Vec3){0.0f, 0.0f, 0.0f};
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.type = m3_dynamicBody;
+    bd.position = (m3Pos3){0.0, 0.3, 0.0};
+    bd.linearVelocity = (m3Vec3){0.0f, 5.0f, 0.0f};
+    m3BodyId crate = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    sd.density = density;
+    NewBoxShape(world, crate, &sd, (m3Vec3){0.3f, 0.3f, 0.3f});
+    m3SoftBodyId jelly = NewJelly(world, 0.8);
+    float fastest = 0.0f;
+    for (int32_t i = 0; i < 120; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        fastest = fmaxf(fastest, m3Length3(m3Body_GetLinearVelocity(world, crate)));
+    }
+    double before = MiddleOf(world, jelly);
+    (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    double mass = (double)m3Body_GetMass(world, crate);
+    double moved = mass * (double)m3Body_GetLinearVelocity(world, crate).y +
+                   5.4 * 60.0 * (MiddleOf(world, jelly) - before);
+    CHECK(fabs(moved - 5.0 * mass) < 0.01 * 5.0 * mass, "a crate and a jelly share the momentum");
+    CHECK(fastest < 5.01f, "and the crate is not thrown back faster than it came");
+    m3DestroyWorld(world);
+}
+
+// The jelly on a light crate, which lies on the ground: the crate stays there.
+static void TestALightCrateCarriesAJelly(void)
+{
+    m3World* world = PlaneWorld();
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.type = m3_dynamicBody;
+    bd.position = (m3Pos3){0.0, 0.3, 0.0};
+    m3BodyId crate = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    sd.density = 20.0f; // 4.3 kg
+    NewBoxShape(world, crate, &sd, (m3Vec3){0.3f, 0.3f, 0.3f});
+    m3SoftBodyId jelly = NewJelly(world, 1.6);
+    double lowest = 1.0;
+    float fastest = 0.0f;
+    for (int32_t i = 0; i < 240; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        lowest = fmin(lowest, m3Body_GetPosition(world, crate).y);
+        fastest = fmaxf(fastest, m3Length3(m3Body_GetLinearVelocity(world, crate)));
+    }
+    CHECK(lowest > 0.29, "a crate is not pressed into the ground");
+    CHECK(fastest < 2.5f, "nor thrown off it");
+    CHECK(MiddleOf(world, jelly) > 0.8, "and carries the jelly");
+    m3DestroyWorld(world);
+}
+
+// A block hangs by one particle on a ball that nothing else holds. What the two
+// give each other is nothing on the whole, however light the ball.
+static void TestABlockHangsOnALightBall(float pressure)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    def.gravity = (m3Vec3){0.0f, 0.0f, 0.0f};
+    m3World* world = NewWorld(&def);
+    m3SoftBodyDef sb = m3DefaultSoftBodyDef();
+    sb.countX = 5;
+    sb.countY = 5;
+    sb.countZ = 5;
+    sb.spacing = 0.2f;
+    sb.pressure = pressure;
+    m3SoftBodyId block = NewSoftBody(world, &sb);
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.type = m3_dynamicBody;
+    bd.position = (m3Pos3){0.4, 1.2, 0.4};
+    m3BodyId ball = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    sd.density = 500.0f;
+    m3Sphere round = {{0.0f, 0.0f, 0.0f}, 0.1f};
+    NewSphereShape(world, ball, &sd, &round);
+    CHECK(m3SoftBody_AnchorParticle(world, block, 72, ball) == m3_success, "the block is hung up");
+    float fastest = 0.0f;
+    for (int32_t i = 0; i < 600; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        fastest = fmaxf(fastest, m3Length3(m3Body_GetLinearVelocity(world, ball)));
+    }
+    CHECK(fastest < 0.01f, "a ball that carries a block at rest stays at rest");
+    m3DestroyWorld(world);
+}
+
 int main(void)
 {
     TestHangingRope();
@@ -1034,6 +1152,11 @@ int main(void)
     TestClothDrape();
     TestRopeInBowlAndCarve();
     TestJellySeesaw();
+    TestACrateMeetsAJelly(1.0f);
+    TestACrateMeetsAJelly(200.0f);
+    TestALightCrateCarriesAJelly();
+    TestABlockHangsOnALightBall(0.0f);
+    TestABlockHangsOnALightBall(1.0f);
     TestBallThroughCloth();
     TestClothFollowsBeam();
     TestBendRods();

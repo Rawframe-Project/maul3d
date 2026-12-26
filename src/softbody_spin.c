@@ -25,10 +25,18 @@ typedef struct Moments
     double xx, yy, zz, xy, xz, yz;
 } Moments;
 
-M3_NODISCARD static bool IsHeld(const m3SoftBodies* soft, int32_t base, const uint8_t* held,
+M3_NODISCARD static bool IsHeld(const m3SoftBodies* soft, int32_t base, const m3SoftHolds* holds,
                                 int32_t i)
 {
-    return soft->softInvMass[base + i] == 0.0f || (held[i >> 3] & (uint8_t)(1u << (i & 7))) != 0;
+    return soft->softInvMass[base + i] == 0.0f || holds->of[i] != m3_noHold;
+}
+
+// Whether a particle is a pivot: one held by a body that a push moves is none.
+M3_NODISCARD static bool IsFast(const m3SoftBodies* soft, int32_t base, const m3SoftHolds* holds,
+                                int32_t i)
+{
+    uint8_t hold = holds->of[i];
+    return hold == m3_noHold ? soft->softInvMass[base + i] == 0.0f : !holds->at[hold].moves;
 }
 
 static m3Pos3 Between(m3Pos3 from, m3Pos3 to)
@@ -72,16 +80,20 @@ static void HoldAt(Hinge* hinge, m3Pos3 p)
 
 // The hinge the held particles make, at the places the step leaves them. A body
 // that nothing holds turns about the middle of its mass.
-static Hinge HingeOf(const m3SoftBodies* soft, int32_t base, int32_t count, const uint8_t* held)
+static Hinge HingeOf(const m3SoftBodies* soft, int32_t base, int32_t count,
+                     const m3SoftHolds* holds)
 {
     Hinge hinge = {0};
     double mass = 0.0;
     m3Pos3 sum = {0.0, 0.0, 0.0};
     for (int32_t i = 0; i < count; ++i)
     {
-        if (IsHeld(soft, base, held, i))
+        if (IsFast(soft, base, holds, i))
         {
-            HoldAt(&hinge, soft->softPrev[base + i]);
+            HoldAt(&hinge, soft->softPos[base + i]);
+        }
+        if (IsHeld(soft, base, holds, i))
+        {
             continue;
         }
         double m = 1.0 / (double)soft->softInvMass[base + i];
@@ -89,20 +101,20 @@ static Hinge HingeOf(const m3SoftBodies* soft, int32_t base, int32_t count, cons
         mass += m;
         sum = (m3Pos3){sum.x + m * p.x, sum.y + m * p.y, sum.z + m * p.z};
     }
-    if (hinge.holds == 0)
+    if (hinge.holds == 0 && mass > 0.0)
     {
         hinge.pivot = (m3Pos3){sum.x / mass, sum.y / mass, sum.z / mass};
     }
     return hinge;
 }
 
-static Moments MomentsOf(const m3SoftBodies* soft, int32_t base, int32_t count, const uint8_t* held,
-                         m3Pos3 pivot)
+static Moments MomentsOf(const m3SoftBodies* soft, int32_t base, int32_t count,
+                         const m3SoftHolds* holds, m3Pos3 pivot)
 {
     Moments s = {0};
     for (int32_t i = 0; i < count; ++i)
     {
-        if (IsHeld(soft, base, held, i))
+        if (IsHeld(soft, base, holds, i))
         {
             continue;
         }
@@ -150,31 +162,35 @@ static m3Pos3 TurnFor(const Moments* s, const Hinge* hinge, m3Pos3 lacks)
     return (m3Pos3){Dot(yz, lacks) / det, Dot(zx, lacks) / det, Dot(xy, lacks) / det};
 }
 
-m3Pos3 m3SoftSpinOf(const m3World* world, int32_t slot, const uint8_t* held)
+m3Pos3 m3SoftSpinOf(const m3World* world, int32_t slot, const m3SoftHolds* holds)
 {
     const m3SoftBodies* soft = &world->softBodies;
     int32_t base = slot * M3_MAX_SOFTBODY_PARTICLES;
     int32_t count = soft->softParticleCount[slot];
-    Hinge hinge = HingeOf(soft, base, count, held);
-    return hinge.holds < 3 ? MomentsOf(soft, base, count, held, hinge.pivot).spin
+    Hinge hinge = HingeOf(soft, base, count, holds);
+    return hinge.holds < 3 ? MomentsOf(soft, base, count, holds, hinge.pivot).spin
                            : (m3Pos3){0.0, 0.0, 0.0};
 }
 
-void m3KeepSoftSpin(m3World* world, int32_t slot, const uint8_t* held, m3Pos3 before)
+void m3KeepSoftSpin(m3World* world, int32_t slot, const m3SoftHolds* holds, m3Pos3 before)
 {
     m3SoftBodies* soft = &world->softBodies;
     int32_t base = slot * M3_MAX_SOFTBODY_PARTICLES;
     int32_t count = soft->softParticleCount[slot];
-    Hinge hinge = HingeOf(soft, base, count, held);
+    Hinge hinge = HingeOf(soft, base, count, holds);
     if (hinge.holds >= 3)
     {
         return;
     }
-    Moments s = MomentsOf(soft, base, count, held, hinge.pivot);
-    m3Pos3 turn = TurnFor(&s, &hinge, Between(s.spin, before));
+    Moments s = MomentsOf(soft, base, count, holds, hinge.pivot);
+    // A body it hangs on turns it as well, and that turn is its own.
+    m3Pos3 aside = Cross(Between(holds->origin, hinge.pivot), holds->pull);
+    m3Pos3 due = {before.x + holds->twist.x - aside.x, before.y + holds->twist.y - aside.y,
+                  before.z + holds->twist.z - aside.z};
+    m3Pos3 turn = TurnFor(&s, &hinge, Between(s.spin, due));
     for (int32_t i = 0; i < count; ++i)
     {
-        if (!IsHeld(soft, base, held, i))
+        if (!IsHeld(soft, base, holds, i))
         {
             m3Pos3* p = &soft->softPos[base + i];
             m3Pos3 way = Cross(turn, Between(hinge.pivot, *p));

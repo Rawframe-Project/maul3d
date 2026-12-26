@@ -109,6 +109,20 @@ static void CheckHeld(const char* what, Held heavy, Held light, bool spinHeld)
     }
 }
 
+// A soft body and a rigid one share the way between them, so however heavy the
+// particle is, the body goes no further than that way: its velocity is held, but
+// no push leaves float range.
+static void CheckShared(const char* what, Held heavy, Held light)
+{
+    char line[160];
+    snprintf(line, sizeof(line), "%s: the velocity and the spin are finite", what);
+    CHECK(Finite(heavy.v) && Finite(heavy.w) && Finite(light.v) && Finite(light.w), line);
+    snprintf(line, sizeof(line), "%s: no push is taken again", what);
+    CHECK(heavy.retakes == 0 && light.retakes == 0, line);
+    snprintf(line, sizeof(line), "%s: a heavier particle pushes no harder", what);
+    CHECK(Length(heavy.v) > 0.0 && Gap(heavy.v, light.v) < 1.0e-4, line);
+}
+
 // A walker of mass mass walks along x past a ball of radius 1 at the
 // center of a 7 mg body, 0.75 m to one side, so that it meets the
 // ball once, glancing, and slides away: one push, along a normal with two
@@ -154,10 +168,9 @@ static Held WalkerPush(float mass)
     return held;
 }
 
-// A particle of mass mass anchored to the box off its center, the box
-// teleported 1e14 m on a slant: at 1e20 kg the anchor's pull, mass *
-// distance / h, overflows the box's velocity and spin on every axis they
-// have.
+// Two particles of mass mass on an edge, one anchored to the box off its
+// center, the box teleported 1e14 m on a slant: the edge pulls it back by all
+// that way in a substep.
 static Held AnchorPush(float mass)
 {
     m3WorldDef wd = m3DefaultWorldDef();
@@ -172,9 +185,10 @@ static Held AnchorPush(float mass)
     NewBoxShape(world, box, &bs, (m3Vec3){1.0f, 1.0f, 1.0f});
     m3SoftBodyDef sd = m3DefaultSoftBodyDef();
     sd.position = (m3Pos3){0.5, 0.5, 0.5};
-    sd.countX = 1;
+    sd.countX = 2;
     sd.countY = 1;
     sd.countZ = 1;
+    sd.spacing = 0.5f;
     sd.particleMass = mass;
     sd.radius = 0.1f;
     sd.gravityScale = 0.0f;
@@ -188,8 +202,7 @@ static Held AnchorPush(float mass)
 }
 
 // A particle of mass mass and radius 1e4 starts inside a box at the
-// inertia floor, and one step of 1e-4 s in 256 substeps pushes it out: at
-// 1e20 kg, depth * mass / h is a float, but the box's spin is not.
+// inertia floor, and one step of 1e-4 s in 256 substeps pushes it out.
 static Held ParticleContactPush(float mass)
 {
     const float half = 1.3e-3f;
@@ -216,9 +229,8 @@ static void TestPushesKeepDirection(void)
     Held walker = WalkerPush(1.0e20f);
     CheckHeld("a walker's push", walker, WalkerPush(1.0e6f), false);
     CHECK(walker.retakes == 1, "the walker's one push is counted once");
-    CheckHeld("an anchor's pull", AnchorPush(1.0e20f), AnchorPush(1.0e10f), true);
-    CheckHeld("a particle's push", ParticleContactPush(1.0e20f), ParticleContactPush(1.0e10f),
-              true);
+    CheckShared("an anchor's pull", AnchorPush(1.0e20f), AnchorPush(1.0e10f));
+    CheckShared("a particle's push", ParticleContactPush(1.0e20f), ParticleContactPush(1.0e10f));
 }
 
 // The strongest blast, 1e10 N s per m^2, beside a 1 mg box, off

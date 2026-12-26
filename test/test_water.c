@@ -273,8 +273,8 @@ static void TestSoftBuoyancy(void)
         m3DestroyWorld(world);
     }
     CHECK(dryY < 0.5, "the dry cloth crumples to the floor");
-    CHECK(wetY > dryY + 0.8, "the wet cloth hangs high in the column");
-    CHECK(wetX > 1.0, "the current drags the wet cloth downstream");
+    CHECK(wetY > dryY + 0.8 && wetY < 4.2, "the wet cloth hangs high in the column");
+    CHECK(wetX > 1.0 && wetX < 0.25 + 0.8 * 5.0, "the current drags the wet cloth downstream");
 }
 
 // Any finite drag is a valid volume. A particle's drag pulls it toward

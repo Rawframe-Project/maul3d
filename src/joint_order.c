@@ -229,6 +229,21 @@ void m3SolveJoints(m3World* world, m3JointConstraint* joints, const m3JointOrder
     }
 }
 
+void m3ForgetJointPoses(const m3JointOrder* order, m3JointConstraint* joints, int32_t count)
+{
+    for (int32_t i = 0; i < order->laneCount; ++i)
+    {
+        order->lanes[i].stands = false;
+    }
+    for (int32_t i = 0; i < count; ++i)
+    {
+        if (joints[i].kept != NULL) // NULL for one of the eights
+        {
+            joints[i].kept->stands = false;
+        }
+    }
+}
+
 void m3FinishJointOrder(const m3JointOrder* order, m3JointConstraint* joints)
 {
     for (int32_t i = 0; i < order->laneCount; ++i)
