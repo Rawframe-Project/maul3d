@@ -78,10 +78,9 @@ void m3PushRow(const m3JointRow* row, m3JointBodies* b, float impulse)
     b->wB = m3Add3(b->wB, m3MulMV3(b->iB, m3MulSV3(impulse, row->angB)));
 }
 
-float m3SolveRow(const m3JointRow* row, m3JointBodies* b, m3RowDrive drive, float* accumulated,
-                 float lo, float hi)
+float m3SolveRowOfMass(const m3JointRow* row, float mass, m3JointBodies* b, m3RowDrive drive,
+                       float* accumulated, float lo, float hi)
 {
-    float mass = m3RowMass(row, b);
     if (mass == 0.0f)
     {
         return 0.0f;
@@ -96,6 +95,12 @@ float m3SolveRow(const m3JointRow* row, m3JointBodies* b, m3RowDrive drive, floa
     *accumulated = next;
     m3PushRow(row, b, next - old);
     return next - old;
+}
+
+float m3SolveRow(const m3JointRow* row, m3JointBodies* b, m3RowDrive drive, float* accumulated,
+                 float lo, float hi)
+{
+    return m3SolveRowOfMass(row, m3RowMass(row, b), b, drive, accumulated, lo, hi);
 }
 
 void m3SolveRowPair(const m3JointRow rows[2], m3JointBodies* b, const float bias[2],
@@ -167,18 +172,16 @@ static m3Vec3 WithinBall(m3Vec3* accumulated, m3Vec3 impulse, float budget, cons
     return m3Sub3(next, old);
 }
 
-// Factors K = L D L^T in place, in double and without square roots, then
-// solves for x by two substitutions. False, with x untouched, when a
-// pivot falls below floor times its diagonal: the block has a dependent
+// Factors K = L D L^T in place, in double and without square roots. False when
+// a pivot falls below floor times its diagonal: the block has a dependent
 // row, or one too few digits tell apart.
-M3_NODISCARD static bool SolveBlockWide(double k[M3_BLOCK_ROWS][M3_BLOCK_ROWS], int32_t count,
-                                        double* x, double floor)
+M3_NODISCARD static bool FactorWide(double k[M3_BLOCK_ROWS][M3_BLOCK_ROWS], int32_t count,
+                                    double* d, double floor)
 {
     if (count < 1 || count > M3_BLOCK_ROWS)
     {
         return false;
     }
-    double d[M3_BLOCK_ROWS];
     for (int32_t j = 0; j < count; ++j)
     {
         double pivot = k[j][j];
@@ -201,6 +204,13 @@ M3_NODISCARD static bool SolveBlockWide(double k[M3_BLOCK_ROWS][M3_BLOCK_ROWS], 
             k[i][j] = sum / pivot;
         }
     }
+    return true;
+}
+
+// Solves L D L^T x = x by two substitutions.
+static void SubstituteWide(const double k[M3_BLOCK_ROWS][M3_BLOCK_ROWS], const double* d,
+                           int32_t count, double* x)
+{
     for (int32_t i = 0; i < count; ++i)
     {
         for (int32_t m = 0; m < i; ++m)
@@ -216,7 +226,6 @@ M3_NODISCARD static bool SolveBlockWide(double k[M3_BLOCK_ROWS][M3_BLOCK_ROWS], 
             x[i] -= k[m][i] * x[m];
         }
     }
-    return true;
 }
 
 // M^-1 J^T for one row in double: what an impulse on it does to each
@@ -309,68 +318,86 @@ M3_NODISCARD static bool IsZero3(m3Vec3 v)
     return v.x == 0.0f && v.y == 0.0f && v.z == 0.0f;
 }
 
-void m3SolveRowBlock(const m3JointRow* rows, int32_t count, m3JointBodies* b, const float* bias,
-                     m3RowDrive drive, float* const* accumulated)
+void m3FactorRowBlock(m3RowBlock* block, const m3JointBodies* b)
 {
     // K and the responses M^-1 J^T are built in float, like every other
     // row's mass, and factored in double. A turn row has no linear part,
     // so its terms with one are left out: they add exact zeros.
-    double k[M3_BLOCK_ROWS][M3_BLOCK_ROWS];
-    double x[M3_BLOCK_ROWS];
-    m3JointRow response[M3_BLOCK_ROWS];
-    bool linear[M3_BLOCK_ROWS];
     const m3Vec3 zero = {0.0f, 0.0f, 0.0f};
+    int32_t count = block->count;
     for (int32_t i = 0; i < count; ++i)
     {
-        const m3JointRow* r = &rows[i];
-        linear[i] = !(IsZero3(r->linA) && IsZero3(r->linB));
+        const m3JointRow* r = &block->rows[i];
+        bool linear = !(IsZero3(r->linA) && IsZero3(r->linB));
+        block->linear[i] = linear;
         m3Vec3 angA = m3MulMV3(b->iA, r->angA);
         m3Vec3 angB = m3MulMV3(b->iB, r->angB);
-        response[i] =
-            linear[i] ? (m3JointRow){m3MulSV3(b->mA, r->linA), angA, m3MulSV3(b->mB, r->linB), angB}
-                      : (m3JointRow){zero, angA, zero, angB};
+        block->response[i] =
+            linear ? (m3JointRow){m3MulSV3(b->mA, r->linA), angA, m3MulSV3(b->mB, r->linB), angB}
+                   : (m3JointRow){zero, angA, zero, angB};
         for (int32_t j = 0; j <= i; ++j)
         {
-            const m3JointRow* w = &response[j];
+            const m3JointRow* w = &block->response[j];
             float turn = m3Dot3(r->angA, w->angA) + m3Dot3(r->angB, w->angB);
-            if (linear[i] && linear[j])
+            if (linear && block->linear[j])
             {
                 turn = m3Dot3(r->linA, w->linA) + m3Dot3(r->angA, w->angA) +
                        m3Dot3(r->linB, w->linB) + m3Dot3(r->angB, w->angB);
             }
-            k[i][j] = (double)turn;
+            block->lower[i][j] = (double)turn;
         }
+        block->diagonal[i] = (float)block->lower[i][i];
+    }
+    // A float K holds about seven digits: a pivot that cancels below 1e-4
+    // of its diagonal has too few left, so K is built again in double,
+    // and only a block singular even there falls back to the rows.
+    block->solid = FactorWide(block->lower, count, block->pivots, 1.0e-4);
+    if (!block->solid)
+    {
+        BuildBlockWide(block->rows, count, b, block->lower);
+        block->solid = FactorWide(block->lower, count, block->pivots, 1.0e-12);
+    }
+}
+
+void m3SolveFactoredBlock(const m3RowBlock* block, m3JointBodies* b, const float* bias,
+                          m3RowDrive drive, float* const* accumulated)
+{
+    int32_t count = block->count;
+    if (!block->solid)
+    {
+        for (int32_t i = 0; i < count; ++i)
+        {
+            m3RowDrive one = {bias[i], drive.scale, drive.leak};
+            m3SolveRow(&block->rows[i], b, one, accumulated[i], -M3_ROW_FREE, M3_ROW_FREE);
+        }
+        return;
+    }
+    double x[M3_BLOCK_ROWS];
+    for (int32_t i = 0; i < count; ++i)
+    {
+        const m3JointRow* r = &block->rows[i];
         float speed = m3Dot3(r->angA, b->wA) + m3Dot3(r->angB, b->wB);
-        if (linear[i])
+        if (block->linear[i])
         {
             speed = m3RowSpeed(r, b);
         }
         x[i] = (double)(drive.scale * speed + CapBias(bias[i]));
     }
-    float diagonal[M3_BLOCK_ROWS];
+    SubstituteWide(block->lower, block->pivots, count, x);
+    PushBlock(block->response, block->linear, block->diagonal, x, count, b, drive, accumulated);
+}
+
+void m3SolveRowBlock(const m3JointRow* rows, int32_t count, m3JointBodies* b, const float* bias,
+                     m3RowDrive drive, float* const* accumulated)
+{
+    m3RowBlock block;
+    block.count = count;
     for (int32_t i = 0; i < count; ++i)
     {
-        diagonal[i] = (float)k[i][i];
+        block.rows[i] = rows[i];
     }
-    // A float K holds about seven digits: a pivot that cancels below 1e-4
-    // of its diagonal has too few left, so K is built again in double,
-    // and only a block singular even there falls back to the rows.
-    bool solved = SolveBlockWide(k, count, x, 1.0e-4);
-    if (!solved)
-    {
-        BuildBlockWide(rows, count, b, k);
-        solved = SolveBlockWide(k, count, x, 1.0e-12);
-    }
-    if (!solved)
-    {
-        for (int32_t i = 0; i < count; ++i)
-        {
-            m3RowDrive one = {bias[i], drive.scale, drive.leak};
-            m3SolveRow(&rows[i], b, one, accumulated[i], -M3_ROW_FREE, M3_ROW_FREE);
-        }
-        return;
-    }
-    PushBlock(response, linear, diagonal, x, count, b, drive, accumulated);
+    m3FactorRowBlock(&block, b);
+    m3SolveFactoredBlock(&block, b, bias, drive, accumulated);
 }
 
 void m3PushPoint(m3Vec3 armA, m3Vec3 armB, m3JointBodies* b, m3Vec3 impulse)
@@ -382,8 +409,7 @@ void m3PushPoint(m3Vec3 armA, m3Vec3 armB, m3JointBodies* b, m3Vec3 impulse)
 }
 
 // K = (mA + mB) I - [rA] IA [rA] - [rB] IB [rB], column by column.
-void m3SolvePointBlock(m3Vec3 armA, m3Vec3 armB, m3JointBodies* b, m3Vec3 bias, m3RowDrive drive,
-                       m3Vec3* accumulated, float budget)
+m3Mat3 m3PointBlockOf(m3Vec3 armA, m3Vec3 armB, const m3JointBodies* b)
 {
     m3Mat3 k;
     const m3Vec3 basis[3] = {{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}};
@@ -395,20 +421,33 @@ void m3SolvePointBlock(m3Vec3 armA, m3Vec3 armB, m3JointBodies* b, m3Vec3 bias, 
         m3Vec3 turnB = m3Cross3(m3MulMV3(b->iB, m3Cross3(armB, e)), armB);
         *columns[a] = m3Add3(m3MulSV3(b->mA + b->mB, e), m3Add3(turnA, turnB));
     }
+    return k;
+}
+
+void m3SolvePointBlockOf(const m3Mat3* k, m3Vec3 armA, m3Vec3 armB, m3JointBodies* b, m3Vec3 bias,
+                         m3RowDrive drive, m3Vec3* accumulated, float budget)
+{
     m3Vec3 speed =
         m3Sub3(m3Add3(b->vB, m3Cross3(b->wB, armB)), m3Add3(b->vA, m3Cross3(b->wA, armA)));
     m3Vec3 rhs = m3Add3(m3MulSV3(drive.scale, speed), CapBias3(bias));
     // The direct result stands for every ordinary block; one whose float
     // determinant underflows or cancels is built and solved in double.
     m3Vec3 solved;
-    if (!m3Solve3Direct(&k, rhs, &solved))
+    if (!m3Solve3Direct(k, rhs, &solved))
     {
         double wide[9];
         m3WidePointBlock((double)b->mA + (double)b->mB, &b->iA, armA, &b->iB, armB, wide);
         solved = m3Solve3Wide(wide, rhs);
     }
     m3Vec3 impulse = m3Sub3(m3MulSV3(-1.0f, solved), m3MulSV3(drive.leak, *accumulated));
-    m3PushPoint(armA, armB, b, WithinBall(accumulated, impulse, budget, &k));
+    m3PushPoint(armA, armB, b, WithinBall(accumulated, impulse, budget, k));
+}
+
+void m3SolvePointBlock(m3Vec3 armA, m3Vec3 armB, m3JointBodies* b, m3Vec3 bias, m3RowDrive drive,
+                       m3Vec3* accumulated, float budget)
+{
+    m3Mat3 k = m3PointBlockOf(armA, armB, b);
+    m3SolvePointBlockOf(&k, armA, armB, b, bias, drive, accumulated, budget);
 }
 
 void m3PushTurn(m3JointBodies* b, m3Vec3 impulse)

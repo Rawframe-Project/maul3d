@@ -19,35 +19,56 @@ static void PrepareRevolute(m3World* world, m3JointConstraint* c, const m3JointF
     (void)f;
 }
 
+#define ANGLE_ROWS (M3_JOINT_LIMIT | M3_JOINT_MOTOR | M3_JOINT_SPRING)
+
+static void KeepRevolute(m3JointConstraint* c, const m3JointPose* pose, const m3JointBodies* b)
+{
+    m3JointKept* kept = &c->kept;
+    m3JointFrames f = m3PoseFrames(c, pose);
+    kept->frames = f;
+    kept->rows[0] = m3TurnRow(m3FrameAxis(f.a, 2));
+    bool angled = (c->flags & (M3_JOINT_SPRING | M3_JOINT_LIMIT)) != 0;
+    kept->values[0] = angled ? 2.0f * m3Atan2(f.rel.z, f.rel.w) : 0.0f;
+    kept->masses[0] = (c->flags & ANGLE_ROWS) != 0 ? m3RowMass(&kept->rows[0], b) : 0.0f;
+    m3RowBlock* block = &kept->block;
+    block->count = 5;
+    block->rows[0] = m3TurnRow(m3RelativeGradient(&f, 0));
+    block->rows[1] = m3TurnRow(m3RelativeGradient(&f, 1));
+    m3PinRows(pose, block->rows + 2);
+    m3FactorRowBlock(block, b);
+}
+
 static void WarmStartRevolute(const m3JointConstraint* c, const m3JointPose* pose, m3JointBodies* b)
 {
-    m3JointFrames f = m3PoseFrames(c, pose);
-    m3JointRow spin = m3TurnRow(m3FrameAxis(f.a, 2));
-    m3PushRow(&spin, b, c->springImpulse.x + c->perpImpulse.z);
-    m3WarmStartLimits(&spin, c->limitImpulse.x, c->limitImpulse.y, b);
-    m3WarmStartAlignment(&f, b, c->perpImpulse.x, c->perpImpulse.y);
+    const m3JointKept* kept = &c->kept;
+    const m3JointRow* spin = &kept->rows[0];
+    m3PushRow(spin, b, c->springImpulse.x + c->perpImpulse.z);
+    m3WarmStartLimits(spin, c->limitImpulse.x, c->limitImpulse.y, b);
+    m3PushRow(&kept->block.rows[0], b, c->perpImpulse.x);
+    m3PushRow(&kept->block.rows[1], b, c->perpImpulse.y);
     m3PushPoint(pose->armA, pose->armB, b, c->impulse);
 }
 
 static void SolveRevolute(m3JointConstraint* c, const m3JointPose* pose, m3JointBodies* b,
                           const m3JointPass* pass)
 {
-    m3JointFrames f = m3PoseFrames(c, pose);
-    m3JointRow spin = m3TurnRow(m3FrameAxis(f.a, 2));
-    bool angled = (c->flags & (M3_JOINT_SPRING | M3_JOINT_LIMIT)) != 0;
-    float angle = angled ? 2.0f * m3Atan2(f.rel.z, f.rel.w) : 0.0f;
-    m3SolveDrive(&spin, angle, c, b, pass, &c->springImpulse.x, &c->perpImpulse.z);
+    const m3JointKept* kept = &c->kept;
+    const m3JointRow* spin = &kept->rows[0];
+    float mass = kept->masses[0];
+    float angle = kept->values[0];
+    m3SolveDrive(spin, mass, angle, c, b, pass, &c->springImpulse.x, &c->perpImpulse.z);
     if ((c->flags & M3_JOINT_LIMIT) != 0)
     {
-        m3SolveLimits(&spin, angle, c->lowerLimit, c->upperLimit, c->softness, &c->limitImpulse.x,
-                      &c->limitImpulse.y, b, pass);
+        m3SolveLimits(spin, mass, angle, c->lowerLimit, c->upperLimit, c->softness,
+                      &c->limitImpulse.x, &c->limitImpulse.y, b, pass);
     }
     m3RowDrive unit = m3HeldDrive(c->softness, 1.0f, pass->biased);
-    const m3JointRow rows[2] = {m3TurnRow(m3RelativeGradient(&f, 0)),
-                                m3TurnRow(m3RelativeGradient(&f, 1))};
-    const float bias[2] = {unit.bias * f.rel.x, unit.bias * f.rel.y};
-    float* const accumulated[2] = {&c->perpImpulse.x, &c->perpImpulse.y};
-    m3SolveJointPointWith(c, pose, b, pass, rows, 2, bias, accumulated);
+    const m3Quat rel = kept->frames.rel;
+    float bias[5] = {unit.bias * rel.x, unit.bias * rel.y};
+    float* accumulated[5] = {&c->perpImpulse.x, &c->perpImpulse.y};
+    m3PinSlots(c, m3BlockBias(unit, pose->gap), bias + 2, accumulated + 2);
+    m3SolveFactoredBlock(&kept->block, b, bias, unit, accumulated);
 }
 
-const m3JointKind m3_revoluteJointKind = {PrepareRevolute, WarmStartRevolute, SolveRevolute};
+const m3JointKind m3_revoluteJointKind = {PrepareRevolute, WarmStartRevolute, SolveRevolute,
+                                          KeepRevolute};

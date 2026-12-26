@@ -51,4 +51,4 @@ static void SolveMotor(m3JointConstraint* c, const m3JointPose* pose, m3JointBod
                       Budget(c->lowerLimit, pass->h));
 }
 
-const m3JointKind m3_motorJointKind = {PrepareMotor, WarmStartMotor, SolveMotor};
+const m3JointKind m3_motorJointKind = {PrepareMotor, WarmStartMotor, SolveMotor, NULL};

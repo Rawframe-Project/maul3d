@@ -68,27 +68,48 @@ static m3JointRow ConeRow(const m3JointFrames* f, float* angle)
     return m3TurnRow(m3MulSV3(-1.0f, n));
 }
 
+enum
+{
+    k_twist, // the places of the rows among those kept
+    k_cone
+};
+
+static void KeepSpherical(m3JointConstraint* c, const m3JointPose* pose, const m3JointBodies* b)
+{
+    m3JointKept* kept = &c->kept;
+    kept->point = m3PointBlockOf(pose->armA, pose->armB, b);
+    if ((c->flags & ROTATION_ROWS) == 0)
+    {
+        return;
+    }
+    kept->frames = m3PoseFrames(c, pose);
+    if ((c->flags & M3_JOINT_LIMIT) != 0)
+    {
+        kept->rows[k_twist] = TwistRow(&kept->frames, &kept->values[k_twist]);
+        kept->masses[k_twist] = m3RowMass(&kept->rows[k_twist], b);
+    }
+    if ((c->flags & M3_JOINT_CONE) != 0)
+    {
+        kept->rows[k_cone] = ConeRow(&kept->frames, &kept->values[k_cone]);
+        kept->masses[k_cone] = m3RowMass(&kept->rows[k_cone], b);
+    }
+}
+
 static void WarmStartSpherical(const m3JointConstraint* c, const m3JointPose* pose,
                                m3JointBodies* b)
 {
-    if ((c->flags & ROTATION_ROWS) != 0)
+    const m3JointKept* kept = &c->kept;
+    if ((c->flags & M3_JOINT_SPRING) != 0)
     {
-        m3JointFrames f = m3PoseFrames(c, pose);
-        float angle;
-        if ((c->flags & M3_JOINT_SPRING) != 0)
-        {
-            m3PushTurn(b, c->springImpulse);
-        }
-        if ((c->flags & M3_JOINT_LIMIT) != 0)
-        {
-            m3JointRow twist = TwistRow(&f, &angle);
-            m3WarmStartLimits(&twist, c->limitImpulse.x, c->limitImpulse.y, b);
-        }
-        if ((c->flags & M3_JOINT_CONE) != 0)
-        {
-            m3JointRow cone = ConeRow(&f, &angle);
-            m3PushRow(&cone, b, c->limitImpulse.z);
-        }
+        m3PushTurn(b, c->springImpulse);
+    }
+    if ((c->flags & M3_JOINT_LIMIT) != 0)
+    {
+        m3WarmStartLimits(&kept->rows[k_twist], c->limitImpulse.x, c->limitImpulse.y, b);
+    }
+    if ((c->flags & M3_JOINT_CONE) != 0)
+    {
+        m3PushRow(&kept->rows[k_cone], b, c->limitImpulse.z);
     }
     m3PushPoint(pose->armA, pose->armB, b, c->impulse);
 }
@@ -96,32 +117,30 @@ static void WarmStartSpherical(const m3JointConstraint* c, const m3JointPose* po
 static void SolveSpherical(m3JointConstraint* c, const m3JointPose* pose, m3JointBodies* b,
                            const m3JointPass* pass)
 {
-    if ((c->flags & ROTATION_ROWS) != 0)
+    const m3JointKept* kept = &c->kept;
+    if ((c->flags & M3_JOINT_SPRING) != 0)
     {
-        m3JointFrames f = m3PoseFrames(c, pose);
-        if ((c->flags & M3_JOINT_SPRING) != 0)
-        {
-            m3RowDrive unit = m3SpringDrive(c->springSoft, 1.0f);
-            m3Vec3 bias = m3BlockBias(unit, m3RotationError(&f, c->targetQ));
-            m3SolveTurnBlock(b, bias, unit, &c->springImpulse, M3_ROW_FREE);
-        }
-        if ((c->flags & M3_JOINT_LIMIT) != 0)
-        {
-            float angle;
-            m3JointRow twist = TwistRow(&f, &angle);
-            m3SolveLimits(&twist, angle, c->lowerLimit, c->upperLimit, c->softness,
-                          &c->limitImpulse.x, &c->limitImpulse.y, b, pass);
-        }
-        if ((c->flags & M3_JOINT_CONE) != 0)
-        {
-            float angle;
-            m3JointRow cone = ConeRow(&f, &angle);
-            m3RowDrive drive =
-                m3LimitDrive(c->softness, c->coneAngle - angle, pass->invH, pass->biased);
-            m3SolveRow(&cone, b, drive, &c->limitImpulse.z, 0.0f, M3_ROW_FREE);
-        }
+        m3RowDrive unit = m3SpringDrive(c->springSoft, 1.0f);
+        m3Vec3 bias = m3BlockBias(unit, m3RotationError(&kept->frames, c->targetQ));
+        m3SolveTurnBlock(b, bias, unit, &c->springImpulse, M3_ROW_FREE);
     }
-    m3SolveJointPoint(c, pose, b, pass);
+    if ((c->flags & M3_JOINT_LIMIT) != 0)
+    {
+        m3SolveLimits(&kept->rows[k_twist], kept->masses[k_twist], kept->values[k_twist],
+                      c->lowerLimit, c->upperLimit, c->softness, &c->limitImpulse.x,
+                      &c->limitImpulse.y, b, pass);
+    }
+    if ((c->flags & M3_JOINT_CONE) != 0)
+    {
+        m3RowDrive drive = m3LimitDrive(c->softness, c->coneAngle - kept->values[k_cone],
+                                        pass->invH, pass->biased);
+        m3SolveRowOfMass(&kept->rows[k_cone], kept->masses[k_cone], b, drive, &c->limitImpulse.z,
+                         0.0f, M3_ROW_FREE);
+    }
+    m3RowDrive unit = m3HeldDrive(c->softness, 1.0f, pass->biased);
+    m3SolvePointBlockOf(&kept->point, pose->armA, pose->armB, b, m3BlockBias(unit, pose->gap), unit,
+                        &c->impulse, M3_ROW_FREE);
 }
 
-const m3JointKind m3_sphericalJointKind = {PrepareSpherical, WarmStartSpherical, SolveSpherical};
+const m3JointKind m3_sphericalJointKind = {PrepareSpherical, WarmStartSpherical, SolveSpherical,
+                                           KeepSpherical};

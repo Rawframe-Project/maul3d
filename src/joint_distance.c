@@ -56,8 +56,8 @@ static void SolveDistance(m3JointConstraint* c, const m3JointPose* pose, m3Joint
         m3RowDrive drive = m3SpringDrive(c->springSoft, length - c->restLength);
         m3SolveRow(&row, b, drive, &c->springImpulse.x, -M3_ROW_FREE, M3_ROW_FREE);
     }
-    m3SolveLimits(&row, length, c->lowerLimit, c->upperLimit, c->softness, &c->limitImpulse.x,
-                  &c->limitImpulse.y, b, pass);
+    m3SolveLimits(&row, m3RowMass(&row, b), length, c->lowerLimit, c->upperLimit, c->softness,
+                  &c->limitImpulse.x, &c->limitImpulse.y, b, pass);
 }
 
-const m3JointKind m3_distanceJointKind = {PrepareDistance, WarmStartDistance, SolveDistance};
+const m3JointKind m3_distanceJointKind = {PrepareDistance, WarmStartDistance, SolveDistance, NULL};

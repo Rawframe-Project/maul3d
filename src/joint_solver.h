@@ -19,6 +19,42 @@
 #define M3_JOINT_STEER  4u // wheel: steering drive enabled
 #define M3_JOINT_SPRING 8u // drive spring enabled
 
+// The joint where the substep has taken it.
+typedef struct m3JointPose
+{
+    m3Vec3 armA; // arms turned by each body's rotation since the step began
+    m3Vec3 armB;
+    m3Vec3 gap;   // anchor B minus anchor A
+    m3Vec3 moveA; // how far each center of mass moved since the step began
+    m3Vec3 moveB;
+    m3Quat turnA; // each body's rotation since the step began
+    m3Quat turnB;
+} m3JointPose;
+
+// The joint frames now and B's frame relative to A's, taken in the
+// hemisphere where its scalar part is not negative.
+typedef struct m3JointFrames
+{
+    m3Quat a;
+    m3Quat b;
+    m3Quat rel;
+} m3JointFrames;
+
+// What the passes of one pose share. A substep's last pass and the next one's
+// first two find the bodies where the positions left them, so the pose, and
+// what a kind works out from it (its keep), is made once for the three.
+typedef struct m3JointKept
+{
+    bool stands; // made, and the bodies have not moved since
+    m3JointPose pose;
+    m3JointFrames frames;
+    m3JointRow rows[2]; // of drives and limits, solved alone, with
+    float values[2];    // the angle or travel along each
+    float masses[2];    // and its mass
+    m3Mat3 point;       // ball: the point block's inverse mass
+    m3RowBlock block;   // the others: what is solved as one
+} m3JointKept;
+
 // A joint as the solver sees it for one step. The accumulated impulses
 // live in the five stored slots, loaded and stored whole; what each slot
 // component means is the kind's (see each joint_<kind>.c), and the
@@ -72,6 +108,7 @@ typedef struct m3JointConstraint
     m3Vec3 limitImpulse;
     m3Vec3 angularImpulse;
     m3Vec3 springImpulse;
+    m3JointKept kept;
 } m3JointConstraint;
 
 // What a kind's prepare receives beyond the common setup.
@@ -84,27 +121,6 @@ typedef struct m3JointFrame
     m3Vec3 rlcA; // world-rotated local centers of mass
     m3Vec3 rlcB;
 } m3JointFrame;
-
-// The joint where the substep has taken it.
-typedef struct m3JointPose
-{
-    m3Vec3 armA; // arms turned by each body's rotation since the step began
-    m3Vec3 armB;
-    m3Vec3 gap;   // anchor B minus anchor A
-    m3Vec3 moveA; // how far each center of mass moved since the step began
-    m3Vec3 moveB;
-    m3Quat turnA; // each body's rotation since the step began
-    m3Quat turnB;
-} m3JointPose;
-
-// The joint frames now and B's frame relative to A's, taken in the
-// hemisphere where its scalar part is not negative.
-typedef struct m3JointFrames
-{
-    m3Quat a;
-    m3Quat b;
-    m3Quat rel;
-} m3JointFrames;
 
 // One solve pass: biased while solving, not while relaxing.
 typedef struct m3JointPass
@@ -122,6 +138,8 @@ typedef struct m3JointKind
     void (*warmStart)(const m3JointConstraint* c, const m3JointPose* pose, m3JointBodies* b);
     void (*solve)(m3JointConstraint* c, const m3JointPose* pose, m3JointBodies* b,
                   const m3JointPass* pass);
+    // Fills c->kept for a new pose, before the other two; or NULL.
+    void (*keep)(m3JointConstraint* c, const m3JointPose* pose, const m3JointBodies* b);
 } m3JointKind;
 
 extern const m3JointKind m3_sphericalJointKind;
@@ -190,15 +208,16 @@ m3Vec3 m3RelativeGradient(const m3JointFrames* f, int32_t k);
 m3Vec3 m3RotationError(const m3JointFrames* f, m3Quat target);
 
 // Both limits of a row whose value is held in [lower, upper]. The upper
-// limit runs the row backward, so both impulses are never negative.
+// limit runs the row backward, so both impulses are never negative. mass is
+// the row's own (m3RowMass).
 // A soft limit's two sides: past a bound the axis is pushed back as a
 // spring of soft, in both passes; inside its range the axis is free, and
 // may cross the bound within the substep.
 void m3SolveSoftLimits(const m3JointRow* row, float value, float lower, float upper,
                        m3Softness soft, float* lowerImpulse, float* upperImpulse, m3JointBodies* b,
                        const m3JointPass* pass);
-void m3SolveLimits(const m3JointRow* row, float value, float lower, float upper, m3Softness soft,
-                   float* lowerImpulse, float* upperImpulse, m3JointBodies* b,
+void m3SolveLimits(const m3JointRow* row, float mass, float value, float lower, float upper,
+                   m3Softness soft, float* lowerImpulse, float* upperImpulse, m3JointBodies* b,
                    const m3JointPass* pass);
 void m3WarmStartLimits(const m3JointRow* row, float lowerImpulse, float upperImpulse,
                        m3JointBodies* b);
@@ -212,8 +231,8 @@ m3Vec3 m3RotationVector(m3Quat q);
 // The drive on one row: a spring toward the target and a motor toward
 // the speed. With both on they share one effort budget, the spring
 // spending what the motor's impulse leaves.
-void m3SolveDrive(const m3JointRow* row, float value, const m3JointConstraint* c, m3JointBodies* b,
-                  const m3JointPass* pass, float* spring, float* motor);
+void m3SolveDrive(const m3JointRow* row, float mass, float value, const m3JointConstraint* c,
+                  m3JointBodies* b, const m3JointPass* pass, float* spring, float* motor);
 
 // The two rows that keep the frame z axes together: the gradients of
 // the relative rotation's x and y parts, which vanish when aligned.
@@ -221,15 +240,11 @@ void m3SolveAlignment(const m3JointFrames* f, m3JointBodies* b, m3Softness soft,
                       float* first, float* second);
 void m3WarmStartAlignment(const m3JointFrames* f, m3JointBodies* b, float first, float second);
 
-// The point pin and count more rows of the same joint, at most three,
-// solved as one block with the pin's drive: rows that share a body far
-// from its center of mass undo each other when solved one at a time.
-void m3SolveJointPointWith(m3JointConstraint* c, const m3JointPose* pose, m3JointBodies* b,
-                           const m3JointPass* pass, const m3JointRow* rows, int32_t count,
-                           const float* bias, float* const* accumulated);
-// The point block that pins the anchors (impulse).
-void m3SolveJointPoint(m3JointConstraint* c, const m3JointPose* pose, m3JointBodies* b,
-                       const m3JointPass* pass);
+// The point pin's three rows, for a block with more rows of the same joint, and
+// their biases and impulses: rows that share a body far from its center of mass
+// undo each other when solved one at a time.
+void m3PinRows(const m3JointPose* pose, m3JointRow* rows);
+void m3PinSlots(m3JointConstraint* c, m3Vec3 bias, float* biases, float** accumulated);
 
 // A component of a vector by index.
 float* m3Component(m3Vec3* v, int32_t k);

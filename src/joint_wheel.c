@@ -35,44 +35,68 @@ static void PrepareWheel(m3World* world, m3JointConstraint* c, const m3JointFram
     }
 }
 
-typedef struct WheelRows
+enum
 {
-    m3JointFrames frames;
-    m3JointRow strut;     // along the suspension slide
-    m3JointRow across[2]; // fore-aft and along the axle
-    m3JointRow spin;      // about the axle
-} WheelRows;
+    k_strut, // along the suspension slide: the places of the rows kept
+    k_spin   // about the axle
+};
 
-static WheelRows BuildRows(const m3JointConstraint* c, const m3JointPose* pose)
+M3_NODISCARD static bool Steers(const m3JointConstraint* c)
 {
-    WheelRows r;
-    r.frames = m3PoseFrames(c, pose);
-    r.strut = m3SlideRow(pose, m3FrameAxis(r.frames.a, 0));
-    r.across[0] = m3SlideRow(pose, m3FrameAxis(r.frames.a, 1));
-    r.across[1] = m3SlideRow(pose, m3FrameAxis(r.frames.a, 2));
-    r.spin = m3TurnRow(m3FrameAxis(r.frames.a, 2));
-    return r;
+    return (c->flags & M3_JOINT_STEER) != 0;
+}
+
+static void KeepWheel(m3JointConstraint* c, const m3JointPose* pose, const m3JointBodies* b)
+{
+    m3JointKept* kept = &c->kept;
+    m3JointFrames f = m3PoseFrames(c, pose);
+    kept->frames = f;
+    m3Vec3 along = m3FrameAxis(f.a, 0);
+    kept->rows[k_strut] = m3SlideRow(pose, along);
+    kept->values[k_strut] = m3Dot3(pose->gap, along);
+    kept->rows[k_spin] = m3TurnRow(m3FrameAxis(f.a, 2));
+    kept->masses[k_strut] = (c->flags & (M3_JOINT_SPRING | M3_JOINT_LIMIT)) != 0
+                                ? m3RowMass(&kept->rows[k_strut], b)
+                                : 0.0f;
+    kept->masses[k_spin] =
+        (c->flags & M3_JOINT_MOTOR) != 0 ? m3RowMass(&kept->rows[k_spin], b) : 0.0f;
+    // The axle's alignment, or with steering its one lock, and the two rows
+    // across the strut, fore-aft and along the axle, share the wheel, solved
+    // as one block: a strut far from the wheel's center couples them almost
+    // fully.
+    m3RowBlock* block = &kept->block;
+    int32_t count = 0;
+    for (int32_t k = Steers(c) ? 1 : 0; k < 2; ++k)
+    {
+        block->rows[count++] = m3TurnRow(m3RelativeGradient(&f, k));
+    }
+    block->rows[count++] = m3SlideRow(pose, m3FrameAxis(f.a, 1));
+    block->rows[count++] = m3SlideRow(pose, m3FrameAxis(f.a, 2));
+    block->count = count;
+    m3FactorRowBlock(block, b);
 }
 
 static void WarmStartWheel(const m3JointConstraint* c, const m3JointPose* pose, m3JointBodies* b)
 {
-    WheelRows r = BuildRows(c, pose);
-    m3PushRow(&r.strut, b, c->springImpulse.x);
-    m3WarmStartLimits(&r.strut, c->limitImpulse.x, c->limitImpulse.y, b);
-    m3PushRow(&r.spin, b, c->perpImpulse.z);
-    if ((c->flags & M3_JOINT_STEER) == 0)
+    (void)pose; // the rows are kept
+    const m3JointKept* kept = &c->kept;
+    const m3JointRow* row = kept->block.rows;
+    m3PushRow(&kept->rows[k_strut], b, c->springImpulse.x);
+    m3WarmStartLimits(&kept->rows[k_strut], c->limitImpulse.x, c->limitImpulse.y, b);
+    m3PushRow(&kept->rows[k_spin], b, c->perpImpulse.z);
+    if (!Steers(c))
     {
-        m3WarmStartAlignment(&r.frames, b, c->perpImpulse.x, c->perpImpulse.y);
+        m3PushRow(row++, b, c->perpImpulse.x);
+        m3PushRow(row++, b, c->perpImpulse.y);
     }
     else
     {
-        m3JointRow lock = m3TurnRow(m3RelativeGradient(&r.frames, 1));
-        m3JointRow steer = m3TurnRow(m3FrameAxis(r.frames.a, 0));
-        m3PushRow(&lock, b, c->perpImpulse.y);
+        m3JointRow steer = m3TurnRow(m3FrameAxis(kept->frames.a, 0));
+        m3PushRow(row++, b, c->perpImpulse.y);
         m3PushRow(&steer, b, c->springImpulse.y);
     }
-    m3PushRow(&r.across[0], b, c->impulse.x);
-    m3PushRow(&r.across[1], b, c->impulse.y);
+    m3PushRow(row, b, c->impulse.x);
+    m3PushRow(row + 1, b, c->impulse.y);
 }
 
 // With steering on: the twist about the strut, 2 atan2(x, w) of the
@@ -91,51 +115,46 @@ static void SolveSteer(m3JointConstraint* c, const m3JointFrames* f, m3JointBodi
 static void SolveWheel(m3JointConstraint* c, const m3JointPose* pose, m3JointBodies* b,
                        const m3JointPass* pass)
 {
-    WheelRows r = BuildRows(c, pose);
-    float travel = m3Dot3(pose->gap, m3FrameAxis(r.frames.a, 0));
+    const m3JointKept* kept = &c->kept;
+    const m3JointFrames* f = &kept->frames;
+    const m3JointRow* strut = &kept->rows[k_strut];
+    float mass = kept->masses[k_strut];
+    float travel = kept->values[k_strut];
     if ((c->flags & M3_JOINT_SPRING) != 0)
     {
-        m3SolveRow(&r.strut, b, m3SpringDrive(c->springSoft, travel - c->target),
-                   &c->springImpulse.x, -M3_ROW_FREE, M3_ROW_FREE);
+        m3SolveRowOfMass(strut, mass, b, m3SpringDrive(c->springSoft, travel - c->target),
+                         &c->springImpulse.x, -M3_ROW_FREE, M3_ROW_FREE);
     }
     if ((c->flags & M3_JOINT_MOTOR) != 0)
     {
         float budget = c->maxMotorEffort * pass->h;
-        m3SolveRow(&r.spin, b, m3RigidDrive(-c->motorSpeed), &c->perpImpulse.z, -budget, budget);
+        m3SolveRowOfMass(&kept->rows[k_spin], kept->masses[k_spin], b, m3RigidDrive(-c->motorSpeed),
+                         &c->perpImpulse.z, -budget, budget);
     }
     if ((c->flags & M3_JOINT_LIMIT) != 0)
     {
-        m3SolveLimits(&r.strut, travel, c->lowerLimit, c->upperLimit, c->softness,
+        m3SolveLimits(strut, mass, travel, c->lowerLimit, c->upperLimit, c->softness,
                       &c->limitImpulse.x, &c->limitImpulse.y, b, pass);
     }
-    // The axle's alignment, or with steering its one lock, and the two rows
-    // across the strut share the wheel, solved as one block: a strut far
-    // from the wheel's center couples them almost fully.
-    bool steering = (c->flags & M3_JOINT_STEER) != 0;
-    if (steering)
+    if (Steers(c))
     {
-        SolveSteer(c, &r.frames, b, pass);
+        SolveSteer(c, f, b, pass);
     }
     m3RowDrive unit = m3HeldDrive(c->softness, 1.0f, pass->biased);
-    m3JointRow rows[4];
     float bias[4];
     float* accumulated[4];
     int32_t count = 0;
-    for (int32_t k = steering ? 1 : 0; k < 2; ++k)
+    for (int32_t k = Steers(c) ? 1 : 0; k < 2; ++k)
     {
-        rows[count] = m3TurnRow(m3RelativeGradient(&r.frames, k));
-        bias[count] = unit.bias * (k == 0 ? r.frames.rel.x : r.frames.rel.y);
-        accumulated[count] = k == 0 ? &c->perpImpulse.x : &c->perpImpulse.y;
-        ++count;
+        bias[count] = unit.bias * (k == 0 ? f->rel.x : f->rel.y);
+        accumulated[count++] = m3Component(&c->perpImpulse, k);
     }
     for (int32_t k = 0; k < 2; ++k)
     {
-        rows[count] = r.across[k];
-        bias[count] = unit.bias * m3Dot3(pose->gap, m3FrameAxis(r.frames.a, 1 + k));
-        accumulated[count] = k == 0 ? &c->impulse.x : &c->impulse.y;
-        ++count;
+        bias[count] = unit.bias * m3Dot3(pose->gap, m3FrameAxis(f->a, 1 + k));
+        accumulated[count++] = m3Component(&c->impulse, k);
     }
-    m3SolveRowBlock(rows, count, b, bias, unit, accumulated);
+    m3SolveFactoredBlock(&kept->block, b, bias, unit, accumulated);
 }
 
-const m3JointKind m3_wheelJointKind = {PrepareWheel, WarmStartWheel, SolveWheel};
+const m3JointKind m3_wheelJointKind = {PrepareWheel, WarmStartWheel, SolveWheel, KeepWheel};

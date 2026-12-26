@@ -69,4 +69,4 @@ static void SolvePulley(m3JointConstraint* c, const m3JointPose* pose, m3JointBo
                M3_ROW_FREE);
 }
 
-const m3JointKind m3_pulleyJointKind = {PreparePulley, WarmStartPulley, SolvePulley};
+const m3JointKind m3_pulleyJointKind = {PreparePulley, WarmStartPulley, SolvePulley, NULL};
