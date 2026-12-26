@@ -55,9 +55,7 @@ static void PrepareCommon(const m3World* world, m3JointConstraint* c, int32_t j,
                           m3JointFrame* frame)
 {
     const m3Joints* joints = &world->joints;
-    // What is kept is written before it is read.
-    memset(c, 0, offsetof(m3JointConstraint, kept));
-    c->kept.stands = false;
+    memset(c, 0, sizeof(*c));
     c->joint = j;
     c->type = joints->jointType[j];
     c->flags = joints->jointFlags[j];
@@ -165,97 +163,6 @@ int32_t m3PrepareJoints(m3World* world, m3JointConstraint* joints, float h)
     return count;
 }
 
-int64_t m3JointOrderScratchBytes(int64_t bodies, int64_t joints)
-{
-    return m3StackBytes(joints, (int64_t)sizeof(int32_t)) + m3StackBytes(joints, 1) +
-           m3StackBytes(bodies, 1);
-}
-
-// The wave of a joint, one past the last of its dynamic bodies' joints before
-// it, and marks the bodies with it.
-static uint8_t NextWave(const m3World* world, const m3JointConstraint* c, uint8_t* next)
-{
-    bool movesA = world->bodies.types[c->bodyA] == (uint8_t)m3_dynamicBody;
-    bool movesB = world->bodies.types[c->bodyB] == (uint8_t)m3_dynamicBody;
-    uint8_t a = movesA ? next[c->bodyA] : 0;
-    uint8_t b = movesB ? next[c->bodyB] : 0;
-    uint8_t wave = a > b ? a : b;
-    uint8_t after = wave < M3_JOINT_WAVES ? (uint8_t)(wave + 1) : wave;
-    if (movesA)
-    {
-        next[c->bodyA] = after;
-    }
-    if (movesB)
-    {
-        next[c->bodyB] = after;
-    }
-    return wave;
-}
-
-// Puts the last waves, while each is too narrow to feed two workers, into the
-// one that runs as one piece in the order of the slots. No joint of an earlier
-// wave comes after one of them that shares a body with it, so every body keeps
-// its order.
-static void FoldNarrowWaves(int32_t sizes[M3_JOINT_WAVES + 1], uint8_t* waves, int32_t count)
-{
-    int32_t cut = M3_JOINT_WAVES;
-    while (cut > 0 && sizes[cut - 1] < M3_JOINT_WAVE_LEAST)
-    {
-        cut -= 1;
-        sizes[M3_JOINT_WAVES] += sizes[cut];
-        sizes[cut] = 0;
-    }
-    for (int32_t i = 0; i < count; ++i)
-    {
-        waves[i] = waves[i] < cut ? waves[i] : M3_JOINT_WAVES;
-    }
-}
-
-bool m3OrderJoints(m3World* world, const m3JointConstraint* joints, int32_t count,
-                   m3JointOrder* out)
-{
-    int32_t bodies = world->bodies.bodyPool.maxIndex;
-    out->at =
-        (int32_t*)m3StackAlloc(&world->scratch, (count > 0 ? count : 1) * (int32_t)sizeof(int32_t));
-    uint8_t* waves = (uint8_t*)m3StackAlloc(&world->scratch, count > 0 ? count : 1);
-    uint8_t* next = (uint8_t*)m3StackAlloc(&world->scratch, bodies > 0 ? bodies : 1);
-    if (out->at == NULL || waves == NULL || next == NULL)
-    {
-        return false;
-    }
-    memset(out->starts, 0, sizeof(out->starts));
-    memset(waves, 0, (size_t)count);
-    if (world->enqueueTask != NULL)
-    {
-        memset(next, 0, (size_t)bodies);
-        for (int32_t i = 0; i < count; ++i)
-        {
-            waves[i] = NextWave(world, &joints[i], next);
-        }
-    }
-    int32_t sizes[M3_JOINT_WAVES + 1] = {0};
-    for (int32_t i = 0; i < count; ++i)
-    {
-        sizes[waves[i]] += 1;
-    }
-    if (world->enqueueTask != NULL)
-    {
-        FoldNarrowWaves(sizes, waves, count);
-    }
-    int32_t place[M3_JOINT_WAVES + 1];
-    for (int32_t w = 0; w <= M3_JOINT_WAVES; ++w)
-    {
-        place[w] = out->starts[w];
-        out->starts[w + 1] = out->starts[w] + sizes[w];
-    }
-    for (int32_t i = 0; i < count; ++i)
-    {
-        out->at[place[waves[i]]] = i;
-        place[waves[i]] += 1;
-    }
-    return true;
-}
-
 static m3JointBodies LoadBodies(const m3World* world, const m3JointConstraint* c)
 {
     m3JointBodies b = {world->bodies.linearVelocities[c->bodyA],
@@ -305,7 +212,7 @@ M3_NODISCARD static bool PoseStands(const m3JointConstraint* c, const m3Vec3* de
 {
     m3JointPose now = CurrentPose(c, deltaPos, deltaRot);
     const void* there = &now;
-    const void* kept = &c->kept.pose;
+    const void* kept = &c->kept->pose;
     return memcmp(there, kept, sizeof(now)) == 0;
 }
 #endif
@@ -314,48 +221,39 @@ M3_NODISCARD static bool PoseStands(const m3JointConstraint* c, const m3Vec3* de
 static void KeepPose(m3JointConstraint* c, const m3JointBodies* b, const m3Vec3* deltaPos,
                      const m3Quat* deltaRot)
 {
-    if (c->kept.stands)
+    if (c->kept->stands)
     {
 #if !defined(NDEBUG)
         M3_ASSERT(PoseStands(c, deltaPos, deltaRot));
 #endif
         return;
     }
-    c->kept.pose = CurrentPose(c, deltaPos, deltaRot);
+    c->kept->pose = CurrentPose(c, deltaPos, deltaRot);
     if (s_kinds[c->type]->keep != NULL)
     {
-        s_kinds[c->type]->keep(c, &c->kept.pose, b);
+        s_kinds[c->type]->keep(c, &c->kept->pose, b);
     }
-    c->kept.stands = true;
+    c->kept->stands = true;
 }
 
-void m3WarmStartJoints(m3World* world, m3JointConstraint* joints, const int32_t* at, int32_t begin,
-                       int32_t end, const m3Vec3* deltaPos, const m3Quat* deltaRot)
+void m3WarmStartJoint(m3World* world, m3JointConstraint* c, const m3Vec3* deltaPos,
+                      const m3Quat* deltaRot)
 {
-    for (int32_t i = begin; i < end; ++i)
-    {
-        m3JointConstraint* c = &joints[at[i]];
-        m3JointBodies b = LoadBodies(world, c);
-        KeepPose(c, &b, deltaPos, deltaRot);
-        s_kinds[c->type]->warmStart(c, &c->kept.pose, &b);
-        StoreBodies(world, c, &b);
-    }
+    m3JointBodies b = LoadBodies(world, c);
+    KeepPose(c, &b, deltaPos, deltaRot);
+    s_kinds[c->type]->warmStart(c, &c->kept->pose, &b);
+    StoreBodies(world, c, &b);
 }
 
-void m3SolveJoints(m3World* world, m3JointConstraint* joints, const int32_t* at, int32_t begin,
-                   int32_t end, const m3Vec3* deltaPos, const m3Quat* deltaRot,
-                   const m3JointPass* pass)
+void m3SolveJoint(m3World* world, m3JointConstraint* c, const m3Vec3* deltaPos,
+                  const m3Quat* deltaRot, const m3JointPass* pass)
 {
-    for (int32_t i = begin; i < end; ++i)
-    {
-        m3JointConstraint* c = &joints[at[i]];
-        m3JointBodies b = LoadBodies(world, c);
-        // The bodies have moved since the biased pass.
-        c->kept.stands = c->kept.stands && pass->biased;
-        KeepPose(c, &b, deltaPos, deltaRot);
-        s_kinds[c->type]->solve(c, &c->kept.pose, &b, pass);
-        StoreBodies(world, c, &b);
-    }
+    m3JointBodies b = LoadBodies(world, c);
+    // The bodies have moved since the biased pass.
+    c->kept->stands = c->kept->stands && pass->biased;
+    KeepPose(c, &b, deltaPos, deltaRot);
+    s_kinds[c->type]->solve(c, &c->kept->pose, &b, pass);
+    StoreBodies(world, c, &b);
 }
 
 void m3StoreJointImpulses(m3World* world, m3JointConstraint* joints, int32_t count)

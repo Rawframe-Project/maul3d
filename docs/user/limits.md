@@ -164,13 +164,13 @@ at those capacities, so stepping never allocates.
 `persistentBytes`), and a world whose scratch would pass 2 GiB, or that
 the allocator refuses, is not created (`m3_errorCapacity`).
 
-As a guide for budgets, here is what release 1.14.1 takes on a 64-bit
-target. The figures were measured on x86-64 Linux with a clang-20
-build, by creating worlds whose capacities differ by a known count and
-comparing their `m3World_GetMemoryUsage`. Such a world takes about
+As a guide for budgets, here is what a world takes on a 64-bit target.
+The figures were measured on x86-64 Linux with a clang-20 build, by
+creating worlds whose capacities differ by a known count and comparing
+their `m3World_GetMemoryUsage`. Such a world takes about
 
 ```text
-936 * pairCapacity + 127 * bodyCapacity + 4 * shapeCapacity + 1845 * jointCapacity + 57 KiB
+936 * pairCapacity + 127 * bodyCapacity + 4 * shapeCapacity + 1861 * jointCapacity + 57 KiB
 ```
 
 bytes of scratch, and each pair also keeps 708 bytes of persistent

@@ -8,11 +8,7 @@
 #define MAUL3D_SRC_CONTACT_KERNEL_H
 
 #include "contact_constraint.h"
-
-// Lane width is a layout constant, never a semantics knob: every lane
-// runs the scalar rows' exact IEEE sequence, so how constraints are
-// packed into lanes cannot move a bit.
-#define M3_LANES 8
+#include "lanes.h"
 
 // One contact point of every lane. A lane whose constraint has fewer
 // points carries zeros here and an inactive mask.

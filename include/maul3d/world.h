@@ -178,8 +178,8 @@ extern "C"
     /// cookie, its version and the rest of its fields. A def whose step
     /// scratch, sized at its capacities, would pass 2 GiB is refused before
     /// anything is allocated; when the allocator refuses, nothing is left
-    /// allocated. The world takes the scratch a step needs here, about 918
-    /// bytes per pair of pairCapacity, 126 per body and 416 per joint on a
+    /// allocated. The world takes the scratch a step needs here, about 936
+    /// bytes per pair of pairCapacity, 127 per body and 1,861 per joint on a
     /// 64-bit target (m3MemoryUsage.scratchCapacity), so no step asks the
     /// allocator. *worldOut is null on any failure. No world exists yet, so
     /// no refusal counts misuse.

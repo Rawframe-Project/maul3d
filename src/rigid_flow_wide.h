@@ -7,11 +7,13 @@
 #ifndef MAUL3D_SRC_RIGID_FLOW_WIDE_H
 #define MAUL3D_SRC_RIGID_FLOW_WIDE_H
 
+#include "lanes.h"
+
 #include "maul3d/core_math.h"
 
 #include <stdint.h>
 
-#define M3_TURN_LANES 8
+#define M3_TURN_LANES M3_LANES
 
 // Quaternions are x, y, z, w; a vector and the moments x, y, z.
 typedef struct m3TurnBlock

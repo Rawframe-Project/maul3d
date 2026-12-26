@@ -23,7 +23,7 @@ static void PrepareRevolute(m3World* world, m3JointConstraint* c, const m3JointF
 
 static void KeepRevolute(m3JointConstraint* c, const m3JointPose* pose, const m3JointBodies* b)
 {
-    m3JointKept* kept = &c->kept;
+    m3JointKept* kept = c->kept;
     m3JointFrames f = m3PoseFrames(c, pose);
     kept->frames = f;
     kept->rows[0] = m3TurnRow(m3FrameAxis(f.a, 2));
@@ -40,7 +40,7 @@ static void KeepRevolute(m3JointConstraint* c, const m3JointPose* pose, const m3
 
 static void WarmStartRevolute(const m3JointConstraint* c, const m3JointPose* pose, m3JointBodies* b)
 {
-    const m3JointKept* kept = &c->kept;
+    const m3JointKept* kept = c->kept;
     const m3JointRow* spin = &kept->rows[0];
     m3PushRow(spin, b, c->springImpulse.x + c->perpImpulse.z);
     m3WarmStartLimits(spin, c->limitImpulse.x, c->limitImpulse.y, b);
@@ -52,7 +52,7 @@ static void WarmStartRevolute(const m3JointConstraint* c, const m3JointPose* pos
 static void SolveRevolute(m3JointConstraint* c, const m3JointPose* pose, m3JointBodies* b,
                           const m3JointPass* pass)
 {
-    const m3JointKept* kept = &c->kept;
+    const m3JointKept* kept = c->kept;
     const m3JointRow* spin = &kept->rows[0];
     float mass = kept->masses[0];
     float angle = kept->values[0];
