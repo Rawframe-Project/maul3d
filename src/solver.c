@@ -156,22 +156,23 @@ typedef struct m3StepScratch
     float invH;
 } m3StepScratch;
 
-// Copies the previous pairs and manifolds aside before the pair scan
-// overwrites them; the warm-start carry and the event walk read the copy.
-// The buffers belong to the world, so this never allocates.
+// Puts the previous pairs, manifolds and tests aside before the pair scan writes
+// new ones: the two sets of arrays change places, so nothing is copied. The
+// warm-start carry and the event walk read what was put aside; the scan and the
+// contact update write every entry anew that the step then reads.
 static int32_t StashPairs(m3World* world)
 {
-    int32_t oldCount = world->contacts.pairCount;
-    if (oldCount > 0)
-    {
-        memcpy(world->contacts.stashPairKeys, world->contacts.pairKeys,
-               (size_t)oldCount * sizeof(uint64_t));
-        memcpy(world->contacts.stashManifolds, world->contacts.manifolds,
-               (size_t)oldCount * sizeof(m3Manifold));
-        memcpy(world->contacts.stashTests, world->contacts.tests,
-               (size_t)oldCount * sizeof(m3FullTest));
-    }
-    return oldCount;
+    m3Contacts* contacts = &world->contacts;
+    uint64_t* keys = contacts->pairKeys;
+    m3Manifold* manifolds = contacts->manifolds;
+    m3FullTest* tests = contacts->tests;
+    contacts->pairKeys = contacts->stashPairKeys;
+    contacts->manifolds = contacts->stashManifolds;
+    contacts->tests = contacts->stashTests;
+    contacts->stashPairKeys = keys;
+    contacts->stashManifolds = manifolds;
+    contacts->stashTests = tests;
+    return contacts->pairCount;
 }
 
 // Empties the step's event streams and emits the contact changes.
