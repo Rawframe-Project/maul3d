@@ -141,6 +141,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/raycast.c
     src/replay.c
     src/rigid_flow.c
+    src/rigid_flow_wide.c
     src/shape.c
     src/shape_bounds.c
     src/shape_cast.c

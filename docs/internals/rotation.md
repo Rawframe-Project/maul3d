@@ -22,6 +22,8 @@ q' = normalize(q + (a.x q.w + a.y q.z - a.z q.y,
                     -(a.x q.x + a.y q.y + a.z q.z)))
 ```
 
+The step turns free bodies eight at a time (`src/rigid_flow_wide.c`), those of equal moments apart from the others. Every operation below is done in the same order in each lane, so a body gets the same bits as by itself. A body that turns more than about a quarter turn in a substep, or whose residual turns take more than one piece, is turned by itself.
+
 The spin is never re-derived from the pose. Contact and joint impulses act on w in the solve before the flow and in the relax pass after it. Angular damping stays in the velocity integration, as the implicit factor `w = (1 / (1 + h c)) w`, so the flow runs on the damped spin.
 
 The solver's accumulated rotation takes the turn the pose made: `deltaRot = normalize((q' * conj(q)) * deltaRot)`.
