@@ -7,6 +7,86 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.14.1](https://github.com/Rawframe-Project/maul3d/compare/v1.14.0...v1.14.1) (2026-12-26)
+
+A step is faster on one thread, and on several if your workers spin for a moment
+between tasks, on x86 and on a Mac. On eight such threads of a PC 160 ragdolls now take
+about as long as in
+[Jolt](https://github.com/Rawframe-Project/maul3d/blob/main/docs/internals/performance.md);
+on one thread, and on a Mac, they are still behind, as are 10,000 boxes everywhere. The
+release also fixes a body that turned faster and faster by itself.
+
+**Snapshots of 1.14.0 are refused** with `m3_errorVersion`, and so is the snapshot
+inside a replay container of 1.14.0, which itself still opens: record them anew.
+Programs built with 1.14.0's headers keep working. Results change only where a touching
+body loses its rolling resistance.
+
+A step's time as a multiple of Jolt's in the same run, 1.14.0 and 1.14.1:
+
+| Scene | Threads | x86, 1.14.0 | 1.14.1 | Mac, 1.14.0 | 1.14.1 |
+|---|---|---|---|---|---|
+| pyramid of 1,240 boxes | 1 | 0.87 | 0.79 | 1.12 | 1.00 |
+| | 8 | 0.68 | 0.62 | 0.98 | 0.74 |
+| 10,000 boxes that fall asleep | 1 | 1.97 | 1.73 | 1.92 | 1.72 |
+| | 8 | 2.78 | 1.77 | 3.10 | 2.26 |
+| 160 ragdolls | 1 | 2.23 | 1.69 | 2.16 | 1.68 |
+| | 8 | 1.12 | 1.01 | 1.52 | 1.22 |
+| 100 vehicles | 1 | 0.69 | 0.45 | 0.53 | 0.35 |
+| | 8 | 0.50 | 0.35 | 0.50 | 0.34 |
+
+The middle of three rounds; on x86 that is so for the pyramid, the boxes and the ragdolls
+on eight threads, and the others are the mean of two, taken while other programs kept
+about four of the PC's 32 CPUs busy. The performance page has that busier run.
+
+### Fixed
+
+- **A body no longer turns by itself once its floor has lost its rolling resistance.**
+  A ball that lay still spun at 11 rad/s four seconds after
+  `m3Shape_SetRollingResistance` set it to 0, and at 40 if the friction went to 0 with
+  it. A ball that rolled from painted cells with resistance onto cells without did the
+  same.
+  ([#652](https://github.com/Rawframe-Project/maul3d/pull/652),
+  [#651](https://github.com/Rawframe-Project/maul3d/issues/651))
+
+### Faster
+
+- **More of a step runs on your workers:** the search for pairs, the preparation of
+  the contacts, where the bodies begin, which moved fast, and their bounds.
+  ([#643](https://github.com/Rawframe-Project/maul3d/pull/643),
+  [#646](https://github.com/Rawframe-Project/maul3d/pull/646),
+  [#466](https://github.com/Rawframe-Project/maul3d/issues/466))
+- **Free bodies turn eight at a time,** which takes most from vehicles and ragdolls.
+  ([#647](https://github.com/Rawframe-Project/maul3d/pull/647))
+- **Joints share their setup between the passes that find the bodies at the same
+  place.** ([#649](https://github.com/Rawframe-Project/maul3d/pull/649),
+  [#465](https://github.com/Rawframe-Project/maul3d/issues/465))
+- **The tree of the shapes is built by splitting and not by sorting.**
+  ([#648](https://github.com/Rawframe-Project/maul3d/pull/648))
+
+### For hosts with their own workers
+
+- **A step hands over up to twelve tasks, where it was five.** It waits for each before
+  it hands over the next, so one is pending at any time, as before, and a small limit
+  on pending tasks is enough.
+- **A pool that wakes a thread for each task gains less.** On Jolt's own pool at eight
+  threads of the PC the 10,000 boxes went from 3.9 to 3.3 ms, and the ragdolls and the
+  pyramid take about as long as before: 3.0 and 2.6 ms, where Jolt takes 1.7 and 2.5.
+  Workers that spin take 2.0, 1.6 and 1.5 ms for the three.
+
+### Known
+
+- **A journal tape of 1.14.0 replays without a refusal.** It ends on other bits if a
+  touching body loses its rolling resistance in it; every other tape replays as it was.
+  A tape does not say which solver recorded it
+  ([#654](https://github.com/Rawframe-Project/maul3d/issues/654)).
+- The entries under Known of 1.14.0 still hold.
+
+### Cost
+
+- A joint of `jointCapacity` takes 1,845 bytes of the step's scratch instead of 593:
+  78 KiB more for the default 64 joints.
+  ([limits](https://github.com/Rawframe-Project/maul3d/blob/main/docs/user/limits.md))
+
 ## [1.14.0](https://github.com/Rawframe-Project/maul3d/compare/v1.13.1...v1.14.0) (2026-12-26)
 
 A column of boxes now stands by itself. Ten boxes of 10 cm fell over within a
