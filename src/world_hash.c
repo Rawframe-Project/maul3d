@@ -14,6 +14,7 @@
 #include "world_internal.h"
 
 #include <stddef.h>
+#include <string.h>
 
 static uint64_t HashWorldHeader(const m3World* world, uint64_t h)
 {
@@ -665,30 +666,41 @@ static uint64_t HashJoints(const m3World* world, uint64_t h)
     return h;
 }
 
+// The rows of one of the water's arrays. One of a slot without a volume counts
+// as the zeros a destroy leaves, whatever a snapshot has brought there.
+static uint64_t HashWaterRows(const m3World* world, uint64_t h, const void* rows, size_t size)
+{
+    uint8_t held[M3_MAX_WATER_VOLUMES * sizeof(m3Pos3)] = {0};
+    for (size_t k = 0; k < M3_MAX_WATER_VOLUMES; ++k)
+    {
+        if (world->water.waterPool.alive[k] != 0)
+        {
+            memcpy(held + k * size, (const uint8_t*)rows + k * size, size);
+        }
+    }
+    return m3Hash64(h, held, M3_MAX_WATER_VOLUMES * (int64_t)size);
+}
+
 static uint64_t HashWater(const m3World* world, uint64_t h)
 {
     // Water volumes: folded ONLY while any volume is alive
     // (the off-default law, in its own block); the pool identity
     // rides along so a destroyed-and-recreated volume moves bits.
+    const m3WaterVolumes* water = &world->water;
+    int32_t alive = 0;
+    for (int32_t k = 0; k < water->waterPool.maxIndex; ++k)
     {
-        int32_t waterAlive = 0;
-        for (int32_t k = 0; k < world->water.waterPool.maxIndex; ++k)
-        {
-            waterAlive += world->water.waterPool.alive[k];
-        }
-        if (waterAlive > 0)
-        {
-            h = m3Hash64(h, world->water.waterLo, M3_MAX_WATER_VOLUMES * (int64_t)sizeof(m3Pos3));
-            h = m3Hash64(h, world->water.waterHi, M3_MAX_WATER_VOLUMES * (int64_t)sizeof(m3Pos3));
-            h = m3Hash64(h, world->water.waterDensity,
-                         M3_MAX_WATER_VOLUMES * (int64_t)sizeof(float));
-            h = m3Hash64(h, world->water.waterLinDrag,
-                         M3_MAX_WATER_VOLUMES * (int64_t)sizeof(float));
-            h = m3Hash64(h, world->water.waterAngDrag,
-                         M3_MAX_WATER_VOLUMES * (int64_t)sizeof(float));
-            h = m3Hash64(h, world->water.waterFlow, M3_MAX_WATER_VOLUMES * (int64_t)sizeof(m3Vec3));
-            h = m3Hash64(h, world->water.waterPool.alive, M3_MAX_WATER_VOLUMES);
-        }
+        alive += water->waterPool.alive[k];
+    }
+    if (alive > 0)
+    {
+        h = HashWaterRows(world, h, water->waterLo, sizeof(m3Pos3));
+        h = HashWaterRows(world, h, water->waterHi, sizeof(m3Pos3));
+        h = HashWaterRows(world, h, water->waterDensity, sizeof(float));
+        h = HashWaterRows(world, h, water->waterLinDrag, sizeof(float));
+        h = HashWaterRows(world, h, water->waterAngDrag, sizeof(float));
+        h = HashWaterRows(world, h, water->waterFlow, sizeof(m3Vec3));
+        h = m3Hash64(h, water->waterPool.alive, M3_MAX_WATER_VOLUMES);
     }
     return h;
 }
