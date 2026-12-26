@@ -14,10 +14,35 @@
 #include <float.h>
 #include <math.h>
 
-// The mover list: awake dynamics and kinematics in ascending slot order,
-// the bodies the substep loops touch. Kinematic targets turn into the
-// velocities that land them this step. Returns the mover count.
-int32_t m3BuildMovers(m3World* world, int32_t* movers, float dt)
+void m3TurnTargets(m3World* world, float dt)
+{
+    float servoInvDt = 1.0f / dt;
+    m3Bodies* bodies = &world->bodies;
+    for (int32_t i = 0; i < bodies->bodyPool.maxIndex; ++i)
+    {
+        if (bodies->bodyPool.alive[i] == 0 || bodies->bodyEnabled[i] == 0 ||
+            bodies->types[i] != (uint8_t)m3_kinematicBody || bodies->bodyHasTarget[i] == 0)
+        {
+            continue;
+        }
+        const m3Transform* now = &bodies->transforms[i];
+        const m3Transform* want = &bodies->bodyTarget[i];
+        bodies->linearVelocities[i] = (m3Vec3){(float)(want->p.x - now->p.x) * servoInvDt,
+                                               (float)(want->p.y - now->p.y) * servoInvDt,
+                                               (float)(want->p.z - now->p.z) * servoInvDt};
+        m3Quat dq = m3MulQuat(want->q, (m3Quat){-now->q.x, -now->q.y, -now->q.z, now->q.w});
+        if (dq.w < 0.0f)
+        {
+            dq = (m3Quat){-dq.x, -dq.y, -dq.z, -dq.w};
+        }
+        bodies->angularVelocities[i] = m3MulSV3(2.0f * servoInvDt, (m3Vec3){dq.x, dq.y, dq.z});
+        bodies->bodyHasTarget[i] = 0;
+    }
+}
+
+// The mover list: awake dynamics and kinematics in ascending slot order, the
+// bodies the substep loops touch. Returns the mover count.
+int32_t m3BuildMovers(const m3World* world, int32_t* movers)
 {
     int32_t maxBody = world->bodies.bodyPool.maxIndex;
     int32_t moverCount = 0;
@@ -34,28 +59,7 @@ int32_t m3BuildMovers(m3World* world, int32_t* movers, float dt)
             movers[moverCount] = i;
             moverCount += 1;
         }
-        // A kinematic body with a target gets the velocities that land
-        // it there this step, and the target is spent.
-        if (type == (uint8_t)m3_kinematicBody && world->bodies.bodyHasTarget[i] != 0)
-        {
-            float servoInvDt = 1.0f / dt;
-            const m3Transform* now = &world->bodies.transforms[i];
-            const m3Transform* want = &world->bodies.bodyTarget[i];
-            world->bodies.linearVelocities[i] =
-                (m3Vec3){(float)(want->p.x - now->p.x) * servoInvDt,
-                         (float)(want->p.y - now->p.y) * servoInvDt,
-                         (float)(want->p.z - now->p.z) * servoInvDt};
-            m3Quat dq = m3MulQuat(want->q, (m3Quat){-now->q.x, -now->q.y, -now->q.z, now->q.w});
-            if (dq.w < 0.0f)
-            {
-                dq = (m3Quat){-dq.x, -dq.y, -dq.z, -dq.w};
-            }
-            world->bodies.angularVelocities[i] =
-                m3MulSV3(2.0f * servoInvDt, (m3Vec3){dq.x, dq.y, dq.z});
-            world->bodies.bodyHasTarget[i] = 0;
-        }
     }
-
     return moverCount;
 }
 

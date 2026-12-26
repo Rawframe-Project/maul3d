@@ -59,13 +59,13 @@ Queries run on the calling thread in both engines, so they have no row here.
 
 ### On a Mac
 
-Maul3D's time a step over Jolt's on an M5 Pro, the middle of two rounds, 1.14.3 and this code by turns. Both tables above are older than this one: x86 is still to be timed anew.
+Maul3D's time a step over Jolt's on an M5 Pro, the middle of four rounds, 1.14.3 and this code by turns. Both tables above are older than this one: x86 is still to be timed anew.
 
 | Scene | 1 thread, 1.14.3 | now | 8 threads, 1.14.3 | now | Target |
 |---|---|---|---|---|---|
-| `stack` | 0.97 | 0.97 | 0.73 | 0.73 | met |
-| `ragdolls` | 1.25 | 1.27 | 1.11 | 1.14 | not met ([#465](https://github.com/Rawframe-Project/maul3d/issues/465)) |
-| `sleep` | 1.58 | 1.25 | 2.17 | 1.85 | not met ([#466](https://github.com/Rawframe-Project/maul3d/issues/466)) |
+| `stack` | 0.95 | 0.96 | 0.73 | 0.72 | met |
+| `ragdolls` | 1.23 | 1.27 | 1.08 | 1.10 | not met ([#465](https://github.com/Rawframe-Project/maul3d/issues/465)) |
+| `sleep` | 1.60 | 1.27 | 2.15 | 1.83 | not met ([#466](https://github.com/Rawframe-Project/maul3d/issues/466)) |
 | `vehicles` | 0.35 | 0.36 | 0.34 | 0.34 | met |
 
 ## The sanity columns

@@ -153,8 +153,6 @@ static float TurnsAfter(float tilt, double height, int32_t rate)
     return turn;
 }
 
-// Pushing all points alike must not hold a box flat that lands on an edge: it
-// tips as it does in steps of a two thousandth of a second.
 // A small crate that comes down fast has its upper corners within the way of
 // a step as well. It is held by the lower ones: thrown upright or upside down it
 // stays where it fell. Turned by two degrees it may roll over now and then, as it
@@ -242,6 +240,8 @@ static void TestAStackIsCarriedAlong(void)
     CHECK(pairs[0] == pairs[1], "a carried stack pairs no more than one that stands");
 }
 
+// Pushing all points alike must not hold a box flat that lands on an edge: it
+// tips as it does in steps of a two thousandth of a second.
 static void TestAnEdgeLandingTips(void)
 {
     double off = 0.0;
@@ -265,12 +265,12 @@ typedef struct Throw
 
 // Whether a thrown box comes out as if the post were not there, and tells no
 // touch.
-static bool PassesBy(const Throw* t, bool post)
+static bool PassesBy(const Throw* t)
 {
     m3World* with = EmptyWorld(false, 0.0f);
     m3World* without = EmptyWorld(false, 0.0f);
     (void)NewBox(with, m3_staticBody, (m3Pos3){0.0, 0.0, 0.0}, k_upright,
-                 post ? (m3Vec3){0.2f, 1.5f, 0.2f} : (m3Vec3){0.1f, 0.1f, 0.1f});
+                 (m3Vec3){0.2f, 1.5f, 0.2f});
     m3BodyId a = NewBox(with, m3_dynamicBody, t->from, t->turn, t->half);
     m3BodyId b = NewBox(without, m3_dynamicBody, t->from, t->turn, t->half);
     m3Body_SetLinearVelocity(with, a, t->speed);
@@ -293,7 +293,8 @@ static bool PassesBy(const Throw* t, bool post)
 }
 
 // A contact is a plane without an end. One that looks as far ahead as the body
-// goes must not turn aside what only passes.
+// goes must not turn aside what only passes. Past the post's edge at a slant the
+// box comes to the plane of its near side, beside it.
 static void TestWhatMissesIsNotTouched(void)
 {
     uint32_t bits = 1u;
@@ -311,13 +312,17 @@ static void TestWhatMissesIsNotTouched(void)
         t.half = (m3Vec3){size, 0.3f * size, 2.0f * size};
         t.turn =
             Turned((m3Vec3){draws[1] - 0.5f, draws[2] - 0.5f, draws[3] + 0.1f}, 6.28f * draws[4]);
-        t.speed = (m3Vec3){5.0f + 25.0f * draws[5], 0.0f, 0.0f};
         t.spin = (m3Vec3){12.0f * draws[6] - 6.0f, 12.0f * draws[7] - 6.0f, 3.0f};
-        // Its furthest corner goes by three centimeters from the post.
-        float reach = m3Length3(t.half);
-        t.from = (m3Pos3){-4.0, 0.0, (double)(0.2f + 0.03f + reach)};
-        touched += PassesBy(&t, true) ? 0 : 1;
+        // Its furthest corner goes by three centimeters from the post's edge.
+        m3CosSin way = m3ComputeCosSin(0.35f * (float)(k % 4));
+        float speed = 5.0f + 25.0f * draws[5];
+        float past = 0.03f + m3Length3(t.half);
+        t.speed = (m3Vec3){speed * way.c, 0.0f, -speed * way.s};
+        t.from = (m3Pos3){(double)(0.2f + past * way.s - 4.0f * way.c), 0.0,
+                          (double)(0.2f + past * way.c + 4.0f * way.s)};
+        touched += PassesBy(&t) ? 0 : 1;
     }
+    printf("  %d of 100 boxes that pass by a post are touched\n", touched);
     CHECK(touched == 0, "a box that tumbles by a post at 3 cm goes on as if it were not there");
 }
 
@@ -340,6 +345,36 @@ static void TestTouchesAreToldInTime(void)
     }
     CHECK(told == 2, "the first touch is that of both with the floor");
     CHECK(height < 0.005 && height > -0.005, "told in the step that brings them there");
+    m3DestroyWorld(world);
+}
+
+// A plate that is told where to be, step by step, goes there from rest or turns
+// back at once: a crate over it is met by the way it goes in this step and not by
+// the one of the step before.
+static void TestAPlateIsMetByItsNextWay(void)
+{
+    m3World* world = EmptyWorld(false, 0.0f);
+    m3Vec3 half = {0.5f, 0.5f, 0.5f};
+    m3BodyId plate =
+        NewBox(world, m3_kinematicBody, (m3Pos3){0.0, 0.0, 0.0}, k_upright, (m3Vec3){2, 0.1f, 2});
+    m3BodyId crate = NewBox(world, m3_dynamicBody, (m3Pos3){0.0, 0.74, 0.0}, k_upright, half);
+    // Up by 8 cm to 6 cm below it, and down again.
+    (void)m3Body_SetTargetTransform(world, plate, (m3Pos3){0.0, 0.08, 0.0}, k_upright);
+    Steps(world, 1);
+    CHECK(m3World_GetContactEvents(world).beginCount == 0,
+          "a plate that stops short meets nothing");
+    (void)m3Body_SetTargetTransform(world, plate, (m3Pos3){0.0, 0.0, 0.0}, k_upright);
+    Steps(world, 1);
+    CHECK(m3World_GetContactEvents(world).beginCount == 0 &&
+              m3Body_GetLinearVelocity(world, crate).y == 0.0f,
+          "nor does one that turns back");
+    Steps(world, 1);
+    // From rest by 20 cm, 6 cm further than the crate is.
+    (void)m3Body_SetTargetTransform(world, plate, (m3Pos3){0.0, 0.2, 0.0}, k_upright);
+    Steps(world, 1);
+    double gap = m3Body_GetPosition(world, crate).y - 0.5 - 0.3;
+    CHECK(m3World_GetContactEvents(world).beginCount == 1, "one that comes from rest does");
+    CHECK(gap > -0.01, "and takes the crate along in the same step");
     m3DestroyWorld(world);
 }
 
@@ -424,6 +459,7 @@ int main(void)
     TestAnEdgeLandingTips();
     TestWhatMissesIsNotTouched();
     TestTouchesAreToldInTime();
+    TestAPlateIsMetByItsNextWay();
     TestALowFlightTouchesLate();
     TestTheSameBits();
     if (s_failures == 0)

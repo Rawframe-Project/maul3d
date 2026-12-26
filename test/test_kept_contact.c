@@ -382,7 +382,7 @@ static void TestDiceSlideOverSeams(void)
 }
 
 // How far a hull of 64 points, all but a ball, rolls down a slope of three
-// degrees in 15 s from the given start.
+// degrees in 10 s from the given start.
 static double RollsOn(int32_t start)
 {
     m3World* world = EmptyWorld(false, false);
@@ -409,7 +409,7 @@ static double RollsOn(int32_t start)
     m3ShapeId shape;
     CHECK(m3CreateHullShape(world, ball, &sd, points, 64, &shape) == m3_success,
           "the hull is made");
-    Steps(world, 6 * 60);
+    Steps(world, 10 * 60);
     double way = m3Body_GetPosition(world, ball).x;
     m3DestroyWorld(world);
     return way;
@@ -425,7 +425,7 @@ static void TestABallLikeHullRollsOn(void)
         way += RollsOn(start) / 10.0;
     }
     printf("  a hull all but a ball rolls %.1f m on average\n", way);
-    CHECK(way > 3.0, "a hull that is all but a ball goes on rolling for 6 s");
+    CHECK(way > 4.5, "a hull that is all but a ball goes on rolling for 10 s");
 }
 
 static void TestAContactEndsWhereATestEndsIt(void)
