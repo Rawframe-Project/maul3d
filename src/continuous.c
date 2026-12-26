@@ -19,6 +19,7 @@
 #include "further.h"
 #include "manifold.h"
 #include "pair_search.h"
+#include "parallel.h"
 #include "query.h"
 #include "raycast.h"
 #include "shape_state.h"
@@ -787,6 +788,12 @@ static void HoldInFront(Sweeper* sw)
     world->bodies.transforms[body].q = sw->rot0[body];
 }
 
+enum
+{
+    k_deep = 1, // in a static shape further than half its thickness
+    k_fast = 2, // moved further than half its thinnest extent
+};
+
 // Marks the bodies with a solved contact in which one of their shapes lies
 // deeper in a static one than half its own thickness. The middle of a shape
 // that moved less than that can only have got past a face it was so deep
@@ -816,7 +823,7 @@ static void MarkDeepBodies(const m3World* world, const m3ContactPlan* solved, ui
         }
         deep[body] =
             deepest < 0.0f && deepest <= -0.5f * m3ShapeThickness(world, shapes[stillA ? 1 : 0])
-                ? 1
+                ? k_deep
                 : 0;
     }
 }
@@ -837,24 +844,54 @@ static Sweeper MakeSweeper(m3World* world, int32_t body, const m3Pos3* com0, con
     return sw;
 }
 
-void m3SolveContinuousPhase(m3World* world, const m3Pos3* com0, const m3Quat* rot0,
-                            const m3ContactPlan* solved, uint8_t* deep)
+typedef struct FastTask
 {
-    MarkDeepBodies(world, solved, deep);
-    for (int32_t i = 0; i < world->bodies.bodyPool.maxIndex; ++i)
+    m3World* world;
+    const m3Pos3* com0;
+    const m3Quat* rot0;
+    uint8_t* marks;
+} FastTask;
+
+// Marks the dynamic bodies that moved fast. A body reads its own move alone.
+static void FastRange(int32_t begin, int32_t end, void* context)
+{
+    const FastTask* task = (const FastTask*)context;
+    const m3World* world = task->world;
+    for (int32_t i = begin; i < end; ++i)
     {
         if (world->bodies.bodyPool.alive[i] == 0 ||
             world->bodies.types[i] != (uint8_t)m3_dynamicBody)
         {
             continue;
         }
-        Sweeper sw = MakeSweeper(world, i, com0, rot0, solved);
-        bool fast = MovedFast(world, i, &sw.sweep);
-        if (!fast && deep[i] == 0)
+        m3Sweep sweep = RelativeSweep(world, i, task->com0, task->rot0, task->com0[i]);
+        task->marks[i] |= MovedFast(world, i, &sweep) ? k_fast : 0;
+    }
+}
+
+void m3SolveContinuousPhase(m3World* world, const m3Pos3* com0, const m3Quat* rot0,
+                            const m3ContactPlan* solved, uint8_t* marks)
+{
+    MarkDeepBodies(world, solved, marks);
+    int32_t count = world->bodies.bodyPool.maxIndex;
+    FastTask task = {world, com0, rot0, marks};
+    const int32_t least = 512;
+    if (world->enqueueTask != NULL && count > 2 * least)
+    {
+        m3RunTasks(world, FastRange, &task, count, least);
+    }
+    else
+    {
+        FastRange(0, count, &task);
+    }
+    for (int32_t i = 0; i < count; ++i)
+    {
+        if (marks[i] == 0 || world->bodies.types[i] != (uint8_t)m3_dynamicBody)
         {
             continue;
         }
-        for (int32_t s = world->bodies.bodyShapeHead[i]; s != -1 && fast;
+        Sweeper sw = MakeSweeper(world, i, com0, rot0, solved);
+        for (int32_t s = world->bodies.bodyShapeHead[i]; s != -1 && (marks[i] & k_fast) != 0;
              s = world->shapes.shapeNext[s])
         {
             if (world->shapes.shapeSensor[s] == 0) // a fast sensor blocks nothing
