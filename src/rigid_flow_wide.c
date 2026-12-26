@@ -7,98 +7,25 @@
 
 #include "rigid_flow_wide.h"
 
+#include "lanes.h"
 #include "simd.h"
 
 #include <string.h>
 
-typedef struct V3
-{
-    m3f8 x, y, z;
-} V3;
-
-typedef struct Q4
-{
-    m3f8 x, y, z, w;
-} Q4;
-
-static inline V3 LoadV3(const float from[3][M3_TURN_LANES])
-{
-    return (V3){m3F8Load(from[0]), m3F8Load(from[1]), m3F8Load(from[2])};
-}
-
-static inline Q4 LoadQ4(const float from[4][M3_TURN_LANES])
-{
-    return (Q4){m3F8Load(from[0]), m3F8Load(from[1]), m3F8Load(from[2]), m3F8Load(from[3])};
-}
-
-static inline V3 Add3(V3 a, V3 b)
-{
-    return (V3){m3F8Add(a.x, b.x), m3F8Add(a.y, b.y), m3F8Add(a.z, b.z)};
-}
-
-static inline V3 Sub3(V3 a, V3 b)
-{
-    return (V3){m3F8Sub(a.x, b.x), m3F8Sub(a.y, b.y), m3F8Sub(a.z, b.z)};
-}
-
-static inline V3 Scale3(m3f8 s, V3 v)
-{
-    return (V3){m3F8Mul(s, v.x), m3F8Mul(s, v.y), m3F8Mul(s, v.z)};
-}
-
-static inline V3 Cross3(V3 a, V3 b)
-{
-    return (V3){m3F8Sub(m3F8Mul(a.y, b.z), m3F8Mul(a.z, b.y)),
-                m3F8Sub(m3F8Mul(a.z, b.x), m3F8Mul(a.x, b.z)),
-                m3F8Sub(m3F8Mul(a.x, b.y), m3F8Mul(a.y, b.x))};
-}
-
-static inline m3f8 Length3(V3 v)
+static inline m3f8 Length3(m3LaneV3 v)
 {
     return m3F8Sqrt(m3F8Add(m3F8Add(m3F8Mul(v.x, v.x), m3F8Mul(v.y, v.y)), m3F8Mul(v.z, v.z)));
 }
 
-static inline Q4 Conjugate(Q4 q)
-{
-    return (Q4){m3F8Neg(q.x), m3F8Neg(q.y), m3F8Neg(q.z), q.w};
-}
-
-static inline V3 Rotate(Q4 q, V3 v)
-{
-    V3 u = {q.x, q.y, q.z};
-    V3 t = Scale3(m3F8Set1(2.0f), Cross3(u, v));
-    return Add3(Add3(v, Scale3(q.w, t)), Cross3(u, t));
-}
-
-static inline Q4 MulQ4(Q4 a, Q4 b)
-{
-    Q4 q;
-    q.w = m3F8Sub(m3F8Sub(m3F8Sub(m3F8Mul(a.w, b.w), m3F8Mul(a.x, b.x)), m3F8Mul(a.y, b.y)),
-                  m3F8Mul(a.z, b.z));
-    q.x = m3F8Sub(m3F8Add(m3F8Add(m3F8Mul(a.w, b.x), m3F8Mul(a.x, b.w)), m3F8Mul(a.y, b.z)),
-                  m3F8Mul(a.z, b.y));
-    q.y = m3F8Add(m3F8Add(m3F8Sub(m3F8Mul(a.w, b.y), m3F8Mul(a.x, b.z)), m3F8Mul(a.y, b.w)),
-                  m3F8Mul(a.z, b.x));
-    q.z = m3F8Add(m3F8Sub(m3F8Add(m3F8Mul(a.w, b.z), m3F8Mul(a.x, b.y)), m3F8Mul(a.y, b.x)),
-                  m3F8Mul(a.z, b.w));
-    return q;
-}
-
-static inline Q4 SelectQ4(m3f8 mask, Q4 a, Q4 b)
-{
-    return (Q4){m3F8Select(mask, a.x, b.x), m3F8Select(mask, a.y, b.y), m3F8Select(mask, a.z, b.z),
-                m3F8Select(mask, a.w, b.w)};
-}
-
 // A lane whose quaternion is too short to have a direction leaves *good.
-static inline Q4 Normalize(Q4 q, m3f8* good)
+static inline m3LaneQuat Normalize(m3LaneQuat q, m3f8* good)
 {
     m3f8 sum = m3F8Add(m3F8Add(m3F8Mul(q.x, q.x), m3F8Mul(q.y, q.y)), m3F8Mul(q.z, q.z));
     m3f8 length = m3F8Sqrt(m3F8Add(sum, m3F8Mul(q.w, q.w)));
     *good = m3F8And(*good, m3F8GT(length, m3F8Set1(1.0e-6f)));
     m3f8 inverse = m3F8Div(m3F8Set1(1.0f), length);
-    return (Q4){m3F8Mul(inverse, q.x), m3F8Mul(inverse, q.y), m3F8Mul(inverse, q.z),
-                m3F8Mul(inverse, q.w)};
+    return (m3LaneQuat){m3F8Mul(inverse, q.x), m3F8Mul(inverse, q.y), m3F8Mul(inverse, q.z),
+                        m3F8Mul(inverse, q.w)};
 }
 
 // m3ComputeCosSin within an eighth turn to either side, where it folds
@@ -123,25 +50,25 @@ static inline void CosSin(m3f8 angle, m3f8* cosine, m3f8* sine, m3f8* good)
     *sine = m3F8Mul(s, inverse);
 }
 
-static inline Q4 AxisTurn(V3 axis, m3f8 angle, m3f8* good)
+static inline m3LaneQuat AxisTurn(m3LaneV3 axis, m3f8 angle, m3f8* good)
 {
     m3f8 c;
     m3f8 s;
     CosSin(m3F8Mul(m3F8Set1(0.5f), angle), &c, &s, good);
-    return (Q4){m3F8Mul(s, axis.x), m3F8Mul(s, axis.y), m3F8Mul(s, axis.z), c};
+    return (m3LaneQuat){m3F8Mul(s, axis.x), m3F8Mul(s, axis.y), m3F8Mul(s, axis.z), c};
 }
 
 // Residual about one axis: along is the momentum's part along it, and j and k
 // those across it, in cyclic order.
-static inline void Residual(Q4* turn, m3f8 along, m3f8* j, m3f8* k, bool aboutX, m3f8 rate, m3f8 t,
-                            m3f8* good)
+static inline void Residual(m3LaneQuat* turn, m3f8 along, m3f8* j, m3f8* k, bool aboutX, m3f8 rate,
+                            m3f8 t, m3f8* good)
 {
     const m3f8 half = m3F8Set1(0.5f);
     const m3f8 zero = m3F8Zero();
     m3f8 hc;
     m3f8 hs;
     CosSin(m3F8Mul(half, m3F8Mul(m3F8Mul(t, along), rate)), &hc, &hs, good);
-    *turn = MulQ4(*turn, (Q4){aboutX ? hs : zero, zero, aboutX ? zero : hs, hc});
+    *turn = m3LaneMulQuat(*turn, (m3LaneQuat){aboutX ? hs : zero, zero, aboutX ? zero : hs, hc});
     m3f8 c = m3F8Sub(m3F8Mul(hc, hc), m3F8Mul(hs, hs));
     m3f8 s = m3F8Mul(m3F8Mul(m3F8Set1(2.0f), hs), hc);
     m3f8 nj = m3F8Add(m3F8Mul(c, *j), m3F8Mul(s, *k));
@@ -155,7 +82,7 @@ static inline void Residual(Q4* turn, m3f8 along, m3f8* j, m3f8* k, bool aboutX,
 }
 
 // Whether the residual turns take one piece.
-static inline m3f8 InOnePiece(V3 L, m3f8 invMid, m3f8 invMin, m3f8 h)
+static inline m3f8 InOnePiece(m3LaneV3 L, m3f8 invMid, m3f8 invMin, m3f8 h)
 {
     const float reach = 0.25f; // M3_FLOW_PIECE_TURN
     m3f8 reached = m3F8Mul(h, Length3(L));
@@ -170,7 +97,7 @@ static inline m3f8 InOnePiece(V3 L, m3f8 invMid, m3f8 invMin, m3f8 h)
 }
 
 // The bodies of unequal moments.
-static Q4 TurnFree(const m3TurnBlock* block, Q4 q, V3* w, m3f8 h, m3f8* good)
+static m3LaneQuat TurnFree(const m3TurnBlock* block, m3LaneQuat q, m3LaneV3* w, m3f8 h, m3f8* good)
 {
     const m3f8 one = m3F8Set1(1.0f);
     m3f8 largest = m3F8Load(block->moments[0]);
@@ -178,39 +105,40 @@ static Q4 TurnFree(const m3TurnBlock* block, Q4 q, V3* w, m3f8 h, m3f8* good)
     m3f8 least = m3F8Div(m3F8Load(block->moments[2]), largest);
     m3f8 invMid = m3F8Div(one, middle);
     m3f8 invMin = m3F8Div(one, least);
-    Q4 frame = LoadQ4(block->frame);
-    V3 wp = Rotate(Conjugate(Normalize(MulQ4(q, frame), good)), *w);
-    V3 L = {wp.x, m3F8Mul(middle, wp.y), m3F8Mul(least, wp.z)};
+    m3LaneQuat frame = m3LaneLoadQuat(block->frame);
+    m3LaneV3 wp = m3LaneRotate(m3LaneConjugate(Normalize(m3LaneMulQuat(q, frame), good)), *w);
+    m3LaneV3 L = {wp.x, m3F8Mul(middle, wp.y), m3F8Mul(least, wp.z)};
     *good = m3F8And(*good, InOnePiece(L, invMid, invMin, h));
     m3f8 halfStep = m3F8Mul(m3F8Set1(0.5f), h);
-    Q4 turn = {m3F8Zero(), m3F8Zero(), m3F8Zero(), one};
+    m3LaneQuat turn = {m3F8Zero(), m3F8Zero(), m3F8Zero(), one};
     Residual(&turn, L.z, &L.x, &L.y, false, m3F8Sub(invMin, invMid), halfStep, good);
     Residual(&turn, L.x, &L.y, &L.z, true, m3F8Sub(one, invMid), h, good);
     Residual(&turn, L.z, &L.x, &L.y, false, m3F8Sub(invMin, invMid), halfStep, good);
     m3f8 length = Length3(L);
     m3f8 moves = m3F8GT(length, m3F8Zero());
     // A body at rest has no axis: its lane divides by one, and is not used.
-    V3 axis = Scale3(m3F8Div(one, m3F8Select(moves, length, one)), L);
-    Q4 about = AxisTurn(axis, m3F8Mul(m3F8Mul(h, length), invMid), good);
-    turn = SelectQ4(moves, MulQ4(turn, about), turn);
-    Q4 next = Normalize(MulQ4(q, MulQ4(MulQ4(frame, turn), Conjugate(frame))), good);
-    Q4 qp = Normalize(MulQ4(next, frame), good);
-    V3 spin = {L.x, m3F8Div(L.y, middle), m3F8Div(L.z, least)};
-    V3 out = Rotate(qp, spin);
-    V3 miss = Sub3(spin, Rotate(Conjugate(qp), out));
-    *w = Add3(out, Rotate(qp, miss));
+    m3LaneV3 axis = m3LaneScale3(m3F8Div(one, m3F8Select(moves, length, one)), L);
+    m3LaneQuat about = AxisTurn(axis, m3F8Mul(m3F8Mul(h, length), invMid), good);
+    turn = m3LaneSelectQuat(moves, m3LaneMulQuat(turn, about), turn);
+    m3LaneQuat next = Normalize(
+        m3LaneMulQuat(q, m3LaneMulQuat(m3LaneMulQuat(frame, turn), m3LaneConjugate(frame))), good);
+    m3LaneQuat qp = Normalize(m3LaneMulQuat(next, frame), good);
+    m3LaneV3 spin = {L.x, m3F8Div(L.y, middle), m3F8Div(L.z, least)};
+    m3LaneV3 out = m3LaneRotate(qp, spin);
+    m3LaneV3 miss = m3LaneSub3(spin, m3LaneRotate(m3LaneConjugate(qp), out));
+    *w = m3LaneAdd3(out, m3LaneRotate(qp, miss));
     return next;
 }
 
 // The bodies of equal moments, whose spin stays.
-static Q4 TurnRound(Q4 q, V3 w, m3f8 h, m3f8* good)
+static m3LaneQuat TurnRound(m3LaneQuat q, m3LaneV3 w, m3f8 h, m3f8* good)
 {
     const m3f8 one = m3F8Set1(1.0f);
     m3f8 rate = Length3(w);
     m3f8 moves = m3F8GT(rate, m3F8Zero());
-    V3 axis = Scale3(m3F8Div(one, m3F8Select(moves, rate, one)), w);
-    Q4 next = Normalize(MulQ4(AxisTurn(axis, m3F8Mul(h, rate), good), q), good);
-    return SelectQ4(moves, next, q);
+    m3LaneV3 axis = m3LaneScale3(m3F8Div(one, m3F8Select(moves, rate, one)), w);
+    m3LaneQuat next = Normalize(m3LaneMulQuat(AxisTurn(axis, m3F8Mul(h, rate), good), q), good);
+    return m3LaneSelectQuat(moves, next, q);
 }
 
 static inline void Keep(float to[M3_TURN_LANES], m3f8 mask, m3f8 now)
@@ -218,7 +146,7 @@ static inline void Keep(float to[M3_TURN_LANES], m3f8 mask, m3f8 now)
     m3F8Store(to, m3F8Select(mask, now, m3F8Load(to)));
 }
 
-static inline void KeepQ4(float to[4][M3_TURN_LANES], m3f8 mask, Q4 now)
+static inline void KeepQ4(float to[4][M3_TURN_LANES], m3f8 mask, m3LaneQuat now)
 {
     Keep(to[0], mask, now.x);
     Keep(to[1], mask, now.y);
@@ -229,11 +157,13 @@ static inline void KeepQ4(float to[4][M3_TURN_LANES], m3f8 mask, Q4 now)
 uint32_t m3TurnWide(m3TurnBlock* block, float h, bool round)
 {
     m3f8 good = m3F8EQ(m3F8Zero(), m3F8Zero());
-    Q4 q = LoadQ4(block->q);
-    V3 w = LoadV3(block->w);
+    m3LaneQuat q = m3LaneLoadQuat(block->q);
+    m3LaneV3 w = m3LaneLoadV3(block->w);
     m3f8 step = m3F8Set1(h);
-    Q4 next = round ? TurnRound(q, w, step, &good) : TurnFree(block, q, &w, step, &good);
-    Q4 drift = Normalize(MulQ4(MulQ4(next, Conjugate(q)), LoadQ4(block->drift)), &good);
+    m3LaneQuat next = round ? TurnRound(q, w, step, &good) : TurnFree(block, q, &w, step, &good);
+    m3LaneQuat drift = Normalize(
+        m3LaneMulQuat(m3LaneMulQuat(next, m3LaneConjugate(q)), m3LaneLoadQuat(block->drift)),
+        &good);
     KeepQ4(block->q, good, next);
     KeepQ4(block->drift, good, drift);
     Keep(block->w[0], good, w.x);

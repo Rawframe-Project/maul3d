@@ -48,7 +48,7 @@ M3_NODISCARD static bool Steers(const m3JointConstraint* c)
 
 static void KeepWheel(m3JointConstraint* c, const m3JointPose* pose, const m3JointBodies* b)
 {
-    m3JointKept* kept = &c->kept;
+    m3JointKept* kept = c->kept;
     m3JointFrames f = m3PoseFrames(c, pose);
     kept->frames = f;
     m3Vec3 along = m3FrameAxis(f.a, 0);
@@ -79,7 +79,7 @@ static void KeepWheel(m3JointConstraint* c, const m3JointPose* pose, const m3Joi
 static void WarmStartWheel(const m3JointConstraint* c, const m3JointPose* pose, m3JointBodies* b)
 {
     (void)pose; // the rows are kept
-    const m3JointKept* kept = &c->kept;
+    const m3JointKept* kept = c->kept;
     const m3JointRow* row = kept->block.rows;
     m3PushRow(&kept->rows[k_strut], b, c->springImpulse.x);
     m3WarmStartLimits(&kept->rows[k_strut], c->limitImpulse.x, c->limitImpulse.y, b);
@@ -115,7 +115,7 @@ static void SolveSteer(m3JointConstraint* c, const m3JointFrames* f, m3JointBodi
 static void SolveWheel(m3JointConstraint* c, const m3JointPose* pose, m3JointBodies* b,
                        const m3JointPass* pass)
 {
-    const m3JointKept* kept = &c->kept;
+    const m3JointKept* kept = c->kept;
     const m3JointFrames* f = &kept->frames;
     const m3JointRow* strut = &kept->rows[k_strut];
     float mass = kept->masses[k_strut];

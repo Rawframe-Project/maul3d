@@ -7,6 +7,7 @@
 #include "contact_kernel.h"
 #include "contact_seams.h"
 #include "contact_update.h"
+#include "joint_order.h"
 #include "joint_solver.h"
 
 int64_t m3StepScratchBytes(const m3World* world)

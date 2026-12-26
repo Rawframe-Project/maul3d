@@ -76,7 +76,7 @@ enum
 
 static void KeepSpherical(m3JointConstraint* c, const m3JointPose* pose, const m3JointBodies* b)
 {
-    m3JointKept* kept = &c->kept;
+    m3JointKept* kept = c->kept;
     kept->point = m3PointBlockOf(pose->armA, pose->armB, b);
     if ((c->flags & ROTATION_ROWS) == 0)
     {
@@ -98,7 +98,7 @@ static void KeepSpherical(m3JointConstraint* c, const m3JointPose* pose, const m
 static void WarmStartSpherical(const m3JointConstraint* c, const m3JointPose* pose,
                                m3JointBodies* b)
 {
-    const m3JointKept* kept = &c->kept;
+    const m3JointKept* kept = c->kept;
     if ((c->flags & M3_JOINT_SPRING) != 0)
     {
         m3PushTurn(b, c->springImpulse);
@@ -117,7 +117,7 @@ static void WarmStartSpherical(const m3JointConstraint* c, const m3JointPose* po
 static void SolveSpherical(m3JointConstraint* c, const m3JointPose* pose, m3JointBodies* b,
                            const m3JointPass* pass)
 {
-    const m3JointKept* kept = &c->kept;
+    const m3JointKept* kept = c->kept;
     if ((c->flags & M3_JOINT_SPRING) != 0)
     {
         m3RowDrive unit = m3SpringDrive(c->springSoft, 1.0f);

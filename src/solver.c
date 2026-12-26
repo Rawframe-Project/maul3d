@@ -23,6 +23,7 @@
 #include "integrate.h"
 #include "island.h"
 #include "joint.h"
+#include "joint_order.h"
 #include "joint_solver.h"
 #include "journal.h"
 #include "misuse.h"
@@ -356,12 +357,12 @@ static void JointRange(int32_t begin, int32_t end, void* context)
     int32_t from = s->jointOrder.starts[task->wave];
     if (task->pass == k_warmPass)
     {
-        m3WarmStartJoints(world, s->joints, s->jointOrder.at, from + begin, from + end, s->deltaPos,
+        m3WarmStartJoints(world, s->joints, &s->jointOrder, from + begin, from + end, s->deltaPos,
                           s->deltaRot);
         return;
     }
     m3JointPass pass = {task->pass == k_pushPass, s->h, s->invH};
-    m3SolveJoints(world, s->joints, s->jointOrder.at, from + begin, from + end, s->deltaPos,
+    m3SolveJoints(world, s->joints, &s->jointOrder, from + begin, from + end, s->deltaPos,
                   s->deltaRot, &pass);
 }
 
@@ -396,7 +397,7 @@ static void AddPass(SubstepRun* run, int32_t pass)
     AddStage(run, MoverRange, &run->joints[pass][0], run->s->moverCount, 32, false);
     for (int32_t w = 0; w < k_jointStages; ++w)
     {
-        AddStage(run, JointRange, &run->joints[pass][w], starts[w + 1] - starts[w], 4,
+        AddStage(run, JointRange, &run->joints[pass][w], starts[w + 1] - starts[w], 2,
                  w == M3_JOINT_WAVES);
     }
     for (int32_t c = 0; c < k_colorStages; ++c)
@@ -423,8 +424,7 @@ static void SolveSubsteps(m3World* world, m3StepScratch* s, int32_t substeps)
     // Joints that run in order gain nothing from workers, and cost more on
     // them, as each stage may go to another thread. So the rest of the step has
     // to be the larger part, with a joint taken for two bodies or contacts.
-    const int32_t* starts = s->jointOrder.starts;
-    int32_t inOrder = starts[M3_JOINT_WAVES + 1] - starts[M3_JOINT_WAVES];
+    int32_t inOrder = s->jointOrder.inOrder;
     int32_t apart = s->moverCount + s->jointCount - inOrder + s->contacts.count;
     int32_t items = apart > 2 * inOrder ? apart : 0;
     m3RunStages(world, substeps * run.count, DescribeSubstep, &run, items);
@@ -444,6 +444,7 @@ static void FinishSolve(m3World* world, const m3StepScratch* s)
     m3RunContactStage(world, &s->contacts, m3_contactRestitution);
     m3CapMoverSpeeds(world, s->movers, 0, s->moverCount);
     m3RunContactStage(world, &s->contacts, m3_contactStore);
+    m3FinishJointOrder(&s->jointOrder, s->joints);
     m3StoreJointImpulses(world, s->joints, s->jointCount);
     world->lastInvH = s->invH;
     BreakJoints(world, s->invH);

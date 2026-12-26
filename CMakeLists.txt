@@ -105,6 +105,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/joint_weld.c
     src/joint_gear.c
     src/joint_generic.c
+    src/joint_lanes.c
     src/joint_lever.c
     src/joint_motor.c
     src/joint_parallel.c
@@ -112,6 +113,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/joint_prismatic.c
     src/joint_pulley.c
     src/joint_revolute.c
+    src/joint_order.c
     src/joint_row.c
     src/joint_solver.c
     src/joint_spherical.c

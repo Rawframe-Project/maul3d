@@ -171,6 +171,7 @@ maul_add_test(generations WHITEBOX)
 maul_add_test(key_sort WHITEBOX)
 maul_add_test(tree_build WHITEBOX)
 maul_add_test(hf_seam WHITEBOX)
+maul_add_test(joint_lanes WHITEBOX)
 maul_add_test(concurrency POSIX)
 # How much of the 64 KiB of stack that the task hook docs ask for the narrow
 # phase takes. Sanitizers grow every frame, and the web build lays its stack

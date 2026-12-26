@@ -108,7 +108,7 @@ typedef struct m3JointConstraint
     m3Vec3 limitImpulse;
     m3Vec3 angularImpulse;
     m3Vec3 springImpulse;
-    m3JointKept kept;
+    m3JointKept* kept; // of one that is solved alone (joint_order.h)
 } m3JointConstraint;
 
 // What a kind's prepare receives beyond the common setup.
@@ -138,7 +138,7 @@ typedef struct m3JointKind
     void (*warmStart)(const m3JointConstraint* c, const m3JointPose* pose, m3JointBodies* b);
     void (*solve)(m3JointConstraint* c, const m3JointPose* pose, m3JointBodies* b,
                   const m3JointPass* pass);
-    // Fills c->kept for a new pose, before the other two; or NULL.
+    // Fills *c->kept for a new pose, before the other two; or NULL.
     void (*keep)(m3JointConstraint* c, const m3JointPose* pose, const m3JointBodies* b);
 } m3JointKind;
 
@@ -157,38 +157,11 @@ extern const m3JointKind m3_pulleyJointKind;
 // The step's joint stages, in the order the solver runs them.
 int32_t m3PrepareJoints(m3World* world, m3JointConstraint* joints, float h);
 
-// The joints of a step in the order they are solved, in waves: a joint is in
-// the wave after the last one before it that shares a dynamic body with it. So
-// the joints of a wave share none and run in any order on any thread, and
-// every body sees its joints in the order of their slots, to the same bits as
-// one after the other. What would come after M3_JOINT_WAVES waves, in a long
-// chain, is the last wave and runs as one piece.
-#define M3_JOINT_WAVES 24
-
-// A wave of fewer joints than these does not gain enough from workers to pay
-// for bringing them together. Such waves at the end go into the last one.
-#define M3_JOINT_WAVE_LEAST 64
-
-typedef struct m3JointOrder
-{
-    int32_t* at;                        // places in the step's list
-    int32_t starts[M3_JOINT_WAVES + 2]; // of each wave in at, and the end
-} m3JointOrder;
-
-// The scratch m3OrderJoints takes, for m3StepScratchBytes.
-int64_t m3JointOrderScratchBytes(int64_t bodies, int64_t joints);
-
-// Without the host's task hooks all are one wave, in the order of their
-// slots. False on a short scratch, which the world's sizing rules out.
-M3_NODISCARD bool m3OrderJoints(m3World* world, const m3JointConstraint* joints, int32_t count,
-                                m3JointOrder* out);
-
-// The passes over the joints of a list from begin to end, places in at.
-void m3WarmStartJoints(m3World* world, m3JointConstraint* joints, const int32_t* at, int32_t begin,
-                       int32_t end, const m3Vec3* deltaPos, const m3Quat* deltaRot);
-void m3SolveJoints(m3World* world, m3JointConstraint* joints, const int32_t* at, int32_t begin,
-                   int32_t end, const m3Vec3* deltaPos, const m3Quat* deltaRot,
-                   const m3JointPass* pass);
+// The passes of one joint.
+void m3WarmStartJoint(m3World* world, m3JointConstraint* c, const m3Vec3* deltaPos,
+                      const m3Quat* deltaRot);
+void m3SolveJoint(m3World* world, m3JointConstraint* c, const m3Vec3* deltaPos,
+                  const m3Quat* deltaRot, const m3JointPass* pass);
 void m3StoreJointImpulses(m3World* world, m3JointConstraint* joints, int32_t count);
 
 // Shared by the kinds.

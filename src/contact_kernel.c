@@ -16,107 +16,30 @@
 
 #include "contact_kernel.h"
 
+#include "lanes.h"
 #include "simd.h"
 #include "world_internal.h"
 
 #include <math.h>
 #include <string.h>
 
-typedef struct V3
+static m3LaneMat LoadMat(const float src[9][M3_LANES])
 {
-    m3f8 x;
-    m3f8 y;
-    m3f8 z;
-} V3;
-
-// Columns, like m3Mat3.
-typedef struct Mat
-{
-    V3 cx;
-    V3 cy;
-    V3 cz;
-} Mat;
-
-static V3 LoadV3(const float src[3][M3_LANES])
-{
-    V3 r = {m3F8Load(src[0]), m3F8Load(src[1]), m3F8Load(src[2])};
-    return r;
-}
-
-static void StoreV3(float dst[3][M3_LANES], V3 v)
-{
-    m3F8Store(dst[0], v.x);
-    m3F8Store(dst[1], v.y);
-    m3F8Store(dst[2], v.z);
-}
-
-static Mat LoadMat(const float src[9][M3_LANES])
-{
-    Mat m = {LoadV3((const float (*)[M3_LANES])src[0]), LoadV3((const float (*)[M3_LANES])src[3]),
-             LoadV3((const float (*)[M3_LANES])src[6])};
+    m3LaneMat m = {m3LaneLoadV3((const float (*)[M3_LANES])src[0]),
+                   m3LaneLoadV3((const float (*)[M3_LANES])src[3]),
+                   m3LaneLoadV3((const float (*)[M3_LANES])src[6])};
     return m;
 }
 
-static V3 Add3(V3 a, V3 b)
-{
-    V3 r = {m3F8Add(a.x, b.x), m3F8Add(a.y, b.y), m3F8Add(a.z, b.z)};
-    return r;
-}
-
-static V3 Sub3(V3 a, V3 b)
-{
-    V3 r = {m3F8Sub(a.x, b.x), m3F8Sub(a.y, b.y), m3F8Sub(a.z, b.z)};
-    return r;
-}
-
-static V3 Scale3(m3f8 s, V3 v)
-{
-    V3 r = {m3F8Mul(s, v.x), m3F8Mul(s, v.y), m3F8Mul(s, v.z)};
-    return r;
-}
-
-static m3f8 Dot3(V3 a, V3 b)
-{
-    return m3F8Add(m3F8Add(m3F8Mul(a.x, b.x), m3F8Mul(a.y, b.y)), m3F8Mul(a.z, b.z));
-}
-
-static V3 Cross3(V3 a, V3 b)
-{
-    V3 r = {m3F8Sub(m3F8Mul(a.y, b.z), m3F8Mul(a.z, b.y)),
-            m3F8Sub(m3F8Mul(a.z, b.x), m3F8Mul(a.x, b.z)),
-            m3F8Sub(m3F8Mul(a.x, b.y), m3F8Mul(a.y, b.x))};
-    return r;
-}
-
-static V3 MulMV3(const Mat* m, V3 v)
-{
-    V3 r = {m3F8Add(m3F8Add(m3F8Mul(m->cx.x, v.x), m3F8Mul(m->cy.x, v.y)), m3F8Mul(m->cz.x, v.z)),
-            m3F8Add(m3F8Add(m3F8Mul(m->cx.y, v.x), m3F8Mul(m->cy.y, v.y)), m3F8Mul(m->cz.y, v.z)),
-            m3F8Add(m3F8Add(m3F8Mul(m->cx.z, v.x), m3F8Mul(m->cy.z, v.y)), m3F8Mul(m->cz.z, v.z))};
-    return r;
-}
-
-static V3 Select3(m3f8 mask, V3 a, V3 b)
-{
-    V3 r = {m3F8Select(mask, a.x, b.x), m3F8Select(mask, a.y, b.y), m3F8Select(mask, a.z, b.z)};
-    return r;
-}
-
-// m3RotateVec3: t = 2 (u x v), v + w t + u x t.
-static V3 Rotate(V3 u, m3f8 w, V3 v)
-{
-    V3 t = Scale3(m3F8Set1(2.0f), Cross3(u, v));
-    return Add3(Add3(v, Scale3(w, t)), Cross3(u, t));
-}
-
 // Cramer's rule, with its determinant.
-static V3 Cramer(const Mat* k, V3 b, m3f8* detOut)
+static m3LaneV3 Cramer(const m3LaneMat* k, m3LaneV3 b, m3f8* detOut)
 {
-    V3 cxy = Cross3(k->cy, k->cz);
-    m3f8 det = Dot3(k->cx, cxy);
+    m3LaneV3 cxy = m3LaneCross3(k->cy, k->cz);
+    m3f8 det = m3LaneDot3(k->cx, cxy);
     m3f8 inv = m3F8Div(m3F8Set1(1.0f), det);
-    V3 x = {m3F8Mul(inv, Dot3(b, cxy)), m3F8Mul(inv, Dot3(k->cx, Cross3(b, k->cz))),
-            m3F8Mul(inv, Dot3(k->cx, Cross3(k->cy, b)))};
+    m3LaneV3 x = {m3F8Mul(inv, m3LaneDot3(b, cxy)),
+                  m3F8Mul(inv, m3LaneDot3(k->cx, m3LaneCross3(b, k->cz))),
+                  m3F8Mul(inv, m3LaneDot3(k->cx, m3LaneCross3(k->cy, b)))};
     *detOut = det;
     return x;
 }
@@ -143,13 +66,13 @@ M3_NODISCARD static bool AllLanesSet(m3f8 mask)
 }
 
 // m3Solve3AtScale lane by lane, with the same arithmetic.
-static V3 SolveAtScale(const Mat* k, V3 b, m3f8 scale)
+static m3LaneV3 SolveAtScale(const m3LaneMat* k, m3LaneV3 b, m3f8 scale)
 {
     m3f8 zero = m3F8Zero();
-    V3 zero3 = {zero, zero, zero};
-    const V3* cols[3] = {&k->cx, &k->cy, &k->cz};
-    Mat unit;
-    V3* units[3] = {&unit.cx, &unit.cy, &unit.cz};
+    m3LaneV3 zero3 = {zero, zero, zero};
+    const m3LaneV3* cols[3] = {&k->cx, &k->cy, &k->cz};
+    m3LaneMat unit;
+    m3LaneV3* units[3] = {&unit.cx, &unit.cy, &unit.cz};
     for (int32_t c = 0; c < 3; ++c)
     {
         units[c]->x = m3F8Div(cols[c]->x, scale);
@@ -157,23 +80,23 @@ static V3 SolveAtScale(const Mat* k, V3 b, m3f8 scale)
         units[c]->z = m3F8Div(cols[c]->z, scale);
     }
     m3f8 det;
-    V3 y = Cramer(&unit, b, &det);
-    y = Select3(m3F8EQ(det, zero), zero3, y);
-    y = (V3){m3F8Div(y.x, scale), m3F8Div(y.y, scale), m3F8Div(y.z, scale)};
+    m3LaneV3 y = Cramer(&unit, b, &det);
+    y = m3LaneSelect3(m3F8EQ(det, zero), zero3, y);
+    y = (m3LaneV3){m3F8Div(y.x, scale), m3F8Div(y.y, scale), m3F8Div(y.z, scale)};
     m3f8 finite = m3F8And(m3F8And(m3F8EQ(m3F8Sub(y.x, y.x), zero), m3F8EQ(m3F8Sub(y.y, y.y), zero)),
                           m3F8EQ(m3F8Sub(y.z, y.z), zero));
     m3f8 usable = m3F8And(m3F8And(m3F8GT(scale, zero), m3F8LT(scale, m3F8Set1(HUGE_VALF))), finite);
-    return Select3(usable, y, zero3);
+    return m3LaneSelect3(usable, y, zero3);
 }
 
 // m3Solve3 lane by lane, with the same arithmetic: a lane whose
 // determinant is not a normal float, zero included, is solved at the scale
 // of its largest entry, where a singular matrix gives zero. The scaled pass runs only
 // when some lane needs it.
-static V3 Solve3(const Mat* k, V3 b)
+static m3LaneV3 Solve3(const m3LaneMat* k, m3LaneV3 b)
 {
     m3f8 det;
-    V3 x = Cramer(k, b, &det);
+    m3LaneV3 x = Cramer(k, b, &det);
     m3f8 zero = m3F8Zero();
     m3f8 size = Abs(det);
     // Above the largest subnormal and below infinity: a normal float. A
@@ -187,41 +110,41 @@ static V3 Solve3(const Mat* k, V3 b)
         return x;
     }
     m3f8 scale = zero;
-    const V3* cols[3] = {&k->cx, &k->cy, &k->cz};
+    const m3LaneV3* cols[3] = {&k->cx, &k->cy, &k->cz};
     for (int32_t c = 0; c < 3; ++c)
     {
         scale = m3F8Max(scale, m3F8Max(Abs(cols[c]->x), m3F8Max(Abs(cols[c]->y), Abs(cols[c]->z))));
     }
-    return Select3(direct, x, SolveAtScale(k, b, scale));
+    return m3LaneSelect3(direct, x, SolveAtScale(k, b, scale));
 }
 
 void m3SolveLanes3(const float k[9][M3_LANES], const float b[3][M3_LANES], float out[3][M3_LANES])
 {
-    Mat m = LoadMat(k);
-    StoreV3(out, Solve3(&m, LoadV3(b)));
+    m3LaneMat m = LoadMat(k);
+    m3LaneStoreV3(out, Solve3(&m, m3LaneLoadV3(b)));
 }
 
 void m3SolveLanes3AtScale(const float k[9][M3_LANES], const float b[3][M3_LANES],
                           const float scale[M3_LANES], float out[3][M3_LANES])
 {
-    Mat m = LoadMat(k);
-    V3 x = SolveAtScale(&m, LoadV3(b), m3F8Load(scale));
-    StoreV3(out, x);
+    m3LaneMat m = LoadMat(k);
+    m3LaneV3 x = SolveAtScale(&m, m3LaneLoadV3(b), m3F8Load(scale));
+    m3LaneStoreV3(out, x);
 }
 
 // Both bodies of every lane during one stage.
 typedef struct Pair
 {
-    V3 vA;
-    V3 wA;
-    V3 vB;
-    V3 wB;
+    m3LaneV3 vA;
+    m3LaneV3 wA;
+    m3LaneV3 vB;
+    m3LaneV3 wB;
     m3f8 movesA;
     m3f8 movesB;
     m3f8 mA;
     m3f8 mB;
-    Mat iA;
-    Mat iB;
+    m3LaneMat iA;
+    m3LaneMat iB;
 } Pair;
 
 static void GatherVec3(const m3Vec3* values, const int32_t* bodies, float lanes[3][M3_LANES])
@@ -243,10 +166,10 @@ static Pair GatherPair(const m3World* world, const m3ContactBlock* b)
     GatherVec3(world->bodies.linearVelocities, b->bodyB, lanes[2]);
     GatherVec3(world->bodies.angularVelocities, b->bodyB, lanes[3]);
     Pair p;
-    p.vA = LoadV3((const float (*)[M3_LANES])lanes[0]);
-    p.wA = LoadV3((const float (*)[M3_LANES])lanes[1]);
-    p.vB = LoadV3((const float (*)[M3_LANES])lanes[2]);
-    p.wB = LoadV3((const float (*)[M3_LANES])lanes[3]);
+    p.vA = m3LaneLoadV3((const float (*)[M3_LANES])lanes[0]);
+    p.wA = m3LaneLoadV3((const float (*)[M3_LANES])lanes[1]);
+    p.vB = m3LaneLoadV3((const float (*)[M3_LANES])lanes[2]);
+    p.wB = m3LaneLoadV3((const float (*)[M3_LANES])lanes[3]);
     p.movesA = m3F8Load(b->movesA);
     p.movesB = m3F8Load(b->movesB);
     p.mA = m3F8Load(b->invMassA);
@@ -261,10 +184,10 @@ static Pair GatherPair(const m3World* world, const m3ContactBlock* b)
 static void ScatterPair(m3World* world, const m3ContactBlock* b, const Pair* p)
 {
     float lanes[4][3][M3_LANES];
-    StoreV3(lanes[0], p->vA);
-    StoreV3(lanes[1], p->wA);
-    StoreV3(lanes[2], p->vB);
-    StoreV3(lanes[3], p->wB);
+    m3LaneStoreV3(lanes[0], p->vA);
+    m3LaneStoreV3(lanes[1], p->wA);
+    m3LaneStoreV3(lanes[2], p->vB);
+    m3LaneStoreV3(lanes[3], p->wB);
     for (int32_t lane = 0; lane < b->lanes; ++lane)
     {
         int32_t body = b->bodyA[lane];
@@ -287,30 +210,33 @@ static void ScatterPair(m3World* world, const m3ContactBlock* b, const Pair* p)
 }
 
 // B's point velocity minus A's.
-static V3 RelativeVelocity(const Pair* p, V3 rA, V3 rB)
+static m3LaneV3 RelativeVelocity(const Pair* p, m3LaneV3 rA, m3LaneV3 rB)
 {
-    return Sub3(Add3(p->vB, Cross3(p->wB, rB)), Add3(p->vA, Cross3(p->wA, rA)));
+    return m3LaneSub3(m3LaneAdd3(p->vB, m3LaneCross3(p->wB, rB)),
+                      m3LaneAdd3(p->vA, m3LaneCross3(p->wA, rA)));
 }
 
 // The impulse on B at rB and its opposite on A at rA, in the lanes of
 // mask.
-static void Push(Pair* p, V3 impulse, V3 rA, V3 rB, m3f8 mask)
+static void Push(Pair* p, m3LaneV3 impulse, m3LaneV3 rA, m3LaneV3 rB, m3f8 mask)
 {
     m3f8 onA = m3F8And(p->movesA, mask);
     m3f8 onB = m3F8And(p->movesB, mask);
-    p->vA = Select3(onA, Sub3(p->vA, Scale3(p->mA, impulse)), p->vA);
-    p->wA = Select3(onA, Sub3(p->wA, MulMV3(&p->iA, Cross3(rA, impulse))), p->wA);
-    p->vB = Select3(onB, Add3(p->vB, Scale3(p->mB, impulse)), p->vB);
-    p->wB = Select3(onB, Add3(p->wB, MulMV3(&p->iB, Cross3(rB, impulse))), p->wB);
+    p->vA = m3LaneSelect3(onA, m3LaneSub3(p->vA, m3LaneScale3(p->mA, impulse)), p->vA);
+    p->wA = m3LaneSelect3(onA, m3LaneSub3(p->wA, m3LaneMulMV3(&p->iA, m3LaneCross3(rA, impulse))),
+                          p->wA);
+    p->vB = m3LaneSelect3(onB, m3LaneAdd3(p->vB, m3LaneScale3(p->mB, impulse)), p->vB);
+    p->wB = m3LaneSelect3(onB, m3LaneAdd3(p->wB, m3LaneMulMV3(&p->iB, m3LaneCross3(rB, impulse))),
+                          p->wB);
 }
 
 // An angular impulse on B and its opposite on A, in the lanes of mask.
-static void Turn(Pair* p, V3 impulse, m3f8 mask)
+static void Turn(Pair* p, m3LaneV3 impulse, m3f8 mask)
 {
     m3f8 onA = m3F8And(p->movesA, mask);
     m3f8 onB = m3F8And(p->movesB, mask);
-    p->wA = Select3(onA, Sub3(p->wA, MulMV3(&p->iA, impulse)), p->wA);
-    p->wB = Select3(onB, Add3(p->wB, MulMV3(&p->iB, impulse)), p->wB);
+    p->wA = m3LaneSelect3(onA, m3LaneSub3(p->wA, m3LaneMulMV3(&p->iA, impulse)), p->wA);
+    p->wB = m3LaneSelect3(onB, m3LaneAdd3(p->wB, m3LaneMulMV3(&p->iB, impulse)), p->wB);
 }
 
 static m3f8 AllLanes(void)
@@ -320,17 +246,18 @@ static m3f8 AllLanes(void)
 
 static void WarmStart(Pair* p, const m3ContactBlock* b)
 {
-    V3 n = LoadV3(b->normal);
+    m3LaneV3 n = m3LaneLoadV3(b->normal);
     for (int32_t k = 0; k < b->pointCount; ++k)
     {
         const m3LanePoint* pt = &b->points[k];
-        Push(p, Scale3(m3F8Load(pt->normalImpulse), n), LoadV3(pt->rA), LoadV3(pt->rB),
-             m3F8Load(pt->active));
+        Push(p, m3LaneScale3(m3F8Load(pt->normalImpulse), n), m3LaneLoadV3(pt->rA),
+             m3LaneLoadV3(pt->rB), m3F8Load(pt->active));
     }
-    V3 f = Add3(Scale3(m3F8Load(b->frictionImpulse1), LoadV3(b->t1)),
-                Scale3(m3F8Load(b->frictionImpulse2), LoadV3(b->t2)));
-    Push(p, f, LoadV3(b->originA), LoadV3(b->originB), AllLanes());
-    Turn(p, Add3(Scale3(m3F8Load(b->twistImpulse), n), LoadV3(b->rollingImpulse)), AllLanes());
+    m3LaneV3 f = m3LaneAdd3(m3LaneScale3(m3F8Load(b->frictionImpulse1), m3LaneLoadV3(b->t1)),
+                            m3LaneScale3(m3F8Load(b->frictionImpulse2), m3LaneLoadV3(b->t2)));
+    Push(p, f, m3LaneLoadV3(b->originA), m3LaneLoadV3(b->originB), AllLanes());
+    Turn(p, m3LaneAdd3(m3LaneScale3(m3F8Load(b->twistImpulse), n), m3LaneLoadV3(b->rollingImpulse)),
+         AllLanes());
 }
 
 // The pass's normal impulses: their sum budgets friction and rolling,
@@ -344,11 +271,9 @@ typedef struct Budget
 // How far each lane's bodies moved and turned since the step began.
 typedef struct Drift
 {
-    V3 drift; // B's translation minus A's
-    V3 uA;    // the rotations' vector and scalar parts
-    m3f8 wA;
-    V3 uB;
-    m3f8 wB;
+    m3LaneV3 drift; // B's translation minus A's
+    m3LaneQuat qA;
+    m3LaneQuat qB;
 } Drift;
 
 static Drift GatherDrift(const m3ContactPlan* plan, const m3ContactBlock* b)
@@ -371,12 +296,10 @@ static Drift GatherDrift(const m3ContactPlan* plan, const m3ContactBlock* b)
         rot[1][3][lane] = qB.w;
     }
     Drift d;
-    d.drift =
-        Sub3(LoadV3((const float (*)[M3_LANES])pos[1]), LoadV3((const float (*)[M3_LANES])pos[0]));
-    d.uA = LoadV3((const float (*)[M3_LANES])rot[0]);
-    d.wA = m3F8Load(rot[0][3]);
-    d.uB = LoadV3((const float (*)[M3_LANES])rot[1]);
-    d.wB = m3F8Load(rot[1][3]);
+    d.drift = m3LaneSub3(m3LaneLoadV3((const float (*)[M3_LANES])pos[1]),
+                         m3LaneLoadV3((const float (*)[M3_LANES])pos[0]));
+    d.qA = m3LaneLoadQuat((const float (*)[M3_LANES])rot[0]);
+    d.qB = m3LaneLoadQuat((const float (*)[M3_LANES])rot[1]);
     return d;
 }
 
@@ -387,19 +310,19 @@ static Budget NormalRows(const m3World* world, const m3ContactPlan* plan, Pair* 
 {
     Budget budget = {m3F8Zero(), m3F8Zero()};
     Drift d = GatherDrift(plan, b);
-    V3 n = LoadV3(b->normal);
+    m3LaneV3 n = m3LaneLoadV3(b->normal);
     m3f8 zero = m3F8Zero();
     m3f8 one = m3F8Set1(1.0f);
     for (int32_t k = 0; k < b->pointCount; ++k)
     {
         m3LanePoint* pt = &b->points[k];
         m3f8 active = m3F8Load(pt->active);
-        V3 rA = LoadV3(pt->rA);
-        V3 rB = LoadV3(pt->rB);
-        V3 turnedA = Rotate(d.uA, d.wA, rA);
-        V3 turnedB = Rotate(d.uB, d.wB, rB);
-        m3f8 s =
-            m3F8Add(m3F8Load(pt->baseSeparation), Dot3(Add3(d.drift, Sub3(turnedB, turnedA)), n));
+        m3LaneV3 rA = m3LaneLoadV3(pt->rA);
+        m3LaneV3 rB = m3LaneLoadV3(pt->rB);
+        m3LaneV3 turnedA = m3LaneRotate(d.qA, rA);
+        m3LaneV3 turnedB = m3LaneRotate(d.qB, rB);
+        m3f8 s = m3F8Add(m3F8Load(pt->baseSeparation),
+                         m3LaneDot3(m3LaneAdd3(d.drift, m3LaneSub3(turnedB, turnedA)), n));
         m3f8 apart = m3F8GT(s, zero);
         m3f8 target = m3F8Mul(s, m3F8Set1(plan->invH));
         m3f8 scale = one;
@@ -416,7 +339,7 @@ static Budget NormalRows(const m3World* world, const m3ContactPlan* plan, Pair* 
         {
             target = m3F8Select(apart, target, zero);
         }
-        m3f8 vn = Dot3(RelativeVelocity(p, rA, rB), n);
+        m3f8 vn = m3LaneDot3(RelativeVelocity(p, rA, rB), n);
         m3f8 old = m3F8Load(pt->normalImpulse);
         m3f8 change =
             m3F8Sub(m3F8Mul(m3F8Mul(m3F8Neg(m3F8Load(pt->normalMass)), scale), m3F8Add(vn, target)),
@@ -428,7 +351,7 @@ static Budget NormalRows(const m3World* world, const m3ContactPlan* plan, Pair* 
         budget.normal = m3F8Select(active, m3F8Add(budget.normal, next), budget.normal);
         budget.twist = m3F8Select(
             active, m3F8Add(budget.twist, m3F8Mul(m3F8Load(pt->leverArm), next)), budget.twist);
-        Push(p, Scale3(m3F8Sub(next, old), n), rA, rB, active);
+        Push(p, m3LaneScale3(m3F8Sub(next, old), n), rA, rB, active);
     }
     return budget;
 }
@@ -436,15 +359,15 @@ static Budget NormalRows(const m3World* world, const m3ContactPlan* plan, Pair* 
 // Brakes spin about the normal within the twist budget.
 static void TwistRow(Pair* p, m3ContactBlock* b, Budget budget)
 {
-    V3 n = LoadV3(b->normal);
-    m3f8 spin = Dot3(n, Sub3(p->wB, p->wA));
+    m3LaneV3 n = m3LaneLoadV3(b->normal);
+    m3f8 spin = m3LaneDot3(n, m3LaneSub3(p->wB, p->wA));
     m3f8 bound = m3F8Mul(m3F8Load(b->friction), budget.twist);
     m3f8 old = m3F8Load(b->twistImpulse);
     m3f8 next = m3F8Sub(old, m3F8Mul(m3F8Load(b->twistMass), spin));
     m3f8 low = m3F8Neg(bound);
     next = m3F8Select(m3F8LT(next, low), low, m3F8Select(m3F8GT(next, bound), bound, next));
     m3F8Store(b->twistImpulse, next);
-    Turn(p, Scale3(m3F8Sub(next, old), n), AllLanes());
+    Turn(p, m3LaneScale3(m3F8Sub(next, old), n), AllLanes());
 }
 
 // Brakes relative rotation within the rolling ball, in the lanes that
@@ -453,34 +376,34 @@ static void RollingRow(Pair* p, m3ContactBlock* b, Budget budget)
 {
     m3f8 resistance = m3F8Load(b->rollingResistance);
     m3f8 rolls = m3F8GT(resistance, m3F8Zero());
-    Mat k = LoadMat((const float (*)[M3_LANES])b->rollingK);
-    V3 old = LoadV3(b->rollingImpulse);
-    V3 delta = Scale3(m3F8Set1(-1.0f), Solve3(&k, Sub3(p->wB, p->wA)));
-    V3 next = Add3(old, delta);
+    m3LaneMat k = LoadMat((const float (*)[M3_LANES])b->rollingK);
+    m3LaneV3 old = m3LaneLoadV3(b->rollingImpulse);
+    m3LaneV3 delta = m3LaneScale3(m3F8Set1(-1.0f), Solve3(&k, m3LaneSub3(p->wB, p->wA)));
+    m3LaneV3 next = m3LaneAdd3(old, delta);
     m3f8 bound = m3F8Mul(resistance, budget.normal);
-    m3f8 length2 = Dot3(next, next);
+    m3f8 length2 = m3LaneDot3(next, next);
     m3f8 over = m3F8And(m3F8GT(length2, m3F8Mul(bound, bound)), m3F8GT(length2, m3F8Zero()));
-    next = Select3(over, Scale3(m3F8Div(bound, m3F8Sqrt(length2)), next), next);
-    delta = Sub3(next, old);
-    StoreV3(b->rollingImpulse, Select3(rolls, next, old));
+    next = m3LaneSelect3(over, m3LaneScale3(m3F8Div(bound, m3F8Sqrt(length2)), next), next);
+    delta = m3LaneSub3(next, old);
+    m3LaneStoreV3(b->rollingImpulse, m3LaneSelect3(rolls, next, old));
     Turn(p, delta, rolls);
 }
 
 // The tangent pair at the manifold center within the Coulomb circle.
 static void FrictionRows(Pair* p, m3ContactBlock* b, Budget budget)
 {
-    V3 t1 = LoadV3(b->t1);
-    V3 t2 = LoadV3(b->t2);
+    m3LaneV3 t1 = m3LaneLoadV3(b->t1);
+    m3LaneV3 t2 = m3LaneLoadV3(b->t2);
     m3f8 k11 = m3F8Load(b->frictionK11);
     m3f8 k12 = m3F8Load(b->frictionK12);
     m3f8 k22 = m3F8Load(b->frictionK22);
     m3f8 old1 = m3F8Load(b->frictionImpulse1);
     m3f8 old2 = m3F8Load(b->frictionImpulse2);
-    V3 originA = LoadV3(b->originA);
-    V3 originB = LoadV3(b->originB);
-    V3 v = RelativeVelocity(p, originA, originB);
-    m3f8 vt1 = m3F8Sub(Dot3(v, t1), m3F8Load(b->tangentVelocity1));
-    m3f8 vt2 = m3F8Sub(Dot3(v, t2), m3F8Load(b->tangentVelocity2));
+    m3LaneV3 originA = m3LaneLoadV3(b->originA);
+    m3LaneV3 originB = m3LaneLoadV3(b->originB);
+    m3LaneV3 v = RelativeVelocity(p, originA, originB);
+    m3f8 vt1 = m3F8Sub(m3LaneDot3(v, t1), m3F8Load(b->tangentVelocity1));
+    m3f8 vt2 = m3F8Sub(m3LaneDot3(v, t2), m3F8Load(b->tangentVelocity2));
     m3f8 f1 = m3F8Sub(old1, m3F8Add(m3F8Mul(k11, vt1), m3F8Mul(k12, vt2)));
     m3f8 f2 = m3F8Sub(old2, m3F8Add(m3F8Mul(k12, vt1), m3F8Mul(k22, vt2)));
     m3f8 bound = m3F8Mul(m3F8Load(b->friction), budget.normal);
@@ -490,7 +413,8 @@ static void FrictionRows(Pair* p, m3ContactBlock* b, Budget budget)
     m3f8 scale = m3F8Select(m3F8GT(length, m3F8Zero()), m3F8Div(bound, length), m3F8Zero());
     f1 = m3F8Select(over, m3F8Mul(f1, scale), f1);
     f2 = m3F8Select(over, m3F8Mul(f2, scale), f2);
-    V3 delta = Add3(Scale3(m3F8Sub(f1, old1), t1), Scale3(m3F8Sub(f2, old2), t2));
+    m3LaneV3 delta =
+        m3LaneAdd3(m3LaneScale3(m3F8Sub(f1, old1), t1), m3LaneScale3(m3F8Sub(f2, old2), t2));
     m3F8Store(b->frictionImpulse1, f1);
     m3F8Store(b->frictionImpulse2, f2);
     Push(p, delta, originA, originB, AllLanes());

@@ -27,7 +27,7 @@ static void PreparePrismatic(m3World* world, m3JointConstraint* c, const m3Joint
 
 static void KeepPrismatic(m3JointConstraint* c, const m3JointPose* pose, const m3JointBodies* b)
 {
-    m3JointKept* kept = &c->kept;
+    m3JointKept* kept = c->kept;
     m3JointFrames f = m3PoseFrames(c, pose);
     kept->frames = f;
     m3Vec3 along = m3FrameAxis(f.a, 2);
@@ -51,7 +51,7 @@ static void WarmStartPrismatic(const m3JointConstraint* c, const m3JointPose* po
                                m3JointBodies* b)
 {
     (void)pose; // the rows are kept
-    const m3JointKept* kept = &c->kept;
+    const m3JointKept* kept = c->kept;
     const m3JointRow* along = &kept->rows[0];
     m3PushRow(along, b, c->springImpulse.x + c->perpImpulse.z);
     m3WarmStartLimits(along, c->limitImpulse.x, c->limitImpulse.y, b);
@@ -63,7 +63,7 @@ static void WarmStartPrismatic(const m3JointConstraint* c, const m3JointPose* po
 static void SolvePrismatic(m3JointConstraint* c, const m3JointPose* pose, m3JointBodies* b,
                            const m3JointPass* pass)
 {
-    const m3JointKept* kept = &c->kept;
+    const m3JointKept* kept = c->kept;
     const m3JointFrames* f = &kept->frames;
     const m3JointRow* along = &kept->rows[0];
     float mass = kept->masses[0];

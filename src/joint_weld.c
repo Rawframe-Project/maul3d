@@ -21,7 +21,7 @@ static void PrepareWeld(m3World* world, m3JointConstraint* c, const m3JointFrame
 
 static void KeepWeld(m3JointConstraint* c, const m3JointPose* pose, const m3JointBodies* b)
 {
-    m3JointKept* kept = &c->kept;
+    m3JointKept* kept = c->kept;
     kept->frames = m3PoseFrames(c, pose);
     m3RowBlock* block = &kept->block;
     block->count = 6;
@@ -45,13 +45,13 @@ static void SolveWeld(m3JointConstraint* c, const m3JointPose* pose, m3JointBodi
     m3Vec3 error = {0.0f, 0.0f, 0.0f};
     if (pass->biased)
     {
-        error = m3RotationError(&c->kept.frames, s_identity);
+        error = m3RotationError(&c->kept->frames, s_identity);
     }
     m3Vec3 turnBias = m3BlockBias(unit, error);
     float bias[6] = {turnBias.x, turnBias.y, turnBias.z};
     float* accumulated[6] = {&c->angularImpulse.x, &c->angularImpulse.y, &c->angularImpulse.z};
     m3PinSlots(c, m3BlockBias(unit, pose->gap), bias + 3, accumulated + 3);
-    m3SolveFactoredBlock(&c->kept.block, b, bias, unit, accumulated);
+    m3SolveFactoredBlock(&c->kept->block, b, bias, unit, accumulated);
 }
 
 const m3JointKind m3_weldJointKind = {PrepareWeld, WarmStartWeld, SolveWeld, KeepWeld};
