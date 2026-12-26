@@ -9,12 +9,57 @@ API, and an entry says what each changed result changes.
 
 ## [1.14.2](https://github.com/Rawframe-Project/maul3d/compare/v1.14.1...v1.14.2) (2026-12-26)
 
+Ragdolls take about a third fewer instructions on one thread. On eight workers that spin
+between tasks, 160 of them are now ahead of
+[Jolt](https://github.com/Rawframe-Project/maul3d/blob/main/docs/internals/performance.md)
+on x86. On one thread, on a Mac and on a pool whose threads sleep they are still behind,
+and so are 10,000 boxes everywhere.
 
-### Changed
+**No result changes.** Snapshots, journal tapes and replay containers of 1.14.1 open and
+go on as they did, and nothing has to be built again but the library.
 
-* **collision:** a step's pairs walk along those of the last one ([#659](https://github.com/Rawframe-Project/maul3d/issues/659)) ([655870e](https://github.com/Rawframe-Project/maul3d/commit/655870eff47f20f4600d2813ee35e7c22879d1b6))
-* **joint:** eight joints of a kind are solved at once ([#658](https://github.com/Rawframe-Project/maul3d/issues/658)) ([5d470f5](https://github.com/Rawframe-Project/maul3d/commit/5d470f5fa44da08dcac51d7328fe45fb7cbe1793))
-* **solver:** a body's inertia is worked out once a step, in eights ([#661](https://github.com/Rawframe-Project/maul3d/issues/661)) ([e763665](https://github.com/Rawframe-Project/maul3d/commit/e763665c0965edcf7cf5d853026813fcec55f5d5))
+On a Mac with an M5 Pro, a step's time as a multiple of Jolt's in the same run, the
+middle of three rounds:
+
+| Scene | 1 thread, 1.14.1 | 1.14.2 | 8 threads, 1.14.1 | 1.14.2 |
+|---|---|---|---|---|
+| pyramid of 1,240 boxes | 1.00 | 0.97 | 0.72 | 0.70 |
+| 10,000 boxes that fall asleep | 1.74 | 1.63 | 2.24 | 2.20 |
+| 160 ragdolls | 1.69 | 1.24 | 1.23 | 1.09 |
+| 100 vehicles | 0.35 | 0.35 | 0.34 | 0.34 |
+
+On x86 the PC was too busy to time the finished release. Two of its changes were timed
+alone while it was calm: with the joints' change the ragdolls went from 1.66 to 1.26 on
+one thread, from 0.89 to 0.77 on eight workers that spin, and from 1.76 to 1.56 on
+Jolt's own pool; with the change to the pairs the boxes went from 1.72 to 1.63 on one
+thread. What a step of the whole release asks of one thread does not hang on the load:
+31 % fewer instructions for the ragdolls, 5.5 % for the pyramid, 4 % for the boxes.
+
+### Faster
+
+- **Ball joints and hinges are solved eight at a time.** That holds for a ball with a
+  twist limit or a cone, or neither, and for a hinge with limits or without, where eight
+  of a kind share no moving body. Joints with a spring, a motor or a drive, and the
+  other kinds, are solved one by one as before.
+  ([#658](https://github.com/Rawframe-Project/maul3d/pull/658),
+  [#465](https://github.com/Rawframe-Project/maul3d/issues/465))
+- **A step no longer searches for each pair of shapes in the last step's list.**
+  ([#659](https://github.com/Rawframe-Project/maul3d/pull/659),
+  [#466](https://github.com/Rawframe-Project/maul3d/issues/466))
+- **A body's inertia is worked out once a step** and not for each of its contacts and
+  joints. ([#661](https://github.com/Rawframe-Project/maul3d/pull/661))
+
+### Cost
+
+- Where many bodies move and few of them touch, a step takes about 1 % more
+  instructions.
+- A world takes 36 bytes more of the step's scratch for each body of `bodyCapacity` and
+  16 for each joint of `jointCapacity`: 37 KiB for the default world.
+  ([limits](https://github.com/Rawframe-Project/maul3d/blob/main/docs/user/limits.md))
+
+### Known
+
+- The entries under Known of 1.14.1 still hold.
 
 ## [1.14.1](https://github.com/Rawframe-Project/maul3d/compare/v1.14.0...v1.14.1) (2026-12-26)
 
