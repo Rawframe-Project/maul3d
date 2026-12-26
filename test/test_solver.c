@@ -1404,8 +1404,98 @@ static void TestTrenchDragsNothing(void)
     }
 }
 
+typedef enum FloorChange
+{
+    FLOOR_ROLLS,         // it loses its rolling resistance
+    FLOOR_ROLLS_AND_ICE, // and its friction with it
+    FLOOR_PAINT,         // the ball rolls onto cells without resistance
+    FLOOR_CHANGES
+} FloorChange;
+
+// A floor of 40 m with rolling resistance, or a field of cells with it as far
+// as 1 m on, and with none from there.
+static m3ShapeId AddRollingFloor(m3World* world, FloorChange change)
+{
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    sd.rollingResistance = 0.2f;
+    if (change != FLOOR_PAINT)
+    {
+        bd.position = (m3Pos3){0.0, -1.0, 0.0};
+        return NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){20.0f, 1.0f, 20.0f});
+    }
+    static const float heights[41 * 41];
+    uint8_t cells[40 * 40];
+    for (int32_t c = 0; c < 40 * 40; ++c)
+    {
+        cells[c] = c % 40 < 21 ? 0 : 1;
+    }
+    const m3MeshSurfaceMaterial materials[2] = {{0.6f, 0.0f, 0.2f, {0.0f, 0.0f, 0.0f}},
+                                                {0.6f, 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}}};
+    bd.position = (m3Pos3){-20.0, 0.0, -20.0};
+    m3ShapeId field = NewHeightFieldShape(world, NewBody(world, &bd), &sd, heights, 41, 41, 1.0f);
+    m3HeightFieldShape_SetMaterials(world, field, materials, 2, cells);
+    return field;
+}
+
+// The most that a ball's spin grows in three seconds after its floor has lost
+// its rolling resistance.
+static float SpinGained(FloorChange change, float speed)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3ShapeId floor = AddRollingFloor(world, change);
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.type = m3_dynamicBody;
+    bd.enableSleep = false;
+    bd.position = (m3Pos3){change == FLOOR_PAINT ? 0.7 : 0.0, 0.5, 0.0};
+    bd.linearVelocity = (m3Vec3){speed, 0.0f, 0.0f};
+    bd.angularVelocity = (m3Vec3){0.0f, 0.0f, -2.0f * speed};
+    m3BodyId ball = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3Sphere sphere = {{0.0f, 0.0f, 0.0f}, 0.5f};
+    NewSphereShape(world, ball, &sd, &sphere);
+    bool changed = false;
+    float least = 0.0f;
+    float gained = 0.0f;
+    for (int32_t i = 0; i < 400 && m3Body_GetPosition(world, ball).x < 15.0; ++i)
+    {
+        if (i == 30 && change != FLOOR_PAINT)
+        {
+            m3Shape_SetRollingResistance(world, floor, 0.0f);
+            m3Shape_SetFriction(world, floor, change == FLOOR_ROLLS_AND_ICE ? 0.0f : 0.6f);
+        }
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        float spin = m3Length3(m3Body_GetAngularVelocity(world, ball));
+        bool now = change == FLOOR_PAINT ? m3Body_GetPosition(world, ball).x > 1.0 : i >= 30;
+        least = now && (!changed || spin < least) ? spin : least;
+        changed = changed || now;
+        gained = changed ? fmaxf(gained, spin - least) : 0.0f;
+    }
+    CHECK(changed || speed < 1.5f, "the ball meets the change");
+    m3DestroyWorld(world);
+    return gained;
+}
+
+// Where a floor loses its rolling resistance, nothing goes on turning the ball:
+// the impulse the resistance had stored goes with it.
+static void TestNothingRollsByItself(void)
+{
+    for (int32_t change = 0; change < FLOOR_CHANGES; ++change)
+    {
+        float most = 0.0f;
+        for (int32_t k = 0; k < 24; ++k)
+        {
+            most = fmaxf(most, SpinGained((FloorChange)change, 0.125f * (float)k));
+        }
+        printf("floor change %d: the spin grows by %.4f rad/s at most\n", change, (double)most);
+        CHECK(most < 0.05f, "a ball does not speed up by itself");
+    }
+}
+
 int main(void)
 {
+    TestNothingRollsByItself();
     TestTrenchDragsNothing();
     TestRollingResistance();
     TestHeavyBallRollsAlike();

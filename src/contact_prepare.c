@@ -228,9 +228,11 @@ static void PrepareCenterRows(m3ContactConstraint* c, const m3Manifold* manifold
     c->twistMass = twistK > 0.0f ? 1.0f / twistK : 0.0f;
     c->twistImpulse = manifold->twistImpulse;
 
-    c->rollingImpulse = manifold->rollingImpulse;
+    // Without resistance no row takes a stored impulse back, so none is loaded:
+    // it would turn the bodies for as long as the contact lasts.
     if (c->rollingResistance > 0.0f)
     {
+        c->rollingImpulse = manifold->rollingImpulse;
         c->rollingK.cx = m3Add3(c->invIA.cx, c->invIB.cx);
         c->rollingK.cy = m3Add3(c->invIA.cy, c->invIB.cy);
         c->rollingK.cz = m3Add3(c->invIA.cz, c->invIB.cz);
