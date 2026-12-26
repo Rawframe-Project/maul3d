@@ -219,6 +219,23 @@ static int32_t NextMoved(const m3Broadphase* bp, int32_t i, int32_t end)
     return at != NULL ? (int32_t)((const uint8_t*)at - bp->moved) : end;
 }
 
+// Sorts the candidates from kept on into those before, which are sorted: then
+// the pairs come out in their order and cost no sort. The room behind the list
+// is the second buffer; without enough of it the list stays as it is, and the
+// pairs are sorted.
+static void SortNewCandidates(m3World* world, int32_t kept)
+{
+    m3Broadphase* bp = &world->broadphase;
+    int32_t added = bp->candidateCount - kept;
+    int32_t room = M3_CANDIDATES_PER_PAIR * world->contacts.pairCapacity - bp->candidateCount;
+    if (added > 0 && added <= room)
+    {
+        uint64_t* spare = bp->candidateKeys + bp->candidateCount;
+        m3SortKeys(bp->candidateKeys + kept, spare, added);
+        m3MergeKeys(bp->candidateKeys, spare, kept, bp->candidateCount);
+    }
+}
+
 // Brings the candidate list up to date: every pair of tree leaves that
 // overlap, static-static aside. A leaf changes only when it moves, so
 // only pairs touching a moved leaf are dropped and requeried, and a
@@ -263,6 +280,7 @@ static int UpdateCandidates(m3World* world)
         m3TreeQueryMask(&bp->tree, leaf->lo, leaf->hi, targets, CandidateHit, &ctx);
         fits = ctx.overflow == 0;
     }
+    SortNewCandidates(world, kept);
     memset(bp->moved, 0, (size_t)world->shapes.shapeCapacity);
     bp->candidatesFresh = (uint8_t)fits;
     return fits;
