@@ -169,6 +169,7 @@ if(TARGET test_warmhold)
 endif()
 maul_add_test(generations WHITEBOX)
 maul_add_test(key_sort WHITEBOX)
+maul_add_test(tree_build WHITEBOX)
 maul_add_test(hf_seam WHITEBOX)
 maul_add_test(concurrency POSIX)
 # How much of the 64 KiB of stack that the task hook docs ask for the narrow
