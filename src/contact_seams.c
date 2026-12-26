@@ -41,6 +41,9 @@
 // short. The others can still be level with one of these.
 #define KEPT_CONTACTS 32
 
+// The fewest contacts a worker is given.
+#define SHARE_LEAST 256
+
 // How far from the plane of a face something is still level with it, in
 // meters: the solver's slop.
 #define LEVEL 0.005f
@@ -379,13 +382,17 @@ static int32_t StandingShape(const m3World* world, const SeamContacts* seams, in
     return (int32_t)(entry % 2 != 0 ? key & 0xFFFFFFFFu : key >> 32);
 }
 
-// Runs a pass over the contacts, on the workers where it is worth waking them.
+// Whether a pass over the contacts is worth waking workers for.
+M3_NODISCARD static bool IsShared(const m3World* world, int32_t count)
+{
+    return world->enqueueTask != NULL && count > 2 * SHARE_LEAST;
+}
+
 static void RunShared(m3World* world, m3TaskFunction* pass, void* task, int32_t count)
 {
-    const int32_t least = 256;
-    if (world->enqueueTask != NULL && count > 2 * least)
+    if (IsShared(world, count))
     {
-        m3RunTasks(world, pass, task, count, least);
+        m3RunTasks(world, pass, task, count, SHARE_LEAST);
     }
     else
     {
@@ -677,7 +684,8 @@ M3_NODISCARD static bool IsLevelEdge(const m3World* world, const SeamContacts* s
 }
 
 // Asks the rule of each contact without lifting a body, which the workers can
-// do side by side, and leaves those marked that may be with a level edge.
+// do side by side, and leaves those marked that may be with a level edge. The
+// calling thread alone would only ask twice.
 static void SiftRange(int32_t begin, int32_t end, void* context)
 {
     const AskTask* task = (const AskTask*)context;
@@ -699,7 +707,10 @@ bool m3MarkLevelSeams(m3World* world, m3ContactConstraint* constraints, int32_t 
         return false;
     }
     AskTask task = {world, &seams};
-    RunShared(world, SiftRange, &task, count);
+    if (IsShared(world, count))
+    {
+        RunShared(world, SiftRange, &task, count);
+    }
     for (int32_t i = 0; i < count; ++i)
     {
         for (int32_t entry = 2 * i;
