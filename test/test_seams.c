@@ -140,26 +140,37 @@ static void AddMover(TileRun* run, Mover mover, float radius)
 
 // Every other tile is odd, and raised by ledge. The floor moves at
 // floorSpeed.
-static TileRun RunOverTiles(Mover mover, float speed, OddTile odd, float ledge, float floorSpeed)
+static void AddTiles(m3World* world, OddTile odd, float ledge, float floorSpeed)
 {
-    const float radius = 0.3f;
-    m3WorldDef def = m3DefaultWorldDef();
-    def.meshCapacity = 8;
-    TileRun run = {NewWorld(&def), {0}, 0.0, 0.0};
     m3BodyDef bd = m3DefaultBodyDef();
     if (floorSpeed != 0.0f)
     {
         bd.type = m3_kinematicBody;
         bd.linearVelocity = (m3Vec3){floorSpeed, 0.0f, 0.0f};
     }
-    m3BodyId floor = NewBody(run.world, &bd);
+    m3BodyId floor = NewBody(world, &bd);
     for (int32_t i = -2; i < 12; ++i)
     {
         bool isOdd = (i & 1) != 0;
-        AddOddTile(run.world, floor, isOdd ? odd : ODD_BOX,
+        AddOddTile(world, floor, isOdd ? odd : ODD_BOX,
                    (m3Vec3){(float)i + 0.5f, (isOdd ? ledge : 0.0f) - 0.5f, 0.0f});
     }
-    bd = m3DefaultBodyDef();
+}
+
+// The mover is made before the tiles or after them, so that it is the first or
+// the second shape of its contacts.
+static TileRun RunOverTiles(Mover mover, float speed, OddTile odd, float ledge, float floorSpeed,
+                            bool moverFirst)
+{
+    const float radius = 0.3f;
+    m3WorldDef def = m3DefaultWorldDef();
+    def.meshCapacity = 8;
+    TileRun run = {NewWorld(&def), {0}, 0.0, 0.0};
+    if (!moverFirst)
+    {
+        AddTiles(run.world, odd, ledge, floorSpeed);
+    }
+    m3BodyDef bd = m3DefaultBodyDef();
     bd.type = m3_dynamicBody;
     bd.enableSleep = false;
     run.rest = (double)radius + (mover == MOVER_UPRIGHT ? 0.5 : 0.0);
@@ -175,6 +186,10 @@ static TileRun RunOverTiles(Mover mover, float speed, OddTile odd, float ledge, 
     }
     run.body = NewBody(run.world, &bd);
     AddMover(&run, mover, radius);
+    if (moverFirst)
+    {
+        AddTiles(run.world, odd, ledge, floorSpeed);
+    }
     return run;
 }
 
@@ -193,15 +208,17 @@ static void StepRun(TileRun* run, int32_t steps)
 static void TestBodiesPassLevelSeams(void)
 {
     static const float speeds[3] = {0.5f, 1.0f, 4.0f};
-    for (int32_t i = 0; i < 3 * (ODD_TILES + 2) * MOVERS; ++i)
+    for (int32_t n = 0; n < 2 * 3 * (ODD_TILES + 2) * MOVERS; ++n)
     {
+        int32_t i = n / 2;
+        bool first = n % 2 != 0;
         float speed = speeds[i % 3];
         int32_t kind = i / 3 % (ODD_TILES + 2);
         OddTile odd = kind < ODD_TILES ? (OddTile)kind : ODD_BOX;
         float ledge = kind == ODD_TILES ? 0.003f : 0.0f;
         float floorSpeed = kind == ODD_TILES + 1 ? 3.0f : 0.0f;
         TileRun run =
-            RunOverTiles((Mover)(i / (3 * (ODD_TILES + 2))), speed, odd, ledge, floorSpeed);
+            RunOverTiles((Mover)(i / (3 * (ODD_TILES + 2))), speed, odd, ledge, floorSpeed, first);
         StepRun(&run, speed < 3.0f ? 300 : 120);
         float kept = m3Body_GetLinearVelocity(run.world, run.body).x - floorSpeed;
         // A ledge lifts a crate by its front, which at half a meter a second
@@ -494,7 +511,7 @@ static void TestStepsAndWallsStayInTheWay(void)
     for (int32_t i = 0; i < 2 * MOVERS; ++i)
     {
         bool wall = i % 2 != 0;
-        TileRun run = RunOverTiles((Mover)(i / 2), 1.0f, ODD_BOX, wall ? 0.0f : 0.1f, 0.0f);
+        TileRun run = RunOverTiles((Mover)(i / 2), 1.0f, ODD_BOX, wall ? 0.0f : 0.1f, 0.0f, false);
         if (wall)
         {
             m3BodyDef bd = m3DefaultBodyDef();
@@ -509,7 +526,7 @@ static void TestStepsAndWallsStayInTheWay(void)
     }
     for (int32_t mover = 0; mover < MOVERS; ++mover)
     {
-        TileRun run = RunOverTiles((Mover)mover, 4.0f, ODD_BOX, 0.0f, 0.0f);
+        TileRun run = RunOverTiles((Mover)mover, 4.0f, ODD_BOX, 0.0f, 0.0f, false);
         StepRun(&run, 210);
         CHECK(m3Body_GetPosition(run.world, run.body).y < -0.3, "past the last tile it falls");
         m3DestroyWorld(run.world);

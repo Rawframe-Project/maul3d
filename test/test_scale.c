@@ -365,14 +365,16 @@ static uint64_t RunCarpet(bool shared, int32_t* contactsOut, int32_t* lostOut)
     m3ShapeDef sd = m3DefaultShapeDef();
     for (int32_t i = 0; i < 36; ++i)
     {
-        bd.position = (m3Pos3){10.0 * (double)(i % 6), -0.5, 10.0 * (double)(i / 6)};
+        int32_t row = i / 6;
+        bd.position = (m3Pos3){10.0 * (double)(i % 6), -0.5, 10.0 * (double)row};
         NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){5.0f, 0.5f, 5.0f});
     }
     uint64_t rng = 0xCA59E7ull;
     bd.type = m3_dynamicBody;
     for (int32_t i = 0; i < 900; ++i)
     {
-        bd.position = (m3Pos3){1.7 * (double)(i % 30), 0.42, 1.7 * (double)(i / 30)};
+        int32_t row = i / 30;
+        bd.position = (m3Pos3){1.7 * (double)(i % 30), 0.42, 1.7 * (double)row};
         float vx = (float)RandRange(&rng, -14.0, 14.0);
         bd.linearVelocity = (m3Vec3){vx, 0.0f, (float)RandRange(&rng, -14.0, 14.0)};
         m3BodyId body = NewBody(world, &bd);

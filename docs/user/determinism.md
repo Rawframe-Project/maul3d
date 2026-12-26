@@ -123,9 +123,10 @@ keeps under 48 KiB of stack in an optimized build and under 56 KiB in
 one without optimization, so give the threads that run pieces at least
 64 KiB.
 
-A step hands over up to five tasks, one after the other: two of the
-search for pairs, the narrow phase, the preparation of the contacts,
-and the solver's substeps as one task. One with little to do is done on
+A step hands over up to nine tasks, one after the other: two of the
+search for pairs, the narrow phase, four that prepare the contacts, the
+solver's substeps as one task, and one that finds which boxes in the
+tree have to follow their bodies. One with little to do is done on
 the calling thread instead, since waking a worker takes longer, so a
 step of a few bodies hands over nothing, nor does the solver where most
 of the work has to run in order, as for a [long
