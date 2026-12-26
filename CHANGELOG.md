@@ -7,6 +7,15 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.14.2](https://github.com/Rawframe-Project/maul3d/compare/v1.14.1...v1.14.2) (2026-12-26)
+
+
+### Changed
+
+* **collision:** a step's pairs walk along those of the last one ([#659](https://github.com/Rawframe-Project/maul3d/issues/659)) ([655870e](https://github.com/Rawframe-Project/maul3d/commit/655870eff47f20f4600d2813ee35e7c22879d1b6))
+* **joint:** eight joints of a kind are solved at once ([#658](https://github.com/Rawframe-Project/maul3d/issues/658)) ([5d470f5](https://github.com/Rawframe-Project/maul3d/commit/5d470f5fa44da08dcac51d7328fe45fb7cbe1793))
+* **solver:** a body's inertia is worked out once a step, in eights ([#661](https://github.com/Rawframe-Project/maul3d/issues/661)) ([e763665](https://github.com/Rawframe-Project/maul3d/commit/e763665c0965edcf7cf5d853026813fcec55f5d5))
+
 ## [1.14.1](https://github.com/Rawframe-Project/maul3d/compare/v1.14.0...v1.14.1) (2026-12-26)
 
 A step is faster on one thread, and on several if your workers spin for a moment
