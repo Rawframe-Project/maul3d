@@ -29,4 +29,4 @@ static void SolveParallel(m3JointConstraint* c, const m3JointPose* pose, m3Joint
     m3SolveAlignment(&f, b, c->softness, pass->biased, &c->perpImpulse.x, &c->perpImpulse.y);
 }
 
-const m3JointKind m3_parallelJointKind = {PrepareParallel, WarmStartParallel, SolveParallel};
+const m3JointKind m3_parallelJointKind = {PrepareParallel, WarmStartParallel, SolveParallel, NULL};

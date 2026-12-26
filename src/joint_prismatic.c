@@ -23,61 +23,67 @@ static void PreparePrismatic(m3World* world, m3JointConstraint* c, const m3Joint
     (void)f;
 }
 
-typedef struct SlideRows
-{
-    m3JointRow across[2];
-    m3JointRow along;
-    m3JointFrames frames;
-} SlideRows;
+#define TRAVEL_ROWS (M3_JOINT_LIMIT | M3_JOINT_MOTOR | M3_JOINT_SPRING)
 
-static SlideRows BuildRows(const m3JointConstraint* c, const m3JointPose* pose)
+static void KeepPrismatic(m3JointConstraint* c, const m3JointPose* pose, const m3JointBodies* b)
 {
-    SlideRows r;
-    r.frames = m3PoseFrames(c, pose);
-    r.across[0] = m3SlideRow(pose, m3FrameAxis(r.frames.a, 0));
-    r.across[1] = m3SlideRow(pose, m3FrameAxis(r.frames.a, 1));
-    r.along = m3SlideRow(pose, m3FrameAxis(r.frames.a, 2));
-    return r;
+    m3JointKept* kept = &c->kept;
+    m3JointFrames f = m3PoseFrames(c, pose);
+    kept->frames = f;
+    m3Vec3 along = m3FrameAxis(f.a, 2);
+    kept->rows[0] = m3SlideRow(pose, along);
+    kept->values[0] = m3Dot3(pose->gap, along);
+    kept->masses[0] = (c->flags & TRAVEL_ROWS) != 0 ? m3RowMass(&kept->rows[0], b) : 0.0f;
+    // The rotation lock and the two rows across the slide share B, and an
+    // anchor far from B's center couples them almost fully: solved one
+    // after the other, each undid most of the other's work.
+    m3RowBlock* block = &kept->block;
+    block->count = 5;
+    block->rows[0] = m3TurnRow((m3Vec3){1.0f, 0.0f, 0.0f});
+    block->rows[1] = m3TurnRow((m3Vec3){0.0f, 1.0f, 0.0f});
+    block->rows[2] = m3TurnRow((m3Vec3){0.0f, 0.0f, 1.0f});
+    block->rows[3] = m3SlideRow(pose, m3FrameAxis(f.a, 0));
+    block->rows[4] = m3SlideRow(pose, m3FrameAxis(f.a, 1));
+    m3FactorRowBlock(block, b);
 }
 
 static void WarmStartPrismatic(const m3JointConstraint* c, const m3JointPose* pose,
                                m3JointBodies* b)
 {
-    SlideRows r = BuildRows(c, pose);
-    m3PushRow(&r.along, b, c->springImpulse.x + c->perpImpulse.z);
-    m3WarmStartLimits(&r.along, c->limitImpulse.x, c->limitImpulse.y, b);
+    (void)pose; // the rows are kept
+    const m3JointKept* kept = &c->kept;
+    const m3JointRow* along = &kept->rows[0];
+    m3PushRow(along, b, c->springImpulse.x + c->perpImpulse.z);
+    m3WarmStartLimits(along, c->limitImpulse.x, c->limitImpulse.y, b);
     m3PushTurn(b, c->angularImpulse);
-    m3PushRow(&r.across[0], b, c->perpImpulse.x);
-    m3PushRow(&r.across[1], b, c->perpImpulse.y);
+    m3PushRow(&kept->block.rows[3], b, c->perpImpulse.x);
+    m3PushRow(&kept->block.rows[4], b, c->perpImpulse.y);
 }
 
 static void SolvePrismatic(m3JointConstraint* c, const m3JointPose* pose, m3JointBodies* b,
                            const m3JointPass* pass)
 {
-    SlideRows r = BuildRows(c, pose);
-    float travel = m3Dot3(pose->gap, m3FrameAxis(r.frames.a, 2));
-    m3SolveDrive(&r.along, travel, c, b, pass, &c->springImpulse.x, &c->perpImpulse.z);
+    const m3JointKept* kept = &c->kept;
+    const m3JointFrames* f = &kept->frames;
+    const m3JointRow* along = &kept->rows[0];
+    float mass = kept->masses[0];
+    float travel = kept->values[0];
+    m3SolveDrive(along, mass, travel, c, b, pass, &c->springImpulse.x, &c->perpImpulse.z);
     if ((c->flags & M3_JOINT_LIMIT) != 0)
     {
-        m3SolveLimits(&r.along, travel, c->lowerLimit, c->upperLimit, c->softness,
+        m3SolveLimits(along, mass, travel, c->lowerLimit, c->upperLimit, c->softness,
                       &c->limitImpulse.x, &c->limitImpulse.y, b, pass);
     }
-    // The rotation lock and the two rows across the slide share B, and an
-    // anchor far from B's center couples them almost fully: solved one
-    // after the other, each undid most of the other's work.
     m3RowDrive unit = m3HeldDrive(c->softness, 1.0f, pass->biased);
-    m3Vec3 error =
-        pass->biased ? m3RotationError(&r.frames, s_identity) : (m3Vec3){0.0f, 0.0f, 0.0f};
+    m3Vec3 error = pass->biased ? m3RotationError(f, s_identity) : (m3Vec3){0.0f, 0.0f, 0.0f};
     m3Vec3 turnBias = m3BlockBias(unit, error);
-    const m3JointRow rows[5] = {m3TurnRow((m3Vec3){1.0f, 0.0f, 0.0f}),
-                                m3TurnRow((m3Vec3){0.0f, 1.0f, 0.0f}),
-                                m3TurnRow((m3Vec3){0.0f, 0.0f, 1.0f}), r.across[0], r.across[1]};
     const float bias[5] = {turnBias.x, turnBias.y, turnBias.z,
-                           unit.bias * m3Dot3(pose->gap, m3FrameAxis(r.frames.a, 0)),
-                           unit.bias * m3Dot3(pose->gap, m3FrameAxis(r.frames.a, 1))};
+                           unit.bias * m3Dot3(pose->gap, m3FrameAxis(f->a, 0)),
+                           unit.bias * m3Dot3(pose->gap, m3FrameAxis(f->a, 1))};
     float* const accumulated[5] = {&c->angularImpulse.x, &c->angularImpulse.y, &c->angularImpulse.z,
                                    &c->perpImpulse.x, &c->perpImpulse.y};
-    m3SolveRowBlock(rows, 5, b, bias, unit, accumulated);
+    m3SolveFactoredBlock(&kept->block, b, bias, unit, accumulated);
 }
 
-const m3JointKind m3_prismaticJointKind = {PreparePrismatic, WarmStartPrismatic, SolvePrismatic};
+const m3JointKind m3_prismaticJointKind = {PreparePrismatic, WarmStartPrismatic, SolvePrismatic,
+                                           KeepPrismatic};

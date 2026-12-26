@@ -74,4 +74,4 @@ static void SolveGear(m3JointConstraint* c, const m3JointPose* pose, m3JointBodi
                M3_ROW_FREE);
 }
 
-const m3JointKind m3_gearJointKind = {PrepareGear, WarmStartGear, SolveGear};
+const m3JointKind m3_gearJointKind = {PrepareGear, WarmStartGear, SolveGear, NULL};

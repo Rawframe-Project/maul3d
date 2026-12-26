@@ -19,6 +19,19 @@ static void PrepareWeld(m3World* world, m3JointConstraint* c, const m3JointFrame
     (void)f;
 }
 
+static void KeepWeld(m3JointConstraint* c, const m3JointPose* pose, const m3JointBodies* b)
+{
+    m3JointKept* kept = &c->kept;
+    kept->frames = m3PoseFrames(c, pose);
+    m3RowBlock* block = &kept->block;
+    block->count = 6;
+    block->rows[0] = m3TurnRow((m3Vec3){1.0f, 0.0f, 0.0f});
+    block->rows[1] = m3TurnRow((m3Vec3){0.0f, 1.0f, 0.0f});
+    block->rows[2] = m3TurnRow((m3Vec3){0.0f, 0.0f, 1.0f});
+    m3PinRows(pose, block->rows + 3);
+    m3FactorRowBlock(block, b);
+}
+
 static void WarmStartWeld(const m3JointConstraint* c, const m3JointPose* pose, m3JointBodies* b)
 {
     m3PushTurn(b, c->angularImpulse);
@@ -32,17 +45,13 @@ static void SolveWeld(m3JointConstraint* c, const m3JointPose* pose, m3JointBodi
     m3Vec3 error = {0.0f, 0.0f, 0.0f};
     if (pass->biased)
     {
-        m3JointFrames f = m3PoseFrames(c, pose);
-        error = m3RotationError(&f, s_identity);
+        error = m3RotationError(&c->kept.frames, s_identity);
     }
     m3Vec3 turnBias = m3BlockBias(unit, error);
-    const m3JointRow rows[3] = {m3TurnRow((m3Vec3){1.0f, 0.0f, 0.0f}),
-                                m3TurnRow((m3Vec3){0.0f, 1.0f, 0.0f}),
-                                m3TurnRow((m3Vec3){0.0f, 0.0f, 1.0f})};
-    const float bias[3] = {turnBias.x, turnBias.y, turnBias.z};
-    float* const accumulated[3] = {&c->angularImpulse.x, &c->angularImpulse.y,
-                                   &c->angularImpulse.z};
-    m3SolveJointPointWith(c, pose, b, pass, rows, 3, bias, accumulated);
+    float bias[6] = {turnBias.x, turnBias.y, turnBias.z};
+    float* accumulated[6] = {&c->angularImpulse.x, &c->angularImpulse.y, &c->angularImpulse.z};
+    m3PinSlots(c, m3BlockBias(unit, pose->gap), bias + 3, accumulated + 3);
+    m3SolveFactoredBlock(&c->kept.block, b, bias, unit, accumulated);
 }
 
-const m3JointKind m3_weldJointKind = {PrepareWeld, WarmStartWeld, SolveWeld};
+const m3JointKind m3_weldJointKind = {PrepareWeld, WarmStartWeld, SolveWeld, KeepWeld};

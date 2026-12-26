@@ -73,7 +73,10 @@ float m3RowMass(const m3JointRow* row, const m3JointBodies* b);
 void m3PushRow(const m3JointRow* row, m3JointBodies* b, float impulse);
 
 // Solves one row with its accumulated impulse held in [lo, hi] and
-// within M3_ROW_SPEED_BOUND. Returns the impulse applied.
+// within M3_ROW_SPEED_BOUND. Returns the impulse applied. The second form
+// takes the row's mass, for one that is solved more than once at its pose.
+float m3SolveRowOfMass(const m3JointRow* row, float mass, m3JointBodies* b, m3RowDrive drive,
+                       float* accumulated, float lo, float hi);
 float m3SolveRow(const m3JointRow* row, m3JointBodies* b, m3RowDrive drive, float* accumulated,
                  float lo, float hi);
 
@@ -86,6 +89,27 @@ void m3SolveRowPair(const m3JointRow rows[2], m3JointBodies* b, const float bias
 // The most rows m3SolveRowBlock takes.
 #define M3_BLOCK_ROWS 6
 
+// Rows of one block with what follows from them and the bodies' masses alone:
+// the responses M^-1 J^T and the factors L and D of their couplings.
+typedef struct m3RowBlock
+{
+    int32_t count;
+    bool solid; // factored; else the rows are solved one at a time
+    bool linear[M3_BLOCK_ROWS];
+    float diagonal[M3_BLOCK_ROWS]; // of the couplings
+    double pivots[M3_BLOCK_ROWS];
+    double lower[M3_BLOCK_ROWS][M3_BLOCK_ROWS];
+    m3JointRow rows[M3_BLOCK_ROWS];
+    m3JointRow response[M3_BLOCK_ROWS];
+} m3RowBlock;
+
+// Factors a block whose rows and count are set.
+void m3FactorRowBlock(m3RowBlock* block, const m3JointBodies* b);
+
+// One solve of a factored block, as m3SolveRowBlock does it.
+void m3SolveFactoredBlock(const m3RowBlock* block, m3JointBodies* b, const float* bias,
+                          m3RowDrive drive, float* const* accumulated);
+
 // Solves up to M3_BLOCK_ROWS coupled rows as one block, all driven with
 // the same scale and leak and each with its own bias, each accumulated
 // impulse held within M3_ROW_SPEED_BOUND. The couplings are factored in
@@ -95,6 +119,10 @@ void m3SolveRowBlock(const m3JointRow* rows, int32_t count, m3JointBodies* b, co
 
 // The three rows that pin B's anchor to A's, solved as one block, with
 // the accumulated impulse held within a ball of radius budget.
+// The first form makes the block's inverse mass k, which the second takes.
+m3Mat3 m3PointBlockOf(m3Vec3 armA, m3Vec3 armB, const m3JointBodies* b);
+void m3SolvePointBlockOf(const m3Mat3* k, m3Vec3 armA, m3Vec3 armB, m3JointBodies* b, m3Vec3 bias,
+                         m3RowDrive drive, m3Vec3* accumulated, float budget);
 void m3SolvePointBlock(m3Vec3 armA, m3Vec3 armB, m3JointBodies* b, m3Vec3 bias, m3RowDrive drive,
                        m3Vec3* accumulated, float budget);
 void m3PushPoint(m3Vec3 armA, m3Vec3 armB, m3JointBodies* b, m3Vec3 impulse);

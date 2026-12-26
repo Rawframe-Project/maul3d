@@ -238,7 +238,7 @@ static void SolveLinearLimits(m3JointConstraint* c, const m3JointPose* pose, con
         }
         else if (mode == MODE_LIMITED)
         {
-            m3SolveLimits(&row, coord, *m3Component(&c->genLinLower, k),
+            m3SolveLimits(&row, m3RowMass(&row, b), coord, *m3Component(&c->genLinLower, k),
                           *m3Component(&c->genLinUpper, k), c->softness,
                           m3Component(&c->impulse, k), m3Component(&c->perpImpulse, k), b, pass);
         }
@@ -270,7 +270,7 @@ static void SolveAngularLimits(m3JointConstraint* c, const m3JointFrames* f, m3J
             }
             else
             {
-                m3SolveLimits(&row, angle, lower, upper, c->softness,
+                m3SolveLimits(&row, m3RowMass(&row, b), angle, lower, upper, c->softness,
                               m3Component(&c->angularImpulse, k), &c->limitImpulse.x, b, pass);
             }
         }
@@ -293,4 +293,4 @@ static void SolveGeneric(m3JointConstraint* c, const m3JointPose* pose, m3JointB
     }
 }
 
-const m3JointKind m3_genericJointKind = {PrepareGeneric, WarmStartGeneric, SolveGeneric};
+const m3JointKind m3_genericJointKind = {PrepareGeneric, WarmStartGeneric, SolveGeneric, NULL};
