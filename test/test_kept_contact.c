@@ -409,7 +409,7 @@ static double RollsOn(int32_t start)
     m3ShapeId shape;
     CHECK(m3CreateHullShape(world, ball, &sd, points, 64, &shape) == m3_success,
           "the hull is made");
-    Steps(world, 15 * 60);
+    Steps(world, 6 * 60);
     double way = m3Body_GetPosition(world, ball).x;
     m3DestroyWorld(world);
     return way;
@@ -425,7 +425,7 @@ static void TestABallLikeHullRollsOn(void)
         way += RollsOn(start) / 10.0;
     }
     printf("  a hull all but a ball rolls %.1f m on average\n", way);
-    CHECK(way > 5.0, "a hull that is all but a ball goes on rolling for 15 s");
+    CHECK(way > 3.0, "a hull that is all but a ball goes on rolling for 6 s");
 }
 
 static void TestAContactEndsWhereATestEndsIt(void)

@@ -97,3 +97,17 @@ A heap that does not come to rest costs more than any search for contacts, so it
 | Box3D at `8441b4a0`, 4 substeps | 3,023 | 6.4 mm | 5.0 mm | 9.3 mm |
 
 The time is compared at one collision step of Jolt. With two, more towers stand there than here, and more do in Box3D too. No pillar falls over in any of them.
+
+Small and fast cubes, 60 flat falls each onto a box, how far they slid on average, and in brackets how many of the 60 fell over:
+
+| | 5 cm, 5 m/s | 5 cm, 10 m/s | 5 cm, 20 m/s | 10 cm, 5 m/s | 10 cm, 10 m/s | 10 cm, 20 m/s | 50 cm, 5 m/s | 50 cm, 10 m/s | 50 cm, 20 m/s |
+|---|---|---|---|---|---|---|---|---|---|
+| Maul3D 1.14.3 | 6.5 mm | 13.3 mm | 104 mm (59) | 6.0 mm | 15.7 mm | 121 mm (56) | 6.7 mm | 13.3 mm | 36.6 mm |
+| Maul3D now | 0.1 mm | 0.2 mm | 0.0 mm | 0.1 mm | 0.2 mm | 0.0 mm | 0.1 mm | 0.2 mm | 0.7 mm |
+| Maul3D now, on a plane | 0.1 mm | 0.2 mm | 0.0 mm | 0.1 mm | 0.2 mm | 0.0 mm | 0.4 mm | 0.2 mm | 0.0 mm |
+| Maul3D now, on a mesh | 0.1 mm | 0.1 mm | 0.0 mm | 0.2 mm | 0.2 mm | 0.2 mm | 6.0 mm | 5.7 mm | 5.3 mm |
+| Jolt, 1 collision step | 0.0 mm | 0.1 mm | 0.2 mm (13) | 0.0 mm | 0.1 mm | 0.2 mm | 0.0 mm | 0.1 mm | 0.2 mm |
+| Jolt, 2 collision steps | 0.0 mm | 0.0 mm | 0.1 mm | 0.0 mm | 0.0 mm | 0.1 mm | 0.0 mm | 0.0 mm | 0.1 mm |
+| Box3D, 4 substeps | 9.2 mm | 5.4 mm | 5.1 mm | 7.2 mm | 22.3 mm | 24.7 mm | 6.8 mm | 17.4 mm | 57.4 mm |
+
+On a mesh a crate gets no contact before it is 2 cm away, so a larger one still slides there: 1.14.3 had 9.1, 16.8 and 60.8 mm for the cube of 50 cm.

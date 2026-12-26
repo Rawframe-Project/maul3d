@@ -17,6 +17,62 @@
 
 #include <string.h>
 
+// What filled says of a shape: its bounds are there, and it goes further in the
+// step than a contact holds bodies apart, taken for two that do so together.
+enum
+{
+    k_filled = 1,
+    k_fast = 2
+};
+
+// How far a hull's body goes in the step; the other shapes are not looked for
+// on their way.
+static m3Vec3 WayOf(const m3World* world, int32_t shape, float dt)
+{
+    m3Vec3 v = world->bodies.linearVelocities[world->shapes.shapeBody[shape]];
+    return world->shapes.shapeType[shape] == (uint8_t)m3_hullShape ? m3MulSV3(dt, v)
+                                                                   : (m3Vec3){0.0f, 0.0f, 0.0f};
+}
+
+// Takes a way into a box, or out of it again with a sign of -1: as far along
+// each axis as a contact holds what it meets there (contact_meet.c).
+static void GrowAlong(m3Aabb3d* box, m3Vec3 way, double sign)
+{
+    const float along[3] = {way.x, way.y, way.z};
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        box->lo[k] += sign * (double)m3MaxF(m3MinF(along[k], 0.0f), -M3_MEET_REACH);
+        box->hi[k] += sign * (double)m3MinF(m3MaxF(along[k], 0.0f), M3_MEET_REACH);
+    }
+}
+
+// Whether two shapes meet by the way of the one against the other, from their
+// fresh boxes, which each have their own way in them. Bodies that go fast side by
+// side do not, or a stack that is carried along would pair each of its boxes with
+// all that lie ahead of it.
+M3_NODISCARD static bool MeetOnTheWay(const m3World* world, float dt, int32_t i, int32_t j,
+                                      m3Aabb3d a, m3Aabb3d b)
+{
+    m3Vec3 wayI = WayOf(world, i, dt);
+    m3Vec3 wayJ = WayOf(world, j, dt);
+    GrowAlong(&a, wayI, -1.0);
+    GrowAlong(&b, wayJ, -1.0);
+    if (world->shapes.shapeType[i] == world->shapes.shapeType[j]) // only hulls have a way
+    {
+        GrowAlong(&a, m3Sub3(wayI, wayJ), 1.0);
+    }
+    return m3BoundsOverlap(&a, &b);
+}
+
+// Whether two shapes may meet in the step. Only for those that go far is their
+// own way more than what a contact holds them apart anyway.
+M3_NODISCARD static inline bool MayMeet(const m3World* world, const m3PairScan* scan, int32_t i,
+                                        int32_t j, const m3Aabb3d* a, const m3Aabb3d* b)
+{
+    bool fast = scan->filled[i] == k_fast || scan->filled[j] == k_fast;
+    return m3BoundsOverlap(a, b) && (!fast || MeetOnTheWay(world, scan->dt, i, j, *a, *b));
+}
+
 // Fresh bounds of one shape for this step: a shape that stands or sleeps is
 // filled in when something first asks.
 static m3Aabb3d FreshBounds(const m3World* world, m3PairScan* scan, int32_t shape)
@@ -24,7 +80,7 @@ static m3Aabb3d FreshBounds(const m3World* world, m3PairScan* scan, int32_t shap
     if (scan->filled[shape] == 0)
     {
         scan->bounds[shape] = m3ShapeBounds(world, shape);
-        scan->filled[shape] = 1;
+        scan->filled[shape] = k_filled;
     }
     return scan->bounds[shape];
 }
@@ -158,7 +214,7 @@ M3_NODISCARD static bool QueryHit(int32_t other, void* context)
     // the pair list equals the brute-force referee STRUCTURALLY, not
     // by luck.
     m3Aabb3d fresh = FreshBounds(ctx->world, ctx->scan, other);
-    if (!m3BoundsOverlap(&ctx->selfBounds, &fresh))
+    if (!MayMeet(ctx->world, ctx->scan, ctx->self, other, &ctx->selfBounds, &fresh))
     {
         return true;
     }
@@ -407,7 +463,8 @@ static void MarkCandidates(int32_t begin, int32_t end, void* context)
         {
             m3Aabb3d a = SharedBounds(task, i);
             m3Aabb3d b = SharedBounds(task, j);
-            task->emits[k] = m3BoundsOverlap(&a, &b) && m3PairAllowed(world, i, j) ? 1 : 0;
+            bool near = MayMeet(world, task->scan, i, j, &a, &b);
+            task->emits[k] = near && m3PairAllowed(world, i, j) ? 1 : 0;
         }
     }
 }
@@ -428,7 +485,7 @@ static void EmitInOnePass(m3World* world, m3PairScan* scan)
         }
         m3Aabb3d a = FreshBounds(world, scan, i);
         m3Aabb3d b = FreshBounds(world, scan, j);
-        if (m3BoundsOverlap(&a, &b) && m3PairAllowed(world, i, j))
+        if (MayMeet(world, scan, i, j, &a, &b) && m3PairAllowed(world, i, j))
         {
             m3PushPair(world, bp->candidateKeys[k]);
         }
@@ -498,26 +555,17 @@ typedef struct BoundsTask
 {
     const m3World* world;
     m3PairScan* scan;
-    float dt;
 } BoundsTask;
 
-// A hull's box also takes in the way its body goes in the step, as far as a
-// contact holds what it meets there (contact_meet.c).
-static m3Aabb3d BoundsOnTheWay(const m3World* world, int32_t shape, float dt)
+// A hull's box also takes in the way its body goes in the step.
+static void FillOnTheWay(const m3World* world, m3PairScan* scan, int32_t shape)
 {
+    m3Vec3 way = WayOf(world, shape, scan->dt);
     m3Aabb3d box = m3ShapeBounds(world, shape);
-    if (world->shapes.shapeType[shape] != (uint8_t)m3_hullShape)
-    {
-        return box;
-    }
-    m3Vec3 way = m3MulSV3(dt, world->bodies.linearVelocities[world->shapes.shapeBody[shape]]);
-    const float along[3] = {way.x, way.y, way.z};
-    for (int32_t k = 0; k < 3; ++k)
-    {
-        box.lo[k] += (double)m3MaxF(m3MinF(along[k], 0.0f), -M3_MEET_REACH);
-        box.hi[k] += (double)m3MinF(m3MaxF(along[k], 0.0f), M3_MEET_REACH);
-    }
-    return box;
+    GrowAlong(&box, way, 1.0);
+    scan->bounds[shape] = box;
+    bool fast = 2.0f * m3Dot3(way, way) > M3_AABB_MARGIN * M3_AABB_MARGIN;
+    scan->filled[shape] = fast ? k_fast : k_filled;
 }
 
 static void BoundsRange(int32_t begin, int32_t end, void* context)
@@ -525,8 +573,7 @@ static void BoundsRange(int32_t begin, int32_t end, void* context)
     const BoundsTask* task = (const BoundsTask*)context;
     for (int32_t k = begin; k < end; ++k)
     {
-        int32_t shape = task->scan->moving[k];
-        task->scan->bounds[shape] = BoundsOnTheWay(task->world, shape, task->dt);
+        FillOnTheWay(task->world, task->scan, task->scan->moving[k]);
     }
 }
 
@@ -543,7 +590,8 @@ bool m3BeginPairScan(m3World* world, float dt, m3PairScan* scan)
         return false;
     }
     ListMoving(world, scan);
-    BoundsTask task = {world, scan, dt};
+    scan->dt = dt;
+    BoundsTask task = {world, scan};
     const int32_t least = 128;
     if (world->enqueueTask != NULL && scan->movingCount > 4 * least)
     {

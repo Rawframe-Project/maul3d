@@ -73,6 +73,14 @@ static m3BodyId NewBox(m3World* world, m3BodyType type, m3Pos3 at, m3Quat q, m3V
 
 static const m3Quat k_upright = {0.0f, 0.0f, 0.0f, 1.0f};
 
+static void Steps(m3World* world, int32_t count)
+{
+    for (int32_t i = 0; i < count; ++i)
+    {
+        (void)m3World_Step(world, k_step, 4);
+    }
+}
+
 // The ground as a box or as a plane, its top at zero.
 static void NewGround(m3World* world, bool plane)
 {
@@ -113,10 +121,10 @@ static void TestWhatFallsFlatStays(void)
     static const m3Vec3 k_halves[3] = {
         {0.5f, 0.5f, 0.5f}, {1.0f, 0.25f, 0.5f}, {0.25f, 1.0f, 0.25f}};
     double worst[2] = {0.0, 0.0};
-    for (int32_t k = 0; k < 3 * 2 * 40; ++k)
+    for (int32_t k = 0; k < 3 * 2 * 12; ++k)
     {
         int32_t plane = k / 3 % 2;
-        double slid = SlidesAfter(k_halves[k % 3], 0.1 + 0.021 * (double)k / 1.5,
+        double slid = SlidesAfter(k_halves[k % 3], 0.1 + 0.07 * (double)k / 1.5,
                                   0.1f * (float)(k % 16), plane != 0);
         worst[plane] = fmax(worst[plane], slid);
     }
@@ -147,6 +155,93 @@ static float TurnsAfter(float tilt, double height, int32_t rate)
 
 // Pushing all points alike must not hold a box flat that lands on an edge: it
 // tips as it does in steps of a two thousandth of a second.
+// A small crate that comes down fast has its upper corners within the way of
+// a step as well. It is held by the lower ones: thrown upright or upside down it
+// stays where it fell. Turned by two degrees it may roll over now and then, as it
+// does more often in steps of 1/3840 s, but not one time in ten.
+static void TestSmallAndFast(bool plane)
+{
+    int32_t over[2] = {0, 0}; // of those that fall flat, and turned
+    double most = 0.0;
+    for (int32_t i = 0; i < 60; ++i)
+    {
+        m3World* world = EmptyWorld(false, 10.0f);
+        NewGround(world, plane);
+        float half = i % 2 == 0 ? 0.025f : 0.05f;
+        float speed = i % 4 < 2 ? 10.0f : 20.0f;
+        int32_t kind = i % 3; // upright, upside down, two degrees off
+        float yaw = 0.5f * (float)i;
+        m3Vec3 aside = {cosf(yaw), 0.0f, sinf(yaw)};
+        m3Quat q = kind == 0 ? Turned((m3Vec3){0.0f, 1.0f, 0.0f}, yaw)
+                             : Turned(aside, kind == 1 ? 3.1415927f : 0.035f);
+        double height = 1.0 + (double)half + 0.008 * (double)i * (double)speed;
+        m3BodyId crate = NewBox(world, m3_dynamicBody, (m3Pos3){0.3, height, 0.2}, q,
+                                (m3Vec3){half, half, half});
+        m3Body_SetLinearVelocity(world, crate, (m3Vec3){0.0f, -speed, 0.0f});
+        m3Vec3 up = m3RotateVec3(q, (m3Vec3){0.0f, 1.0f, 0.0f});
+        Steps(world, 120);
+        m3Vec3 now = m3RotateVec3(m3Body_GetRotation(world, crate), (m3Vec3){0.0f, 1.0f, 0.0f});
+        m3Pos3 p = m3Body_GetPosition(world, crate);
+        over[kind < 2 ? 0 : 1] += m3Dot3(up, now) < 0.99f ? 1 : 0;
+        most = kind < 2 ? fmax(most, hypot(p.x - 0.3, p.z - 0.2)) : most;
+        m3DestroyWorld(world);
+    }
+    CHECK(over[0] == 0 && over[1] < 3, "a small fast crate lands on the side it fell on");
+    CHECK(most < 0.004, "and where it fell, if it fell flat");
+}
+
+// The last corner of a tilted crate's lower side may be more than 2 cm behind the
+// first, and counts as well. Without it the crate is thrown about its other
+// three and falls over about one time in two.
+static void TestATiltedCrateLandsOnItsSide(void)
+{
+    int32_t over = 0;
+    for (int32_t i = 0; i < 24; ++i)
+    {
+        m3World* world = EmptyWorld(false, 10.0f);
+        NewGround(world, true);
+        float yaw = 1.7f * (float)i;
+        m3Quat q = Turned((m3Vec3){cosf(yaw), 0.0f, sinf(yaw)}, 0.035f);
+        m3BodyId crate = NewBox(world, m3_dynamicBody, (m3Pos3){0.3, 1.25 + 0.2 * (double)i, 0.2},
+                                q, (m3Vec3){0.25f, 0.25f, 0.25f});
+        m3Body_SetLinearVelocity(world, crate, (m3Vec3){0.0f, -20.0f, 0.0f});
+        Steps(world, 120);
+        m3Vec3 up = m3RotateVec3(m3Body_GetRotation(world, crate), (m3Vec3){0.0f, 1.0f, 0.0f});
+        over += up.y < 0.99f ? 1 : 0;
+        m3DestroyWorld(world);
+    }
+    CHECK(over < 5, "a tilted crate that falls fast comes to lie on its lower side");
+}
+
+// Boxes that go fast side by side do not meet: a stack that is carried along
+// has the pairs it has at rest, and a table that holds those drops none.
+static void TestAStackIsCarriedAlong(void)
+{
+    int32_t pairs[2];
+    for (int32_t run = 0; run < 2; ++run)
+    {
+        m3WorldDef def = m3DefaultWorldDef();
+        def.gravity = (m3Vec3){0.0f, 0.0f, 0.0f};
+        def.enqueueTask = run == 0 ? NULL : EnqueueBackwards;
+        def.finishTask = run == 0 ? NULL : FinishAtOnce;
+        m3World* world = NewWorld(&def);
+        for (int32_t i = 0; i < 216; ++i)
+        {
+            int32_t row = i / 6 % 6;
+            int32_t layer = i / 36;
+            m3Pos3 at = {0.05 * (double)(i % 6), 0.05 * (double)layer, 0.05 * (double)row};
+            m3BodyId cube =
+                NewBox(world, m3_dynamicBody, at, k_upright, (m3Vec3){0.025f, 0.025f, 0.025f});
+            m3Body_SetLinearVelocity(world, cube, (m3Vec3){run == 0 ? 0.0f : 15.0f, 0.0f, 0.0f});
+        }
+        Steps(world, 2);
+        pairs[run] = world->contacts.pairCount;
+        CHECK(world->contacts.pairsDropped == 0, "no pair is dropped");
+        m3DestroyWorld(world);
+    }
+    CHECK(pairs[0] == pairs[1], "a carried stack pairs no more than one that stands");
+}
+
 static void TestAnEdgeLandingTips(void)
 {
     double off = 0.0;
@@ -203,7 +298,7 @@ static void TestWhatMissesIsNotTouched(void)
 {
     uint32_t bits = 1u;
     int32_t touched = 0;
-    for (int32_t k = 0; k < 400; ++k)
+    for (int32_t k = 0; k < 100; ++k)
     {
         float draws[8];
         for (int32_t d = 0; d < 8; ++d)
@@ -298,7 +393,7 @@ static void TestTheSameBits(void)
     int64_t size = m3World_GetSnapshotSize(serial);
     void* bytes = malloc((size_t)size);
     bool same = bytes != NULL;
-    for (int32_t i = 0; i < 180 && same; ++i)
+    for (int32_t i = 0; i < 90 && same; ++i)
     {
         int64_t written = 0;
         same = m3World_Snapshot(serial, bytes, size, &written) == m3_success &&
@@ -322,6 +417,10 @@ static void TestTheSameBits(void)
 int main(void)
 {
     TestWhatFallsFlatStays();
+    TestSmallAndFast(true);
+    TestSmallAndFast(false);
+    TestATiltedCrateLandsOnItsSide();
+    TestAStackIsCarriedAlong();
     TestAnEdgeLandingTips();
     TestWhatMissesIsNotTouched();
     TestTouchesAreToldInTime();

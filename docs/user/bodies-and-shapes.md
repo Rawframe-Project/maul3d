@@ -243,11 +243,17 @@ not. Two hulls that hardly move keep their contact from step to step,
 as does one on a plane, so a column does not lean over by a little more
 in each.
 
-A box that falls flat stays where it fell, and one that comes down on an
-edge tips over it. Two hulls, or a hull and a plane, that come together
-fast get their contact in the step in which they meet, as a whole, and
-one that only passes by gets none. So a fast crate that lands is told in
-that step, where up to release 1.14 it could be told one step later.
+Two hulls, or a hull and a plane, that come together fast get their
+contact in the step in which they meet, as a whole, if they come no
+further than 25 cm in it, which is 15 m/s at 60 steps a second. So a
+crate that falls flat on another or on a plane stays within a few
+millimeters of where it fell, and one that comes down on an edge tips
+over it. On a mesh, a height field or voxels, and for the other shapes,
+the contact is made when the two are 2 cm apart or overlap: on a mesh a
+crate of half a meter slid 6 mm on average and 3 cm at most. A fast crate that lands is told in the
+step in which it meets the other, where up to release 1.14 it could be
+told one step later. If a third body turns it away in that same step,
+its begin event still comes, and its end event in the next step.
 
 A contact is a stiff spring, and each box sinks into the one below it
 by what lies on it. The sink is a length, the same for a crate and for

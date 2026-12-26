@@ -175,8 +175,9 @@ A draw changes nothing in the world.
   points, separations and the last step's normal impulses. Shapes up to
   2 cm apart have one too, with a separation above zero, and so do two
   hulls, or a hull and a plane, up to 25 cm apart when the step began, if
-  they met before it ended. Where the shapes were about to meet in that
-  step, the normal is the one they meet with.
+  they were on the way to meet before it ended. The normal is then the
+  one they meet with. Where a third body turns one of them away in that
+  same step the contact is there all the same, and ends in the next.
   A pair of shapes has one entry. With a mesh, a height field or a voxel
   chunk it can touch in several directions, as a ball in a groove does;
   then the entry is the direction that pushed most.

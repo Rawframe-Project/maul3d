@@ -61,9 +61,10 @@ void m3EmitPair(m3World* world, int32_t i, int32_t j);
 typedef struct m3PairScan
 {
     m3Aabb3d* bounds;    // per shape, fresh, where filled says so
-    uint8_t* filled;     // per shape
+    uint8_t* filled;     // per shape, 2 for one that goes far in the step
     int32_t* moving;     // the shapes of the tree on awake bodies that can move, ascending
     int32_t movingCount; // which have their bounds from the start
+    float dt;
 } m3PairScan;
 
 // False on a short scratch, which the world's sizing rules out.
