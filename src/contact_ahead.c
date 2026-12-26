@@ -813,8 +813,8 @@ M3_NODISCARD static bool StaysAsItIs(const Rewrite* r, int32_t at)
     }
     if (c->aside)
     {
-        const uint8_t* types = world->shapes.shapeType;
-        return !c->ownFace || !(m3ManyPieces(types[shapes[0]]) || m3ManyPieces(types[shapes[1]]));
+        M3_ASSERT(!c->ownFace); // the face is another contact of the pair
+        return true;
     }
     const m3Manifold* contact = &world->contacts.manifolds[c->manifoldIndex];
     if (LeastSeparation(contact) <= 0.0f)
