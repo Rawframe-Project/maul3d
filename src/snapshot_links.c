@@ -525,7 +525,7 @@ M3_NODISCARD static bool BroadphaseValid(const m3Incoming* inc)
 
 // --- Contact pairs ---------------------------------------------------------
 
-// A pair's full test is all zeros, or one of a contact that may go on: an area
+// A pair's full test is all zeros, or one of a contact that may go on: points
 // between two shapes that may keep it, two unit rotations, and separations a
 // test keeps, zero behind the last point. The block checks have found every
 // value finite.
@@ -548,7 +548,7 @@ M3_NODISCARD static bool FullTestValid(const uint8_t* at, const uint8_t* manifol
     // The step solves with a kept contact as it stands. Several rotations have
     // turned its normal, so its band is a little wider than theirs.
     float nn = m3Dot3(manifold.normal, manifold.normal);
-    bool valid = may && m3HasArea(&manifold) && nn >= 0.9999f && nn <= 1.0001f &&
+    bool valid = may && points > 0 && nn >= 0.9999f && nn <= 1.0001f &&
                  m3InUnitQuat(at, sizeof(test), offsetof(m3FullTest, rotationA), 0) &&
                  m3InUnitQuat(at, sizeof(test), offsetof(m3FullTest, rotationB), 0);
     for (int32_t k = 0; k < M3_MANIFOLD_MAX_POINTS && valid; ++k)

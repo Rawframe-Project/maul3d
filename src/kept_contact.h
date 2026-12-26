@@ -22,7 +22,7 @@ M3_NODISCARD static inline bool m3MayKeep(const uint8_t* types, const uint8_t* s
 }
 
 // Whether a contact's points span an area: one on a line or at a corner is
-// made anew in each step.
+// made anew after a few steps at most.
 M3_NODISCARD bool m3HasArea(const m3Manifold* manifold);
 
 // Whether the normal that a full test found still holds for a kept contact.

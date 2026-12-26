@@ -7,6 +7,7 @@
 
 #include "broad_phase.h"
 #include "helpers.h"
+#include "kept_contact.h"
 #include "manifold.h"
 #include "state_prefix.h"
 #include "test_harness.h"
@@ -331,7 +332,8 @@ static void TestTheNormalFollowsATilt(void)
 }
 
 // A die of 1 cm pushed slowly over tiles half as wide: it meets the side of the
-// next one along a line, and would stop there for good if that were kept.
+// next one along a line, and would stop there for good if that were kept as long
+// as it does not move.
 static void TestADieIsPushedOverSeams(void)
 {
     m3World* world = EmptyWorld(false, false);
@@ -354,6 +356,48 @@ static void TestADieIsPushedOverSeams(void)
     }
     CHECK(m3Body_GetPosition(world, die).x > 0.1, "a die pushed at 5 cm/s goes on for 4 s");
     m3DestroyWorld(world);
+}
+
+// A plank that leans on a wall lies on two lines. Asleep it changes in nothing,
+// however many steps pass, and a world restored then goes on as it does. (With
+// assertions a step also holds each contact it leaves alone against a new one.)
+static void TestAPlankLeansAsleep(void)
+{
+    m3World* world = EmptyWorld(true, false);
+    (void)NewBox(world, m3_staticBody, (m3Pos3){0.0, -0.5, 0.0}, (m3Vec3){5.0f, 0.5f, 5.0f});
+    (void)NewBox(world, m3_staticBody, (m3Pos3){-0.5, 1.5, 0.0}, (m3Vec3){0.5f, 1.5f, 5.0f});
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.type = m3_dynamicBody;
+    m3CosSin half = m3ComputeCosSin(0.2f);
+    bd.rotation = (m3Quat){0.0f, 0.0f, half.s, half.c};
+    bd.position = (m3Pos3){0.45, 0.95, 0.0};
+    m3BodyId plank = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    (void)NewBoxShape(world, plank, &sd, (m3Vec3){0.05f, 1.0f, 0.3f});
+    for (int32_t i = 0; i < 600 && m3Body_IsAwake(world, plank); ++i)
+    {
+        Steps(world, 1);
+    }
+    Steps(world, 4); // the step that put it to sleep moved it still
+    const m3Contacts* contacts = &world->contacts;
+    CHECK(!m3Body_IsAwake(world, plank) && contacts->pairCount == 2 &&
+              !m3HasArea(&contacts->manifolds[0]) && !m3HasArea(&contacts->manifolds[1]),
+          "the plank comes to rest on two lines");
+    CHECK(KeptPairs(world) > 0, "and one of them goes on");
+    int64_t size = 0;
+    uint8_t* bytes = Saved(world, &size);
+    m3World* restored = EmptyWorld(true, false);
+    CHECK(m3World_Restore(restored, bytes, size) == m3_success, "it is restored");
+    m3Manifold before[2];
+    memcpy(before, contacts->manifolds, sizeof(before));
+    Steps(world, 20);
+    Steps(restored, 20);
+    CHECK(memcmp((const void*)before, (const void*)contacts->manifolds, sizeof(before)) == 0,
+          "asleep nothing changes");
+    CHECK(m3World_Hash(restored) == m3World_Hash(world), "and the restored one is the same");
+    free(bytes);
+    m3DestroyWorld(world);
+    m3DestroyWorld(restored);
 }
 
 // What a die has left behind must not trip it: with a bound of five centimeters
@@ -522,6 +566,18 @@ static void NoneBehindTwo(m3FullTest* test, m3Manifold* manifold)
     test->separations[3] = 0.0f;
 }
 
+static void NoneBehindOne(m3FullTest* test, m3Manifold* manifold)
+{
+    NoneBehindTwo(test, manifold);
+    test->separations[1] = 0.0f;
+}
+
+static void NoneBehindNone(m3FullTest* test, m3Manifold* manifold)
+{
+    NoneBehindOne(test, manifold);
+    test->separations[0] = 0.0f;
+}
+
 static void LongestNormal(m3FullTest* test, m3Manifold* manifold)
 {
     (void)test;
@@ -616,7 +672,9 @@ static void TestForgedTests(void)
         {NoRotationB, 4, false, "a rotation of zeros is refused"},
         {InfiniteWay, 4, false, "an infinite way is refused"},
         {SeparationOfNone, 3, false, "a separation without a point is refused"},
-        {NoneBehindTwo, 2, false, "a test of a contact without an area is refused"},
+        {NoneBehindTwo, 2, true, "a test of a contact on a line is held"},
+        {NoneBehindOne, 1, true, "and of one at a corner"},
+        {NoneBehindNone, 0, false, "a test of no contact is refused"},
         {LongestNormal, 4, true, "a normal within its band is held"},
         {LongNormal, 4, false, "a longer one is refused"},
         {HugeNormal, 4, false, "a huge one too"},
@@ -656,6 +714,7 @@ int main(void)
     TestABoxStaysOnATurntable();
     TestTheNormalFollowsATilt();
     TestADieIsPushedOverSeams();
+    TestAPlankLeansAsleep();
     TestDiceSlideOverSeams();
     TestABallLikeHullRollsOn();
     TestAContactEndsWhereATestEndsIt();

@@ -24,9 +24,12 @@
 // after it should slip. The arms may not go with it, since a box of a few
 // centimeters leans by more than that in a column that stands.
 //
-// A contact without an area is not kept at all (m3HasArea). A box that is
+// A contact without an area (m3HasArea) is kept for a much shorter way, k_thin,
+// and for no more than a few steps while one of the two is awake. A box that is
 // pushed over the seam of two others meets the far one's side along a line
-// first, and would stop at it as at a wall.
+// first. The line holds it, so it does not move, and by its way alone it would
+// be held for good as by a wall. The steps are counted by the world's own, from
+// a start that differs from pair to pair, so that not all are tested in one.
 //
 // The bound is a length and does not go with the size of the hulls: what moves
 // a column is its sag, and gravity and the contact's frequency set that.
@@ -40,6 +43,8 @@
 #include <string.h>
 
 static const float k_move = 0.005f;
+static const float k_thin = 0.0005f;
+static const uint64_t k_thinSteps = 8;
 static const float k_turn = 0.99619470f; // the cosine of half of 10 degrees
 static const float k_lean = 0.99996192f; // the cosine of half of 1 degree
 
@@ -142,6 +147,19 @@ bool m3NormalStands(const m3World* world, int32_t shapeA, int32_t shapeB, const 
            AbsDot(test->rotationB, xf[world->shapes.shapeBody[shapeB]].q) > k_lean;
 }
 
+// Whether a contact without an area is to be tested anew in this step. Between
+// bodies that rest nothing changes, and it stays.
+M3_NODISCARD static bool ThinIsDue(const m3World* world, int32_t shapeA, int32_t shapeB)
+{
+    const m3Bodies* bodies = &world->bodies;
+    int32_t a = world->shapes.shapeBody[shapeA];
+    int32_t b = world->shapes.shapeBody[shapeB];
+    bool stirs = (bodies->types[a] != (uint8_t)m3_staticBody && bodies->awake[a] != 0) ||
+                 (bodies->types[b] != (uint8_t)m3_staticBody && bodies->awake[b] != 0);
+    uint64_t start = (uint64_t)shapeA + (uint64_t)shapeB;
+    return stirs && (world->stepCount + start) % k_thinSteps == 0;
+}
+
 bool m3KeepContact(const m3World* world, int32_t shapeA, int32_t shapeB, const m3FullTest* test,
                    const m3Manifold* last, m3Manifold* out)
 {
@@ -162,8 +180,11 @@ bool m3KeepContact(const m3World* world, int32_t shapeA, int32_t shapeB, const m
     // The corners that can touch lie within both hulls' reach, so the smaller
     // of the two bounds holds: a floor's own corners are far away.
     m3Vec3 origin = {0.0f, 0.0f, 0.0f};
-    if (!(MostMoved(world, shapeA, &m, test->rotationA, origin, turn) < k_move ||
-          MostMoved(world, shapeB, &m, test->rotationB, test->between, turn) < k_move))
+    bool area = m3HasArea(last);
+    float most = area ? k_move : k_thin;
+    if ((!area && ThinIsDue(world, shapeA, shapeB)) ||
+        !(MostMoved(world, shapeA, &m, test->rotationA, origin, turn) < most ||
+          MostMoved(world, shapeB, &m, test->rotationB, test->between, turn) < most))
     {
         return false;
     }
@@ -176,7 +197,7 @@ bool m3KeepContact(const m3World* world, int32_t shapeA, int32_t shapeB, const m
         m3Vec3 goneB = m3Sub3(m3RotateVec3(m.turnB, point->anchorB), point->anchorB);
         point->separation =
             test->separations[k] + m3Dot3(m3Add3(way, m3Sub3(goneB, goneA)), out->normal);
-        if (!(m3Dot3(goneA, goneA) < k_move * k_move && m3Dot3(goneB, goneB) < k_move * k_move &&
+        if (!(m3Dot3(goneA, goneA) < most * most && m3Dot3(goneB, goneB) < most * most &&
               point->separation <= M3_SPECULATIVE_DISTANCE))
         {
             return false;
@@ -204,7 +225,7 @@ m3FullTest m3RecordFullTest(const m3World* world, int32_t shapeA, int32_t shapeB
     m3FullTest test;
     memset(&test, 0, sizeof(test));
     if (!m3MayKeep(world->shapes.shapeType, world->shapes.shapeSensor, shapeA, shapeB) ||
-        !m3HasArea(found) || MeetsFurtherOff(found))
+        found->pointCount == 0 || MeetsFurtherOff(found))
     {
         return test;
     }
