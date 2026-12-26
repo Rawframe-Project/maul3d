@@ -61,6 +61,127 @@ static void TestHangingRope(void)
     m3DestroyWorld(world);
 }
 
+// How far the particle furthest out of place is from the lattice's shape, the
+// whole of it moved along with its middle.
+static double OutOfShape(m3World* world, m3SoftBodyId lattice, const m3SoftBodyDef* def)
+{
+    int32_t n = def->countX * def->countY * def->countZ;
+    m3Pos3 off = {0.0, 0.0, 0.0};
+    double most = 0.0;
+    for (int32_t pass = 0; pass < 2; ++pass)
+    {
+        m3Pos3 sum = {0.0, 0.0, 0.0};
+        for (int32_t i = 0; i < n; ++i)
+        {
+            m3Pos3 p = m3SoftBody_GetParticlePosition(world, lattice, i);
+            double s = (double)def->spacing;
+            int32_t row = i / def->countX % def->countY;
+            int32_t layer = i / def->countX / def->countY;
+            p.x -= s * (double)(i % def->countX) + off.x;
+            p.y -= s * (double)row + off.y;
+            p.z -= s * (double)layer + off.z;
+            sum = (m3Pos3){sum.x + p.x, sum.y + p.y, sum.z + p.z};
+            most = pass == 0 ? 0.0 : fmax(most, sqrt(p.x * p.x + p.y * p.y + p.z * p.z));
+        }
+        off = (m3Pos3){sum.x / (double)n, sum.y / (double)n, sum.z / (double)n};
+    }
+    return most;
+}
+
+// A lattice that touches nothing keeps its shape. Swept one way only, each of
+// these crumples within 6 s: rounding grows by up to a sixth in each substep.
+static void TestLatticesKeepTheirShape(void)
+{
+    static const struct
+    {
+        int32_t x, y, z;
+        float spacing, mass, bend;
+    } cases[] = {{22, 1, 22, 0.24f, 0.05f, 0.0f},
+                 {22, 1, 22, 0.24f, 0.05f, 1.0e-3f},
+                 {12, 1, 12, 0.2f, 0.1f, 1.0e-4f},
+                 {6, 6, 6, 0.2f, 0.1f, 1.0e-4f}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        m3WorldDef def = m3DefaultWorldDef();
+        def.gravity = (m3Vec3){0.0f, 0.0f, 0.0f};
+        m3World* world = NewWorld(&def);
+        m3SoftBodyDef sb = m3DefaultSoftBodyDef();
+        sb.countX = cases[i].x;
+        sb.countY = cases[i].y;
+        sb.countZ = cases[i].z;
+        sb.spacing = cases[i].spacing;
+        sb.particleMass = cases[i].mass;
+        sb.bendCompliance = cases[i].bend;
+        m3SoftBodyId lattice = NewSoftBody(world, &sb);
+        for (int32_t t = 0; t < 360; ++t)
+        {
+            CHECK(m3World_Step(world, 1.0f / 60.0f, 4) == m3_success, "the lattice steps");
+        }
+        CHECK(OutOfShape(world, lattice, &sb) < 0.001, "a lattice left alone keeps its shape");
+        m3DestroyWorld(world);
+    }
+}
+
+// Folded over a ball no order of the edges is a tidy one. The sheet comes to
+// rest on it.
+static void TestASheetRestsOnABall(void)
+{
+    m3World* world = PlaneWorld();
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3Sphere ball = {{1.05f, 1.0f, 1.05f}, 0.8f};
+    NewSphereShape(world, NewBody(world, &bd), &sd, &ball);
+    m3SoftBodyDef sb = m3DefaultSoftBodyDef();
+    sb.position = (m3Pos3){0.0, 2.0, 0.0};
+    sb.countX = 22;
+    sb.countY = 1;
+    sb.countZ = 22;
+    sb.spacing = 0.1f;
+    sb.particleMass = 0.05f;
+    sb.bendCompliance = 1.0e-4f;
+    m3SoftBodyId sheet = NewSoftBody(world, &sb);
+    m3Pos3 last[484] = {0};
+    double furthest = 0.0;
+    for (int32_t t = 0; t < 900; ++t)
+    {
+        CHECK(m3World_Step(world, 1.0f / 60.0f, 4) == m3_success, "the sheet steps");
+        for (int32_t i = 0; i < 484; ++i)
+        {
+            m3Pos3 p = m3SoftBody_GetParticlePosition(world, sheet, i);
+            double way = hypot(hypot(p.x - last[i].x, p.y - last[i].y), p.z - last[i].z);
+            furthest = t > 840 ? fmax(furthest, way) : 0.0;
+            last[i] = p;
+        }
+    }
+    CHECK(furthest < 0.001, "a sheet over a ball comes to rest");
+    m3DestroyWorld(world);
+}
+
+// A weight on a compliant edge stretches it by the compliance times the force,
+// though the step goes over the edge twice.
+static void TestAWeightStretchesAnEdge(void)
+{
+    m3World* world = PlaneWorld();
+    m3SoftBodyDef sb = m3DefaultSoftBodyDef();
+    sb.position = (m3Pos3){0.0, 2.0, 0.0};
+    sb.countX = 1;
+    sb.countY = 2;
+    sb.countZ = 1;
+    sb.spacing = 0.5f;
+    sb.particleMass = 0.1f;
+    sb.compliance = 0.01f; // of a newton: 0.1 kg at 10 m/s2
+    m3SoftBodyId pair = NewSoftBody(world, &sb);
+    CHECK(m3SoftBody_PinParticle(world, pair, 1) == m3_success, "the upper one is pinned");
+    for (int32_t t = 0; t < 600; ++t)
+    {
+        CHECK(m3World_Step(world, 1.0f / 60.0f, 4) == m3_success, "the weight steps");
+    }
+    double length = m3SoftBody_GetParticlePosition(world, pair, 1).y -
+                    m3SoftBody_GetParticlePosition(world, pair, 0).y;
+    CHECK(fabs(length - 0.51) < 1.0e-4, "it hangs a centimeter lower");
+    m3DestroyWorld(world);
+}
+
 static void TestJellyRest(void)
 {
     // A four-cube jelly dropped on the plane settles at its
@@ -905,6 +1026,9 @@ static void TestThinTriangles(void)
 int main(void)
 {
     TestHangingRope();
+    TestLatticesKeepTheirShape();
+    TestASheetRestsOnABall();
+    TestAWeightStretchesAnEdge();
     TestJellyRest();
     TestSoftContracts();
     TestClothDrape();

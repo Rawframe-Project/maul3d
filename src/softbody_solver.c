@@ -2,11 +2,12 @@
 // Copyright (c) 2026 Sirac Ozmen
 //
 // The soft body pass, run inside the step: per substep, integrate every
-// live particle under gravity, satisfy the distance constraints once in
-// fixed edge order (the small-steps XPBD schedule: one Gauss-Seidel sweep
-// per substep beats many sweeps per big step), collide against the
-// world's planes and shapes, then derive velocities from the position
-// delta. Every loop runs in ascending slot, particle and edge order.
+// live particle under gravity, satisfy the distance constraints in fixed
+// edge order and then in that order backwards (many small steps of the
+// XPBD kind beat many sweeps in a big one), collide against the world's
+// planes and shapes, then derive velocities from the position delta. But
+// for the way back every loop runs in ascending slot, particle and edge
+// order.
 
 #include "shape_state.h"
 #include "softbody.h"
@@ -580,6 +581,68 @@ static void HoldParticles(m3World* world)
     }
 }
 
+// One edge of a sweep: moves its two particles by what the edge still lacks of
+// its rest length. alpha is its compliance over the substep's square, and total
+// what it has been pushed in this substep, which a compliant edge gives way to.
+static void PushEdge(m3SoftBodies* soft, int32_t base, int32_t edge, float alpha, float* total)
+{
+    int32_t ka = base + (int32_t)soft->softEdgeA[edge];
+    int32_t kb = base + (int32_t)soft->softEdgeB[edge];
+    float wa = soft->softInvMass[ka];
+    float wb = soft->softInvMass[kb];
+    float wSum = wa + wb;
+    if (wSum == 0.0f)
+    {
+        return;
+    }
+    m3Pos3* a = &soft->softPos[ka];
+    m3Pos3* b = &soft->softPos[kb];
+    m3Vec3 diff = {(float)(a->x - b->x), (float)(a->y - b->y), (float)(a->z - b->z)};
+    float len = sqrtf(m3Dot3(diff, diff));
+    if (len < 1.0e-9f)
+    {
+        return; // coincident: no gradient, no correction
+    }
+    float c = len - soft->softEdgeRest[edge];
+    float push = (-c - alpha * *total) / (wSum + alpha);
+    *total += push;
+    float scale = push / len;
+    a->x += (double)(wa * scale * diff.x);
+    a->y += (double)(wa * scale * diff.y);
+    a->z += (double)(wa * scale * diff.z);
+    b->x -= (double)(wb * scale * diff.x);
+    b->y -= (double)(wb * scale * diff.y);
+    b->z -= (double)(wb * scale * diff.z);
+}
+
+// The edges in their order and then back. One way alone lets rounding grow: a
+// particle's velocity is the difference of its last two places, so a substep is
+// x' = G(2x - x_last) for the sweep's map G, and that grows wherever an
+// eigenvalue of G is complex. There and back again the map is symmetric, with
+// eigenvalues from 0 to 1 for any edges, masses, pins and compliances.
+static void SweepEdges(m3World* world, int32_t slot, float invH)
+{
+    m3SoftBodies* soft = &world->softBodies;
+    float alpha = soft->softCompliance[slot] * invH * invH;
+    float bendAlpha = soft->softBendCompliance[slot] * invH * invH;
+    int32_t bendStart = soft->softBendStart[slot];
+    int32_t edges = soft->softEdgeCount[slot];
+    int32_t base = slot * M3_MAX_SOFTBODY_PARTICLES;
+    int32_t ebase = slot * M3_MAX_SOFTBODY_EDGES;
+    float totals[M3_MAX_SOFTBODY_EDGES];
+    memset(totals, 0, (size_t)edges * sizeof(float));
+    for (int32_t e = 0; e < edges; ++e)
+    {
+        ASSERT_PARTICLE(world, slot, (int32_t)soft->softEdgeA[ebase + e]);
+        ASSERT_PARTICLE(world, slot, (int32_t)soft->softEdgeB[ebase + e]);
+        PushEdge(soft, base, ebase + e, e >= bendStart ? bendAlpha : alpha, &totals[e]);
+    }
+    for (int32_t e = edges - 1; e >= 0; --e)
+    {
+        PushEdge(soft, base, ebase + e, e >= bendStart ? bendAlpha : alpha, &totals[e]);
+    }
+}
+
 void m3SoftBodyPass(m3World* world, float dt, int32_t substeps)
 {
     if (world->softBodies.softPool.maxIndex == 0)
@@ -704,44 +767,7 @@ void m3SoftBodyPass(m3World* world, float dt, int32_t substeps)
                 world->softBodies.softPos[k].z += (double)(v.z * h);
             }
 
-            // One Gauss-Seidel sweep over the edges, fixed order.
-            float alpha = world->softBodies.softCompliance[slot] * invH * invH;
-            float bendAlpha = world->softBodies.softBendCompliance[slot] * invH * invH;
-            int32_t bendStart = world->softBodies.softBendStart[slot];
-            int32_t edges = world->softBodies.softEdgeCount[slot];
-            int32_t ebase = slot * M3_MAX_SOFTBODY_EDGES;
-            for (int32_t e = 0; e < edges; ++e)
-            {
-                float alphaE = e >= bendStart ? bendAlpha : alpha;
-                int32_t ka = base + (int32_t)world->softBodies.softEdgeA[ebase + e];
-                int32_t kb = base + (int32_t)world->softBodies.softEdgeB[ebase + e];
-                ASSERT_PARTICLE(world, slot, ka - base);
-                ASSERT_PARTICLE(world, slot, kb - base);
-                float wa = world->softBodies.softInvMass[ka];
-                float wb = world->softBodies.softInvMass[kb];
-                float wSum = wa + wb;
-                if (wSum == 0.0f)
-                {
-                    continue;
-                }
-                m3Vec3 diff = {
-                    (float)(world->softBodies.softPos[ka].x - world->softBodies.softPos[kb].x),
-                    (float)(world->softBodies.softPos[ka].y - world->softBodies.softPos[kb].y),
-                    (float)(world->softBodies.softPos[ka].z - world->softBodies.softPos[kb].z)};
-                float len = sqrtf(m3Dot3(diff, diff));
-                if (len < 1.0e-9f)
-                {
-                    continue; // coincident: no gradient, no correction
-                }
-                float c = len - world->softBodies.softEdgeRest[ebase + e];
-                float scale = -c / ((wSum + alphaE) * len);
-                world->softBodies.softPos[ka].x += (double)(wa * scale * diff.x);
-                world->softBodies.softPos[ka].y += (double)(wa * scale * diff.y);
-                world->softBodies.softPos[ka].z += (double)(wa * scale * diff.z);
-                world->softBodies.softPos[kb].x -= (double)(wb * scale * diff.x);
-                world->softBodies.softPos[kb].y -= (double)(wb * scale * diff.y);
-                world->softBodies.softPos[kb].z -= (double)(wb * scale * diff.z);
-            }
+            SweepEdges(world, slot, invH);
 
             // The bind tether: a hard clamp to the create
             // pose radius, BEFORE the volume rows so a crushed tet
