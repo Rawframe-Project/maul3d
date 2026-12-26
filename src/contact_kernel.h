@@ -35,6 +35,7 @@ typedef struct m3ContactBlock
 {
     int32_t lanes;
     int32_t pointCount; // the most points of any lane
+    bool rolls;         // any lane has rolling resistance
     int32_t bodyA[M3_LANES];
     int32_t bodyB[M3_LANES];
     int32_t constraint[M3_LANES];
