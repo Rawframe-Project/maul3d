@@ -181,16 +181,19 @@ static void QueryMovingShapes(m3World* world, m3PairScan* scan)
 
 typedef struct m3CandidateCtx
 {
-    m3World* world;
+    const m3World* world;
     int32_t self;
     int32_t overflow;
+    uint64_t* keys; // where the pairs go
+    int32_t count;
+    int32_t room;
 } m3CandidateCtx;
 
 M3_NODISCARD static bool CandidateHit(int32_t other, void* context)
 {
     m3CandidateCtx* ctx = (m3CandidateCtx*)context;
-    m3World* world = ctx->world;
-    m3Broadphase* bp = &world->broadphase;
+    const m3World* world = ctx->world;
+    const m3Broadphase* bp = &world->broadphase;
     if (other == ctx->self || (bp->moved[other] != 0 && other < ctx->self))
     {
         return true; // itself, or a pair the other mover already added
@@ -200,7 +203,7 @@ M3_NODISCARD static bool CandidateHit(int32_t other, void* context)
     {
         return true;
     }
-    if (bp->candidateCount == M3_CANDIDATES_PER_PAIR * world->contacts.pairCapacity)
+    if (ctx->count == ctx->room)
     {
         ctx->overflow = 1;
         return false;
@@ -208,7 +211,7 @@ M3_NODISCARD static bool CandidateHit(int32_t other, void* context)
     int32_t i = ctx->self;
     uint64_t key = i < other ? (((uint64_t)i << 32) | (uint64_t)other)
                              : (((uint64_t)other << 32) | (uint64_t)i);
-    bp->candidateKeys[bp->candidateCount++] = key;
+    ctx->keys[ctx->count++] = key;
     return true;
 }
 
@@ -217,6 +220,94 @@ static int32_t NextMoved(const m3Broadphase* bp, int32_t i, int32_t end)
 {
     const void* at = i < end ? memchr(bp->moved + i, 1, (size_t)(end - i)) : NULL;
     return at != NULL ? (int32_t)((const uint8_t*)at - bp->moved) : end;
+}
+
+// Finds the candidates of a shape whose leaf has changed. False when there are
+// more than room.
+M3_NODISCARD static bool QueryLeaf(const m3World* world, int32_t shape, uint64_t* keys,
+                                   int32_t room, int32_t* count)
+{
+    const m3Broadphase* bp = &world->broadphase;
+    const m3TreeNode* leaf = &bp->tree.nodes[bp->proxyIds[shape]];
+    uint32_t targets =
+        (leaf->mask & M3_PROXY_STATIC) != 0 ? (M3_PROXY_KINEMATIC | M3_PROXY_DYNAMIC) : 0xFFFFFFFFu;
+    m3CandidateCtx ctx = {world, shape, 0, keys, 0, room};
+    m3TreeQueryMask(&bp->tree, leaf->lo, leaf->hi, targets, CandidateHit, &ctx);
+    *count = ctx.count;
+    return ctx.overflow == 0;
+}
+
+// Adds what the shapes from the list find, one after the other. False when
+// the candidates do not fit.
+M3_NODISCARD static bool QueryInOrder(m3World* world, const int32_t* shapes, int32_t count)
+{
+    m3Broadphase* bp = &world->broadphase;
+    int32_t capacity = M3_CANDIDATES_PER_PAIR * world->contacts.pairCapacity;
+    for (int32_t k = 0; k < count; ++k)
+    {
+        int32_t found;
+        if (!QueryLeaf(world, shapes[k], bp->candidateKeys + bp->candidateCount,
+                       capacity - bp->candidateCount, &found))
+        {
+            return false;
+        }
+        bp->candidateCount += found;
+    }
+    return true;
+}
+
+typedef struct LeafTask
+{
+    const m3World* world;
+    const int32_t* shapes;
+    uint64_t* slots; // a run of each shape's own: how many it found, then their keys
+    int32_t each;
+} LeafTask;
+
+#define FOUND_TOO_MANY UINT64_MAX
+
+static void LeafRange(int32_t begin, int32_t end, void* context)
+{
+    const LeafTask* task = (const LeafTask*)context;
+    for (int32_t k = begin; k < end; ++k)
+    {
+        uint64_t* slot = task->slots + (int64_t)k * task->each;
+        int32_t found;
+        bool fits = QueryLeaf(task->world, task->shapes[k], slot + 1, task->each - 1, &found);
+        slot[0] = fits ? (uint64_t)found : FOUND_TOO_MANY;
+    }
+}
+
+// The same on the workers, who write into the room behind the list, a run for
+// each shape. One that finds more than its run holds asks again afterwards.
+// The list is the same set of keys either way, and it is sorted next.
+M3_NODISCARD static bool QueryMoved(m3World* world, int32_t* shapes, int32_t count)
+{
+    m3Broadphase* bp = &world->broadphase;
+    const int32_t least = 128;
+    const int32_t most = 32;
+    int32_t room = M3_CANDIDATES_PER_PAIR * world->contacts.pairCapacity - bp->candidateCount;
+    int32_t each = count > 0 && room / count < most ? room / count : most;
+    if (world->enqueueTask == NULL || count <= 4 * least || each < most / 4)
+    {
+        return QueryInOrder(world, shapes, count);
+    }
+    LeafTask task = {world, shapes, bp->candidateKeys + bp->candidateCount, each};
+    m3RunTasks(world, LeafRange, &task, count, least);
+    int32_t again = 0;
+    for (int32_t k = 0; k < count; ++k)
+    {
+        const uint64_t* slot = task.slots + (int64_t)k * each;
+        if (slot[0] == FOUND_TOO_MANY)
+        {
+            shapes[again++] = shapes[k];
+            continue;
+        }
+        int32_t found = (int32_t)slot[0];
+        memmove(bp->candidateKeys + bp->candidateCount, slot + 1, (size_t)found * sizeof(uint64_t));
+        bp->candidateCount += found;
+    }
+    return QueryInOrder(world, shapes, again);
 }
 
 // Sorts the candidates from kept on into those before, which are sorted: then
@@ -239,9 +330,9 @@ static void SortNewCandidates(m3World* world, int32_t kept)
 // Brings the candidate list up to date: every pair of tree leaves that
 // overlap, static-static aside. A leaf changes only when it moves, so
 // only pairs touching a moved leaf are dropped and requeried, and a
-// body resting inside its leaf costs no query at all. Returns 0 when
+// body resting inside its leaf costs no query at all. False when
 // the list does not fit; the next update then starts over.
-static int UpdateCandidates(m3World* world)
+M3_NODISCARD static bool UpdateCandidates(m3World* world)
 {
     m3Broadphase* bp = &world->broadphase;
     int32_t maxShape = world->shapes.shapePool.maxIndex;
@@ -252,7 +343,7 @@ static int UpdateCandidates(m3World* world)
     }
     else if (memchr(bp->moved, 1, (size_t)world->shapes.shapeCapacity) == NULL)
     {
-        return 1; // no leaf changed: the list stands
+        return true; // no leaf changed: the list stands
     }
     int32_t kept = 0;
     for (int32_t k = 0; k < bp->candidateCount; ++k)
@@ -264,25 +355,23 @@ static int UpdateCandidates(m3World* world)
         }
     }
     bp->candidateCount = kept;
-    int fits = 1;
-    for (int32_t i = NextMoved(bp, 0, maxShape); i < maxShape && fits;
+    int32_t top = world->scratch.top;
+    int32_t* shapes =
+        (int32_t*)m3StackAlloc(&world->scratch, (maxShape + 1) * (int32_t)sizeof(int32_t));
+    int32_t moved = 0;
+    for (int32_t i = NextMoved(bp, 0, maxShape); i < maxShape && shapes != NULL;
          i = NextMoved(bp, i + 1, maxShape))
     {
-        if (world->shapes.shapePool.alive[i] == 0 || bp->proxyIds[i] == M3_TREE_NULL)
+        if (world->shapes.shapePool.alive[i] != 0 && bp->proxyIds[i] != M3_TREE_NULL)
         {
-            continue;
+            shapes[moved++] = i;
         }
-        const m3TreeNode* leaf = &bp->tree.nodes[bp->proxyIds[i]];
-        uint32_t targets = (leaf->mask & M3_PROXY_STATIC) != 0
-                               ? (M3_PROXY_KINEMATIC | M3_PROXY_DYNAMIC)
-                               : 0xFFFFFFFFu;
-        m3CandidateCtx ctx = {world, i, 0};
-        m3TreeQueryMask(&bp->tree, leaf->lo, leaf->hi, targets, CandidateHit, &ctx);
-        fits = ctx.overflow == 0;
     }
+    bool fits = shapes != NULL && QueryMoved(world, shapes, moved);
+    world->scratch.top = top; // the list is spent
     SortNewCandidates(world, kept);
     memset(bp->moved, 0, (size_t)world->shapes.shapeCapacity);
-    bp->candidatesFresh = (uint8_t)fits;
+    bp->candidatesFresh = fits ? 1 : 0;
     return fits;
 }
 
@@ -449,9 +538,12 @@ bool m3BeginPairScan(m3World* world, m3PairScan* scan)
 
 int64_t m3PairSearchScratchBytes(int32_t shapeCapacity, int32_t pairCapacity)
 {
+    int64_t list = m3StackBytes((int64_t)shapeCapacity + 1, (int64_t)sizeof(int32_t));
+    int64_t emits = m3StackBytes((int64_t)M3_CANDIDATES_PER_PAIR * pairCapacity, 1);
+    // The list of the shapes that move, and then that of the leaves that have
+    // changed, which is spent before the marks of the candidates are made.
     return m3StackBytes(shapeCapacity, (int64_t)sizeof(m3Aabb3d)) + m3StackBytes(shapeCapacity, 1) +
-           m3StackBytes((int64_t)shapeCapacity + 1, (int64_t)sizeof(int32_t)) +
-           m3StackBytes((int64_t)M3_CANDIDATES_PER_PAIR * pairCapacity, 1);
+           list + (list > emits ? list : emits);
 }
 
 void m3FindTreePairs(m3World* world, m3PairScan* scan)
