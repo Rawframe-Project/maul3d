@@ -328,8 +328,95 @@ static void TestColoredPileTwins(void)
     CHECK(hashes[0] == hashes[1], "the colored pile is bit-identical serial versus pooled");
 }
 
+// How many balls a query does not find just inside their skin on the side they
+// go to: a leaf left behind would hide them there until the next step.
+static int32_t LostBalls(const m3World* world, const m3BodyId* bodies, int32_t count)
+{
+    int32_t lost = 0;
+    for (int32_t i = 0; i < count; i += 2)
+    {
+        m3Pos3 p = m3Body_GetPosition(world, bodies[i]);
+        m3Vec3 v = m3Body_GetLinearVelocity(world, bodies[i]);
+        float along = 0.399f / sqrtf(m3Dot3(v, v) + 1.0e-6f);
+        m3Pos3 at = {p.x + (double)(along * v.x), p.y + (double)(along * v.y),
+                     p.z + (double)(along * v.z)};
+        m3ShapeId found[4];
+        lost += m3World_OverlapSphere(world, at, 0.0005f, m3DefaultQueryFilter(), found, 4) == 0;
+    }
+    return lost;
+}
+
+// Enough bodies that the passes over all movers and all contacts are shared: a
+// carpet of 900 rolling balls and sliding boxes on a floor of tiles, which
+// leave their boxes in the tree at different steps.
+static uint64_t RunCarpet(bool shared, int32_t* contactsOut, int32_t* lostOut)
+{
+    static m3BodyId bodies[900];
+    m3WorldDef def = m3DefaultWorldDef();
+    def.bodyCapacity = 1024;
+    def.shapeCapacity = 1024;
+    if (shared)
+    {
+        def.enqueueTask = PoolEnqueue;
+        def.finishTask = PoolFinish;
+    }
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    for (int32_t i = 0; i < 36; ++i)
+    {
+        int32_t row = i / 6;
+        bd.position = (m3Pos3){10.0 * (double)(i % 6), -0.5, 10.0 * (double)row};
+        NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){5.0f, 0.5f, 5.0f});
+    }
+    uint64_t rng = 0xCA59E7ull;
+    bd.type = m3_dynamicBody;
+    for (int32_t i = 0; i < 900; ++i)
+    {
+        int32_t row = i / 30;
+        bd.position = (m3Pos3){1.7 * (double)(i % 30), 0.42, 1.7 * (double)row};
+        float vx = (float)RandRange(&rng, -14.0, 14.0);
+        bd.linearVelocity = (m3Vec3){vx, 0.0f, (float)RandRange(&rng, -14.0, 14.0)};
+        m3BodyId body = NewBody(world, &bd);
+        bodies[i] = body;
+        if (i % 2 == 0)
+        {
+            m3Sphere ball = {{0.0f, 0.0f, 0.0f}, 0.4f};
+            NewSphereShape(world, body, &sd, &ball);
+        }
+        else
+        {
+            NewBoxShape(world, body, &sd, (m3Vec3){0.4f, 0.4f, 0.4f});
+        }
+    }
+    *lostOut = 0;
+    for (int32_t i = 0; i < 90; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        *lostOut += i < 20 ? LostBalls(world, bodies, 900) : 0;
+    }
+    *contactsOut = m3World_GetCounters(world).contactCount;
+    uint64_t hash = m3World_Hash(world);
+    m3DestroyWorld(world);
+    return hash;
+}
+
+static void TestCarpetTwins(void)
+{
+    int32_t alone;
+    int32_t shared;
+    int32_t lost;
+    uint64_t hash = RunCarpet(false, &alone, &lost);
+    CHECK(lost == 0, "a query finds every ball where the step left it");
+    CHECK(alone > 600, "the contacts are enough to be shared");
+    CHECK(RunCarpet(true, &shared, &lost) == hash && shared == alone,
+          "many movers reach the same bits on four threads");
+    CHECK(lost == 0, "and a query finds every ball there too");
+}
+
 int main(void)
 {
+    TestCarpetTwins();
     TestWorkerTwinsAtScale();
     TestColoredPileTwins();
     if (s_failures == 0)
