@@ -78,7 +78,12 @@
     },
     {
       "name": "linux-clang-20-asan-slow",
-      "displayName": "The slow half of the suites on linux-clang-20-asan",
+      "displayName": "The slowest suites on linux-clang-20-asan",
+      "inherits": "linux-clang-20-asan"
+    },
+    {
+      "name": "linux-clang-20-asan-long",
+      "displayName": "The next slowest suites on linux-clang-20-asan",
       "inherits": "linux-clang-20-asan"
     },
     {
@@ -257,6 +262,10 @@
       "configurePreset": "linux-clang-20-asan-slow"
     },
     {
+      "name": "linux-clang-20-asan-long",
+      "configurePreset": "linux-clang-20-asan-long"
+    },
+    {
       "name": "linux-clang-20-asan-rest",
       "configurePreset": "linux-clang-20-asan-rest"
     },
@@ -355,16 +364,17 @@
       "configurePreset": "linux-clang-20-asan"
     },
     {
-      "name": "asan-halves",
+      "name": "asan-parts",
       "hidden": true,
       "inherits": "base",
       "environment": {
-        "MAUL3D_SLOW_SUITES": "hardening|heightfield|hf_seam|seams|solver|voxel"
+        "MAUL3D_SLOW_SUITES": "hardening|heightfield|hf_seam|seams|solver|voxel",
+        "MAUL3D_LONG_SUITES": "concurrency|golden|heightfield_fine|hullsat|kept_contact|landing|scale"
       }
     },
     {
       "name": "linux-clang-20-asan-slow",
-      "inherits": "asan-halves",
+      "inherits": "asan-parts",
       "configurePreset": "linux-clang-20-asan-slow",
       "filter": {
         "include": {
@@ -373,12 +383,22 @@
       }
     },
     {
+      "name": "linux-clang-20-asan-long",
+      "inherits": "asan-parts",
+      "configurePreset": "linux-clang-20-asan-long",
+      "filter": {
+        "include": {
+          "label": "^($env{MAUL3D_LONG_SUITES})$"
+        }
+      }
+    },
+    {
       "name": "linux-clang-20-asan-rest",
-      "inherits": "asan-halves",
+      "inherits": "asan-parts",
       "configurePreset": "linux-clang-20-asan-rest",
       "filter": {
         "exclude": {
-          "label": "^(bench|$env{MAUL3D_SLOW_SUITES})$"
+          "label": "^(bench|$env{MAUL3D_SLOW_SUITES}|$env{MAUL3D_LONG_SUITES})$"
         }
       }
     },
