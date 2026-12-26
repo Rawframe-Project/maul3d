@@ -51,8 +51,8 @@ static float DynamicMass(const m3World* world, int32_t body)
                                                                 : 0.0f;
 }
 
-static void PrepareCommon(const m3World* world, m3JointConstraint* c, int32_t j, float h,
-                          m3JointFrame* frame)
+static void PrepareCommon(const m3World* world, m3JointConstraint* c, int32_t j,
+                          const m3Mat3* inertia, float h, m3JointFrame* frame)
 {
     const m3Joints* joints = &world->joints;
     memset(c, 0, sizeof(*c));
@@ -74,8 +74,8 @@ static void PrepareCommon(const m3World* world, m3JointConstraint* c, int32_t j,
                               (float)(xfB->p.z + (double)rlcB.z - xfA->p.z - (double)rlcA.z)};
     c->invMassA = DynamicMass(world, c->bodyA);
     c->invMassB = DynamicMass(world, c->bodyB);
-    c->invIA = m3WorldInvInertia(world, c->bodyA);
-    c->invIB = m3WorldInvInertia(world, c->bodyB);
+    c->invIA = inertia[c->bodyA];
+    c->invIB = inertia[c->bodyB];
     c->frameQA = m3MulQuat(xfA->q, joints->jointFrameQA[j]);
     c->frameQB = m3MulQuat(xfB->q, joints->jointFrameQB[j]);
     c->softness = m3StiffJointSoftness(h);
@@ -128,7 +128,7 @@ static void HoldWarmStart(m3JointConstraint* c)
     }
 }
 
-int32_t m3PrepareJoints(m3World* world, m3JointConstraint* joints, float h)
+int32_t m3PrepareJoints(m3World* world, m3JointConstraint* joints, const m3Mat3* inertia, float h)
 {
     int32_t count = 0;
     for (int32_t j = 0; j < world->joints.jointPool.maxIndex; ++j)
@@ -152,7 +152,7 @@ int32_t m3PrepareJoints(m3World* world, m3JointConstraint* joints, float h)
         m3JointConstraint* c = &joints[count];
         count += 1;
         m3JointFrame frame;
-        PrepareCommon(world, c, j, h, &frame);
+        PrepareCommon(world, c, j, inertia, h, &frame);
         // Create and restore name only known types, and the filter joint,
         // whose kind has no rows, was skipped above.
         M3_ASSERT(c->type < (uint8_t)(sizeof(s_kinds) / sizeof(s_kinds[0])) &&

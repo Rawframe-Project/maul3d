@@ -172,7 +172,9 @@ static void TestHoldOnContacts(void)
         return;
     }
     int32_t listed = 0;
-    CHECK(m3PrepareContacts(world, prepared, s_dt / 4.0f, s_dt, &listed) == 1,
+    m3Mat3 inertia[2] = {m3WorldInvInertia(world, 0), m3WorldInvInertia(world, 1)};
+    CHECK(m3World_GetCounters(world).bodyCount == 2, "the ground and the box are all there is");
+    CHECK(m3PrepareContacts(world, prepared, inertia, s_dt / 4.0f, s_dt, &listed) == 1,
           "the contact prepares");
     const m3ContactConstraint* c = &prepared[0];
     double scale = (double)c->points[0].normalImpulse / (double)manifold->points[0].normalImpulse;
@@ -213,7 +215,9 @@ static void TestHoldOnJoints(void)
         m3DestroyWorld(world);
         return;
     }
-    CHECK(m3PrepareJoints(world, prepared, s_dt / 4.0f) == 1, "the joint prepares");
+    m3Mat3 inertia[2] = {m3WorldInvInertia(world, 0), m3WorldInvInertia(world, 1)};
+    CHECK(world->bodies.bodyPool.maxIndex == 2, "two bodies");
+    CHECK(m3PrepareJoints(world, prepared, inertia, s_dt / 4.0f) == 1, "the joint prepares");
     m3Vec3 loaded = prepared[0].impulse;
     double scale = (double)loaded.y / (double)stored.y;
     CHECK(scale > 0.0 && scale < 1.0e-6, "the hold scales the loaded impulse down");

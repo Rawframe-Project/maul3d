@@ -28,6 +28,7 @@
 #include "journal.h"
 #include "misuse.h"
 #include "parallel.h"
+#include "rigid_flow_wide.h"
 #include "softbody.h"
 #include "vehicle.h"
 #include "water.h"
@@ -123,6 +124,7 @@ typedef struct m3StepScratch
 {
     m3Pos3* com0; // begin-of-step centers of mass (continuous, sleep, riders)
     m3Quat* rot0;
+    m3Mat3* inertia; // world inverse inertia of each body that moves, or zero
     int32_t* islandParent;
     m3ContactPlan contacts;
     m3Vec3* deltaPos; // per-body position and rotation drift within the step
@@ -176,17 +178,54 @@ typedef struct BeginTask
     m3StepScratch* s;
 } BeginTask;
 
+// Works out the inertia of up to eight bodies in the world's axes.
+static void BeginInertia(const m3Bodies* bodies, const int32_t* moving, int32_t count,
+                         m3Mat3* inertia)
+{
+    m3InertiaBlock block;
+    for (int32_t lane = 0; lane < M3_TURN_LANES; ++lane)
+    {
+        // The lanes left over hold the first body again.
+        int32_t i = moving[lane < count ? lane : 0];
+        m3Quat q = bodies->transforms[i].q;
+        block.q[0][lane] = q.x;
+        block.q[1][lane] = q.y;
+        block.q[2][lane] = q.z;
+        block.q[3][lane] = q.w;
+        const m3Vec3* column = &bodies->invInertiaLocal[i].cx;
+        for (int32_t k = 0; k < 3; ++k)
+        {
+            block.local[k][0][lane] = column[k].x;
+            block.local[k][1][lane] = column[k].y;
+            block.local[k][2][lane] = column[k].z;
+        }
+    }
+    m3InertiaWide(&block);
+    for (int32_t lane = 0; lane < count; ++lane)
+    {
+        m3Vec3* column = &inertia[moving[lane]].cx;
+        for (int32_t k = 0; k < 3; ++k)
+        {
+            column[k] =
+                (m3Vec3){block.world[k][0][lane], block.world[k][1][lane], block.world[k][2][lane]};
+        }
+    }
+}
+
 // Begin-of-step centers of mass and rotations, the sweeps the continuous pass
-// needs, and drifts of zero.
+// needs, drifts of zero, and the inertia that every contact of a body takes.
 static void BeginRange(int32_t begin, int32_t end, void* context)
 {
     const BeginTask* task = (const BeginTask*)context;
     const m3Bodies* bodies = &task->world->bodies;
     m3StepScratch* s = task->s;
+    int32_t moving[M3_TURN_LANES];
+    int32_t count = 0;
     for (int32_t i = begin; i < end; ++i)
     {
         s->deltaPos[i] = (m3Vec3){0.0f, 0.0f, 0.0f};
         s->deltaRot[i] = m3MakeIdentityQuat();
+        s->inertia[i] = m3MakeZeroMat3();
         if (bodies->bodyPool.alive[i] == 0)
         {
             continue;
@@ -197,6 +236,19 @@ static void BeginRange(int32_t begin, int32_t end, void* context)
         s->com0[i].y = xf->p.y + (double)rlc.y;
         s->com0[i].z = xf->p.z + (double)rlc.z;
         s->rot0[i] = xf->q;
+        if (bodies->awake[i] != 0 && bodies->types[i] == (uint8_t)m3_dynamicBody)
+        {
+            moving[count++] = i;
+        }
+        if (count == M3_TURN_LANES)
+        {
+            BeginInertia(bodies, moving, count, s->inertia);
+            count = 0;
+        }
+    }
+    if (count > 0)
+    {
+        BeginInertia(bodies, moving, count, s->inertia);
     }
 }
 
@@ -210,10 +262,18 @@ M3_NODISCARD static bool BeginStep(m3World* world, m3StepScratch* s)
     s->rot0 = (m3Quat*)ScratchArray(world, maxBody, (int32_t)sizeof(m3Quat));
     s->deltaPos = (m3Vec3*)ScratchArray(world, maxBody, (int32_t)sizeof(m3Vec3));
     s->deltaRot = (m3Quat*)ScratchArray(world, maxBody, (int32_t)sizeof(m3Quat));
-    if (s->com0 == NULL || s->rot0 == NULL || s->deltaPos == NULL || s->deltaRot == NULL)
+    s->inertia = (m3Mat3*)ScratchArray(world, maxBody, (int32_t)sizeof(m3Mat3));
+    if (s->com0 == NULL || s->rot0 == NULL || s->deltaPos == NULL || s->deltaRot == NULL ||
+        s->inertia == NULL)
     {
         return false; // unreachable at m3StepScratchBytes; a backstop
     }
+    s->islandParent = m3IslandWakePass(world);
+    if (s->islandParent == NULL)
+    {
+        return false;
+    }
+    // After the wake pass, which moves no body: what it woke moves too.
     BeginTask task = {world, s};
     const int32_t least = 512;
     if (world->enqueueTask != NULL && maxBody > 2 * least)
@@ -223,11 +283,6 @@ M3_NODISCARD static bool BeginStep(m3World* world, m3StepScratch* s)
     else
     {
         BeginRange(0, maxBody, &task);
-    }
-    s->islandParent = m3IslandWakePass(world);
-    if (s->islandParent == NULL)
-    {
-        return false;
     }
     s->contacts.constraints = (m3ContactConstraint*)ScratchArray(
         world,
@@ -243,8 +298,8 @@ M3_NODISCARD static bool PrepareSolve(m3World* world, m3StepScratch* s, float dt
 {
     s->h = dt / (float)substeps;
     s->invH = s->h > 0.0f ? 1.0f / s->h : 0.0f;
-    s->contacts.count =
-        m3PrepareContacts(world, s->contacts.constraints, s->h, dt, &s->contacts.listed);
+    s->contacts.count = m3PrepareContacts(world, s->contacts.constraints, s->inertia, s->h, dt,
+                                          &s->contacts.listed);
     if (s->contacts.count < 0)
     {
         return false;
@@ -270,7 +325,7 @@ M3_NODISCARD static bool PrepareSolve(m3World* world, m3StepScratch* s, float dt
     {
         return false;
     }
-    s->jointCount = m3PrepareJoints(world, s->joints, s->h);
+    s->jointCount = m3PrepareJoints(world, s->joints, s->inertia, s->h);
     if (!m3OrderJoints(world, s->joints, s->jointCount, &s->jointOrder))
     {
         return false;

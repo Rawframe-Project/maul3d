@@ -155,7 +155,7 @@ extern const m3JointKind m3_gearJointKind;
 extern const m3JointKind m3_pulleyJointKind;
 
 // The step's joint stages, in the order the solver runs them.
-int32_t m3PrepareJoints(m3World* world, m3JointConstraint* joints, float h);
+int32_t m3PrepareJoints(m3World* world, m3JointConstraint* joints, const m3Mat3* inertia, float h);
 
 // The passes of one joint.
 void m3WarmStartJoint(m3World* world, m3JointConstraint* c, const m3Vec3* deltaPos,

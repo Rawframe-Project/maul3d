@@ -18,9 +18,9 @@
 // or -1 on a scratch stall. Behind them, up to listed, stand the pairs set
 // aside, at level seams (contact_seams.h) or as their shapes pass each other
 // within the step dt (contact_ahead.h), of which only manifoldIndex is
-// written.
-int32_t m3PrepareContacts(m3World* world, m3ContactConstraint* constraints, float h, float dt,
-                          int32_t* listed);
+// written. inertia holds each moving body's inverse inertia in the world.
+int32_t m3PrepareContacts(m3World* world, m3ContactConstraint* constraints, const m3Mat3* inertia,
+                          float h, float dt, int32_t* listed);
 
 // Colors the prepared constraints. Returns false on a scratch stall.
 M3_NODISCARD bool m3ColorContacts(m3World* world, m3ContactPlan* plan);
