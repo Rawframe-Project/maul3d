@@ -7,6 +7,13 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.14.3](https://github.com/Rawframe-Project/maul3d/compare/v1.14.2...v1.14.3) (2026-12-26)
+
+
+### Changed
+
+* **world:** what sleeps is left where it lies ([#662](https://github.com/Rawframe-Project/maul3d/issues/662)) ([31686fd](https://github.com/Rawframe-Project/maul3d/commit/31686fdab091810263c1bc1f65a8fc168546b338))
+
 ## [1.14.2](https://github.com/Rawframe-Project/maul3d/compare/v1.14.1...v1.14.2) (2026-12-26)
 
 Ragdolls take about a third fewer instructions on one thread. On eight workers that spin
