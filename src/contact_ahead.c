@@ -31,96 +31,12 @@
 #include "further.h"
 #include "manifold.h"
 #include "narrowphase.h"
+#include "pair_motion.h"
 
 #include <string.h>
 
 // How often a contact is asked for on the way.
 #define LOOKS 8
-
-// A body's motion in the step, with the mean of what gravity adds to it over
-// the substeps: each moves the body at the speed it ends with. What holds the
-// body changes v on the way; the body had gone some way until then.
-typedef struct Motion
-{
-    int32_t body;
-    m3Transform start;
-    m3Vec3 v;
-    m3Vec3 w;
-    m3Vec3 gone;
-    float since;
-} Motion;
-
-static Motion MotionOf(const m3World* world, int32_t body, float dt, float h)
-{
-    Motion m = {body,
-                world->bodies.transforms[body],
-                world->bodies.linearVelocities[body],
-                world->bodies.angularVelocities[body],
-                {0.0f, 0.0f, 0.0f},
-                0.0f};
-    if (world->bodies.types[body] == (uint8_t)m3_dynamicBody)
-    {
-        float fall = 0.5f * (dt + h) * world->bodies.gravityScales[body];
-        m.v = m3Add3(m.v, m3MulSV3(fall, world->gravity));
-    }
-    uint8_t locks = world->bodies.bodyLocks[body];
-    m.v = (m3Vec3){(locks & 1u) != 0 ? 0.0f : m.v.x, (locks & 2u) != 0 ? 0.0f : m.v.y,
-                   (locks & 4u) != 0 ? 0.0f : m.v.z};
-    m.w = (m3Vec3){(locks & 8u) != 0 ? 0.0f : m.w.x, (locks & 16u) != 0 ? 0.0f : m.w.y,
-                   (locks & 32u) != 0 ? 0.0f : m.w.z};
-    return m;
-}
-
-// How far a body's center has gone after a time.
-static m3Vec3 GoneAfter(const Motion* m, float t)
-{
-    return m3Add3(m->gone, m3MulSV3(t - m->since, m->v));
-}
-
-// Puts a body where it is after a time, turned about its center of mass.
-static void MoveTo(m3World* world, const Motion* m, float t)
-{
-    m3Vec3 center = world->bodies.localCenters[m->body];
-    m3Quat q = m3IntegrateRotation(m->start.q, m3MulSV3(t, m->w));
-    m3Vec3 from = m3RotateVec3(m->start.q, center);
-    m3Vec3 to = m3RotateVec3(q, center);
-    m3Vec3 gone = GoneAfter(m, t);
-    m3Transform xf = {{m->start.p.x + (double)(from.x - to.x) + (double)gone.x,
-                       m->start.p.y + (double)(from.y - to.y) + (double)gone.y,
-                       m->start.p.z + (double)(from.z - to.z) + (double)gone.z},
-                      q};
-    world->bodies.transforms[m->body] = xf;
-}
-
-// How fast a point of a contact goes: B's against A's.
-static m3Vec3 WayOf(const Motion* a, const Motion* b, const m3ManifoldPoint* p)
-{
-    return m3Sub3(m3Add3(b->v, m3Cross3(b->w, p->anchorB)),
-                  m3Add3(a->v, m3Cross3(a->w, p->anchorA)));
-}
-
-// When the first of a contact's points meets its plane: at once if one is
-// there already, FLT_MAX if none ever is. aside is how fast that point goes
-// along the plane.
-static float MeetsAt(const m3Manifold* manifold, const Motion* a, const Motion* b, float* aside)
-{
-    float first = FLT_MAX;
-    *aside = 0.0f;
-    for (int32_t k = 0; k < manifold->pointCount; ++k)
-    {
-        const m3ManifoldPoint* p = &manifold->points[k];
-        m3Vec3 way = WayOf(a, b, p);
-        float closing = -m3Dot3(way, manifold->normal);
-        float t =
-            p->separation <= 0.0f ? 0.0f : (closing > 0.0f ? p->separation / closing : FLT_MAX);
-        if (t < first)
-        {
-            first = t;
-            *aside = m3Length3(m3Add3(way, m3MulSV3(closing, manifold->normal)));
-        }
-    }
-    return first;
-}
 
 static float LeastSeparation(const m3Manifold* manifold)
 {
@@ -149,7 +65,7 @@ typedef struct Pair
 {
     m3World* world;
     int32_t shapes[2];
-    Motion motions[2];
+    m3Motion motions[2];
     float dt;
     m3Manifold old[MAX_WAYS];
     bool aside[MAX_WAYS];
@@ -167,13 +83,13 @@ typedef struct Pair
 // against A's.
 static float PointGone(const Pair* pair, const m3ManifoldPoint* p, m3Vec3 normal, float t)
 {
-    const Motion* a = &pair->motions[0];
-    const Motion* b = &pair->motions[1];
+    const m3Motion* a = &pair->motions[0];
+    const m3Motion* b = &pair->motions[1];
     // Had both their speed from the start they went t times that, and what
     // stopped them on the way is the rest.
     m3Vec3 stopped = m3Sub3(m3Sub3(b->gone, m3MulSV3(b->since, b->v)),
                             m3Sub3(a->gone, m3MulSV3(a->since, a->v)));
-    return t * m3Dot3(WayOf(a, b, p), normal) + m3Dot3(stopped, normal);
+    return t * m3Dot3(m3WayOf(a, b, p), normal) + m3Dot3(stopped, normal);
 }
 
 // A point found after a time, as far apart as it is now along a normal.
@@ -414,7 +330,8 @@ static float NextStop(const Pair* pair, float t, m3Vec3* normal, float* closing)
         for (int32_t k = 0; k < contact->pointCount && !pair->holders[h].aside; ++k)
         {
             const m3ManifoldPoint* p = &contact->points[k];
-            float speed = -m3Dot3(WayOf(&pair->motions[0], &pair->motions[1], p), contact->normal);
+            float speed =
+                -m3Dot3(m3WayOf(&pair->motions[0], &pair->motions[1], p), contact->normal);
             float apart = p->separation + PointGone(pair, p, contact->normal, t);
             float at = speed > slow ? t + m3MaxF(apart, 0.0f) / speed : FLT_MAX;
             if (at < next)
@@ -452,9 +369,9 @@ static void GoOn(Pair* pair, float from, float to)
         }
         for (int32_t k = 0; k < 2; ++k)
         {
-            Motion* m = &pair->motions[k];
+            m3Motion* m = &pair->motions[k];
             float share = (k == 0 ? -closing : closing) * inverse[k] / all;
-            m->gone = GoneAfter(m, t);
+            m->gone = m3GoneAfter(m, t);
             m->since = t;
             m->v = m3Add3(m->v, m3MulSV3(share, normal));
         }
@@ -465,8 +382,8 @@ static void GoOn(Pair* pair, float from, float to)
 static int32_t ContactsAfter(const Pair* pair, float t, m3Manifold ways[MAX_WAYS])
 {
     m3FurtherList further = {&ways[1], 0, M3_SPECULATIVE_DISTANCE};
-    MoveTo(pair->world, &pair->motions[0], t);
-    MoveTo(pair->world, &pair->motions[1], t);
+    m3MoveBodyTo(pair->world, &pair->motions[0], t);
+    m3MoveBodyTo(pair->world, &pair->motions[1], t);
     ways[0] =
         m3CollidePair(pair->world, pair->shapes[0], pair->shapes[1], pair->many ? &further : NULL);
     return ways[0].pointCount > 0 ? 1 + further.count : 0;
@@ -494,7 +411,7 @@ static int32_t NearestFree(const Pair* pair, const m3Manifold* ways, int32_t cou
             least = apart;
         }
         float aside;
-        *meets = m3MinF(*meets, MeetsAt(&ways[w], &pair->motions[0], &pair->motions[1], &aside));
+        *meets = m3MinF(*meets, m3MeetsAt(&ways[w], &pair->motions[0], &pair->motions[1], &aside));
     }
     return nearest;
 }
@@ -552,7 +469,7 @@ static void HoldTheSunken(Pair* pair)
 {
     const float sinks = 0.001f;
     m3Vec3 way =
-        m3Sub3(GoneAfter(&pair->motions[1], pair->dt), GoneAfter(&pair->motions[0], pair->dt));
+        m3Sub3(m3GoneAfter(&pair->motions[1], pair->dt), m3GoneAfter(&pair->motions[0], pair->dt));
     if (!AnyForOwnFace(pair) ||
         m3Dot3(way, way) > M3_SPECULATIVE_DISTANCE * M3_SPECULATIVE_DISTANCE)
     {
@@ -766,16 +683,17 @@ static void Arrange(Pair* pair)
     memcpy(pair->holders, ordered, (size_t)count * sizeof(Holder));
 }
 
-// Whether a contact would be met in this step and can turn until then, and
-// when.
-M3_NODISCARD static bool Turns(const Pair* pair, const m3Manifold* contact, float* meets)
+// Whether a contact of two shapes would be met within dt and can turn until
+// then, and when.
+M3_NODISCARD static bool Turns(const m3World* world, const int32_t shapes[2],
+                               const m3Motion motions[2], float dt, const m3Manifold* contact,
+                               float* meets)
 {
     const float straight = 0.001f; // a way along the plane that turns nothing
     float aside;
-    *meets = MeetsAt(contact, &pair->motions[0], &pair->motions[1], &aside);
-    return *meets != 0.0f && *meets < pair->dt && pair->dt * aside >= straight &&
-           !OnFace(pair->world, contact, pair->shapes[0], true) &&
-           !OnFace(pair->world, contact, pair->shapes[1], false);
+    *meets = m3MeetsAt(contact, &motions[0], &motions[1], &aside);
+    return *meets != 0.0f && *meets < dt && dt * aside >= straight &&
+           !OnFace(world, contact, shapes[0], true) && !OnFace(world, contact, shapes[1], false);
 }
 
 // Whether a contact of the pair is one to look ahead for, and when the first
@@ -786,7 +704,8 @@ M3_NODISCARD static bool AnyTurns(Pair* pair, float* first)
     for (int32_t k = 0; k < pair->count; ++k)
     {
         float meets;
-        pair->turns[k] = !pair->aside[k] && Turns(pair, &pair->old[k], &meets);
+        pair->turns[k] = !pair->aside[k] && Turns(pair->world, pair->shapes, pair->motions,
+                                                  pair->dt, &pair->old[k], &meets);
         *first = pair->turns[k] ? m3MinF(*first, meets) : *first;
     }
     return *first < FLT_MAX;
@@ -867,6 +786,47 @@ typedef struct Rewrite
     float h;
 } Rewrite;
 
+// How the bodies of a pair go on, up to where a contact can push: the relax
+// pass follows the last substep's move and looks one substep further, so a
+// contact pushes that long before its shapes meet. Returns that time.
+static float MotionsOf(const Rewrite* r, const int32_t shapes[2], m3Motion motions[2])
+{
+    const m3World* world = r->world;
+    float dt = r->dt + r->h;
+    motions[0] = m3MotionOf(world, world->shapes.shapeBody[shapes[0]], dt, r->h);
+    motions[1] = m3MotionOf(world, world->shapes.shapeBody[shapes[1]], dt, r->h);
+    return dt;
+}
+
+// Whether a pair stays as it is without a look: it has one contact, and that
+// one is met already, or not in this step, or does not turn. Nearly all pairs
+// do, so this is asked before anything of the pair is copied.
+M3_NODISCARD static bool StaysAsItIs(const Rewrite* r, int32_t at)
+{
+    const m3World* world = r->world;
+    const m3ContactConstraint* c = &r->constraints[at];
+    uint64_t key = world->contacts.pairKeys[c->manifoldIndex];
+    const int32_t shapes[2] = {(int32_t)(key >> 32), (int32_t)(key & 0xFFFFFFFFu)};
+    if (r->from < r->old && r->keys[r->from] == key)
+    {
+        return false;
+    }
+    if (c->aside)
+    {
+        const uint8_t* types = world->shapes.shapeType;
+        return !c->ownFace || !(m3ManyPieces(types[shapes[0]]) || m3ManyPieces(types[shapes[1]]));
+    }
+    const m3Manifold* contact = &world->contacts.manifolds[c->manifoldIndex];
+    if (LeastSeparation(contact) <= 0.0f)
+    {
+        return true;
+    }
+    m3Motion motions[2];
+    float meets;
+    float dt = MotionsOf(r, shapes, motions);
+    return !Turns(world, shapes, motions, dt, contact, &meets);
+}
+
 // Reads the contacts of a pair, whose own is at a place of the list, and what
 // it needs to look ahead.
 static void ReadPair(Rewrite* r, int32_t at, Pair* pair)
@@ -897,11 +857,7 @@ static void ReadPair(Rewrite* r, int32_t at, Pair* pair)
         int32_t left = m3FurtherRoom(contacts, contacts->pairCount) - r->to - (r->old - r->from);
         pair->room += left < M3_MAX_FURTHER ? left : M3_MAX_FURTHER;
     }
-    // The relax pass follows the last substep's move and looks one substep
-    // further, so a contact pushes that long before its shapes meet.
-    pair->dt = r->dt + r->h;
-    pair->motions[0] = MotionOf(world, world->shapes.shapeBody[pair->shapes[0]], pair->dt, r->h);
-    pair->motions[1] = MotionOf(world, world->shapes.shapeBody[pair->shapes[1]], pair->dt, r->h);
+    pair->dt = MotionsOf(r, pair->shapes, pair->motions);
 }
 
 static void WritePair(Rewrite* r, int32_t at, const Pair* pair)
@@ -985,6 +941,10 @@ int32_t m3LookAhead(m3World* world, m3ContactConstraint* constraints, int32_t co
     for (int32_t i = 0; i < r.pairs; ++i)
     {
         PassOver(&r, world->contacts.pairKeys[constraints[i].manifoldIndex]);
+        if (StaysAsItIs(&r, i))
+        {
+            continue;
+        }
         Pair pair;
         ReadPair(&r, i, &pair);
         if (Look(&pair) || pair.count > 1)

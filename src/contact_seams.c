@@ -30,6 +30,7 @@
 #include "further.h"
 #include "manifold.h"
 #include "narrowphase.h"
+#include "parallel.h"
 #include "shape_state.h"
 
 #include <float.h>
@@ -57,6 +58,7 @@ typedef struct SeamContacts
     int32_t* first; // per shape of a contact, or -1, or UNLISTED
     int32_t* next;  // per entry, or -1
     int32_t* pairs; // per listed contact
+    uint8_t* asks;  // per listed contact: whether it is one to ask the rule about
     float dt;       // of the step
 } SeamContacts;
 
@@ -367,7 +369,7 @@ int64_t m3SeamScratchBytes(int64_t shapes, int64_t pairs)
 {
     return m3StackBytes(shapes, (int64_t)sizeof(int32_t)) +
            m3StackBytes(2 * pairs, (int64_t)sizeof(int32_t)) +
-           m3StackBytes(pairs, (int64_t)sizeof(int32_t));
+           m3StackBytes(pairs, (int64_t)sizeof(int32_t)) + m3StackBytes(pairs, 1);
 }
 
 // What stands on the ground of an entry.
@@ -375,6 +377,31 @@ static int32_t StandingShape(const m3World* world, const SeamContacts* seams, in
 {
     uint64_t key = m3ContactKey(world, seams->pairs[entry / 2]);
     return (int32_t)(entry % 2 != 0 ? key & 0xFFFFFFFFu : key >> 32);
+}
+
+typedef struct AskTask
+{
+    const m3World* world;
+    const SeamContacts* seams;
+} AskTask;
+
+// Tells for each contact whether the rule is one to ask: of a hull's as
+// MayBeLevelEdge says, of a ball's or a capsule's always.
+static void AskRange(int32_t begin, int32_t end, void* context)
+{
+    const AskTask* task = (const AskTask*)context;
+    const uint8_t* types = task->world->shapes.shapeType;
+    for (int32_t i = begin; i < end; ++i)
+    {
+        int32_t pair = task->seams->pairs[i];
+        uint64_t key = m3ContactKey(task->world, pair);
+        int32_t a = (int32_t)(key >> 32);
+        int32_t b = (int32_t)(key & 0xFFFFFFFFu);
+        bool asks = IsRound(types[a]) || IsRound(types[b]) ||
+                    MayBeLevelEdge(task->world, a, b, m3ContactManifold(task->world, pair),
+                                   task->seams->dt);
+        task->seams->asks[i] = asks ? 1 : 0;
+    }
 }
 
 // Opens a list for each ball and capsule, and for each hull with a contact
@@ -395,7 +422,7 @@ static void OpenLists(const m3World* world, SeamContacts* seams, int32_t count)
             seams->first[a] = IsRound(types[a]) ? -1 : seams->first[a];
             seams->first[b] = IsRound(types[b]) ? -1 : seams->first[b];
         }
-        else if (MayBeLevelEdge(world, a, b, m3ContactManifold(world, seams->pairs[i]), seams->dt))
+        else if (seams->asks[i] != 0)
         {
             seams->first[a] = -1;
             seams->first[b] = -1;
@@ -414,13 +441,24 @@ M3_NODISCARD static bool Gather(m3World* world, const m3ContactConstraint* const
                                         (shapes > 0 ? shapes : 1) * (int32_t)sizeof(int32_t));
     out->next = (int32_t*)m3StackAlloc(&world->scratch, 2 * listed);
     out->pairs = (int32_t*)m3StackAlloc(&world->scratch, listed);
-    if (out->first == NULL || out->next == NULL || out->pairs == NULL)
+    out->asks = (uint8_t*)m3StackAlloc(&world->scratch, count > 0 ? count : 1);
+    if (out->first == NULL || out->next == NULL || out->pairs == NULL || out->asks == NULL)
     {
         return false;
     }
     for (int32_t i = 0; i < count; ++i)
     {
         out->pairs[i] = constraints[i].manifoldIndex;
+    }
+    AskTask task = {world, out};
+    const int32_t least = 256;
+    if (world->enqueueTask != NULL && count > 2 * least)
+    {
+        m3RunTasks(world, AskRange, &task, count, least);
+    }
+    else
+    {
+        AskRange(0, count, &task);
     }
     OpenLists(world, out, count);
     for (int32_t entry = 2 * count - 1; entry >= 0; --entry)
@@ -596,9 +634,7 @@ M3_NODISCARD static bool IsLevelEdge(m3World* world, const SeamContacts* seams, 
     int32_t shape = StandingShape(world, seams, entry);
     bool round = IsRound(world->shapes.shapeType[shape]);
     if (seams->first[shape] == UNLISTED || !ReadEntry(world, seams, entry, &edge) ||
-        (!round &&
-         !MayBeLevelEdge(world, edge.groundIsA ? edge.ground : edge.shape,
-                         edge.groundIsA ? edge.shape : edge.ground, edge.manifold, seams->dt)))
+        seams->asks[entry / 2] == 0)
     {
         return false;
     }
@@ -641,7 +677,8 @@ bool m3MarkLevelSeams(m3World* world, m3ContactConstraint* constraints, int32_t 
     }
     for (int32_t i = 0; i < count; ++i)
     {
-        for (int32_t entry = 2 * i; entry < 2 * i + 2 && !constraints[i].aside; ++entry)
+        for (int32_t entry = 2 * i;
+             seams.asks[i] != 0 && entry < 2 * i + 2 && !constraints[i].aside; ++entry)
         {
             constraints[i].aside = IsLevelEdge(world, &seams, entry, &constraints[i].ownFace);
         }
