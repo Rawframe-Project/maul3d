@@ -360,8 +360,8 @@ static void TestThinRodStaysFinite(float waterDrag, float bodyDamping)
 }
 
 // A 2e4 m cube of density 1e6 in water of density 1e6 under gravity
-// 100: forces near 1e21 N, all finite, so the step keeps the bits it
-// had before increments past float range were held. The cube floats.
+// 100: forces near 1e21 N, all finite, so nothing holds an increment here
+// and the bits are pinned. The cube floats.
 static void TestHugeCubeFloatsAsBefore(void)
 {
     m3WorldDef wd = m3DefaultWorldDef();
@@ -384,9 +384,56 @@ static void TestHugeCubeFloatsAsBefore(void)
         (void)m3World_Step(world, 1.0f / 60.0f, 4);
     }
     CHECK(fabs(m3Body_GetPosition(world, cube).y) < 2.0, "the cube floats near its waterline");
-    CHECK(m3World_Hash(world) == 0xC67D9F43F812A209ull,
+    CHECK(m3World_Hash(world) == 0x29C88E22B2767D14ull,
           "the cube steps to the same bits as before");
     m3DestroyWorld(world);
+}
+
+// A body that falls into water without drag comes back as high as it was, and no
+// higher: the lift goes with how deep it is in every substep. Held for a step it
+// lagged, and a ball of density 230 came up to 31 m within a minute.
+static void TestWaterGivesNoEnergy(void)
+{
+    double most = 0.0;
+    double least = 9.0;
+    for (int32_t k = 0; k < 8; ++k)
+    {
+        m3WorldDef wd = m3DefaultWorldDef();
+        m3World* world = NewWorld(&wd);
+        m3WaterVolumeDef wdf = m3DefaultWaterVolumeDef();
+        wdf.bounds.lowerBound = (m3Pos3){-10.0, -90.0, -10.0};
+        wdf.bounds.upperBound = (m3Pos3){10.0, 0.0, 10.0};
+        wdf.linearDrag = 0.0f;
+        wdf.angularDrag = 0.0f;
+        (void)NewWaterVolume(world, &wdf);
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = m3_dynamicBody;
+        bd.position = (m3Pos3){0.0, 3.0, 0.0};
+        m3BodyId body = NewBody(world, &bd);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        sd.density = k % 4 < 2 ? 230.0f : 560.0f;
+        m3Sphere ball = {{0.0f, 0.0f, 0.0f}, 0.4f};
+        if (k % 2 == 0)
+        {
+            (void)NewSphereShape(world, body, &sd, &ball);
+        }
+        else
+        {
+            (void)NewBoxShape(world, body, &sd, (m3Vec3){0.3f, 0.44f, 0.3f});
+        }
+        double top = -9.0;
+        for (int32_t i = 0; i < 20 * 60; ++i)
+        {
+            (void)m3World_Step(world, 1.0f / 60.0f, k < 4 ? 4 : 8);
+            double y = m3Body_GetPosition(world, body).y;
+            top = i > 60 ? fmax(top, y) : top; // it is in the water after a second
+        }
+        most = fmax(most, top);
+        least = fmin(least, top);
+        m3DestroyWorld(world);
+    }
+    CHECK(most < 3.01, "what falls into water comes up no higher than it fell from");
+    CHECK(least > 2.9, "and loses nothing without drag");
 }
 
 int main(void)
@@ -401,6 +448,7 @@ int main(void)
     TestThinRodStaysFinite(1.0e38f, 0.0f);
     TestThinRodStaysFinite(0.0f, 1.0e38f);
     TestHugeCubeFloatsAsBefore();
+    TestWaterGivesNoEnergy();
     if (s_failures == 0)
     {
         printf("test_water: all passed\n");

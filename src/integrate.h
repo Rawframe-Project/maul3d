@@ -8,7 +8,6 @@
 #ifndef MAUL3D_SRC_INTEGRATE_H
 #define MAUL3D_SRC_INTEGRATE_H
 
-#include "water.h"
 #include "world_internal.h"
 
 // Gives each kinematic body with a target the velocities that land it there in
@@ -23,7 +22,7 @@ int32_t m3BuildMovers(const m3World* world, int32_t* movers);
 // The passes over the movers from begin to end. A mover reads and writes only
 // what is its own, so the ranges of a pass run in any order on any thread.
 void m3IntegrateVelocities(m3World* world, const int32_t* movers, int32_t begin, int32_t end,
-                           const m3Buoyancy* buoy, float h);
+                           float h);
 
 // Holds every dynamic mover's velocities within M3_SPEED_LIMIT; a
 // velocity already within it is left bit for bit.

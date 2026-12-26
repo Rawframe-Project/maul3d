@@ -9,6 +9,7 @@
 #include "rigid_flow.h"
 #include "rigid_flow_wide.h"
 #include "solver_math.h"
+#include "water.h"
 #include "world_internal.h"
 
 #include <float.h>
@@ -112,9 +113,26 @@ static m3Vec3 AddAngular(m3Vec3 w, float h, const m3Mat3* inv, m3Vec3 t)
         (double)h * ((double)inv->cx.z * x + (double)inv->cy.z * y + (double)inv->cz.z * z));
 }
 
-void m3IntegrateVelocities(m3World* world, const int32_t* movers, int32_t begin, int32_t end,
-                           const m3Buoyancy* buoy, float h)
+// The water: the lift and its torque about the submerged centroid, then the
+// drag, which pulls the velocity toward the flow as damping pulls it to rest.
+static void Swim(const m3World* world, int32_t i, float h, m3Vec3* v, m3Vec3* w)
 {
+    m3Buoyancy water = m3BuoyancyOf(world, i);
+    if (water.lin > 0.0f || water.force.x != 0.0f || water.force.y != 0.0f || water.force.z != 0.0f)
+    {
+        *v = AddLinear(*v, h * world->bodies.invMass[i], water.force);
+        m3Mat3 inv = m3WorldInvInertia(world, i);
+        *w = AddAngular(*w, h, &inv, water.torque);
+        m3Vec3 rel = m3Sub3(*v, water.flow);
+        *v = m3Add3(water.flow, m3MulSV3(1.0f / (1.0f + h * water.lin), rel));
+        *w = m3MulSV3(1.0f / (1.0f + h * water.ang), *w);
+    }
+}
+
+void m3IntegrateVelocities(m3World* world, const int32_t* movers, int32_t begin, int32_t end,
+                           float h)
+{
+    bool wet = m3HasWater(world);
     // Integrate velocities (fixed body order): gravity, damping.
     bool windy = world->windDrag > 0.0f && world->windSpeed > 0.0f;
     m3Vec3 wind = windy ? m3WindVelocity(world) : (m3Vec3){0.0f, 0.0f, 0.0f};
@@ -138,19 +156,9 @@ void m3IntegrateVelocities(m3World* world, const int32_t* movers, int32_t begin,
             m3Mat3 inv = m3WorldInvInertia(world, i);
             w = AddAngular(w, h, &inv, world->bodies.bodyTorque[i]);
         }
-        if (buoy->active > 0 && (buoy->lin[m] > 0.0f || buoy->force[m].y != 0.0f ||
-                                 buoy->force[m].x != 0.0f || buoy->force[m].z != 0.0f))
+        if (wet)
         {
-            // The water field: buoyant impulse, torque
-            // about the submerged centroid, then drag pulls the
-            // RELATIVE velocity toward the flow (the damping
-            // recipe, recentered on the current).
-            v = AddLinear(v, h * world->bodies.invMass[i], buoy->force[m]);
-            m3Mat3 inv = m3WorldInvInertia(world, i);
-            w = AddAngular(w, h, &inv, buoy->torque[m]);
-            m3Vec3 rel = m3Sub3(v, buoy->flow[m]);
-            v = m3Add3(buoy->flow[m], m3MulSV3(1.0f / (1.0f + h * buoy->lin[m]), rel));
-            w = m3MulSV3(1.0f / (1.0f + h * buoy->ang[m]), w);
+            Swim(world, i, h, &v, &w);
         }
         if (windy && world->bodies.windAreas[i] > 0.0f)
         {

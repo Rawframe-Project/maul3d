@@ -179,7 +179,7 @@ m3Result m3DestroyWaterVolume(m3World* world, m3WaterVolumeId volume)
 // crate rights itself, an off-center bite spins it), and the drag and
 // flow weighted by the submerged fraction. Returns that fraction.
 static float SubmergeShape(const m3World* world, int32_t k, const double slo[3],
-                           const double shi[3], const double com[3], m3Buoyancy* b, int32_t m)
+                           const double shi[3], const double com[3], m3Buoyancy* b)
 {
     const double wlo[3] = {world->water.waterLo[k].x, world->water.waterLo[k].y,
                            world->water.waterLo[k].z};
@@ -204,31 +204,53 @@ static float SubmergeShape(const m3World* world, int32_t k, const double slo[3],
     m3Vec3 r = {(float)(0.5 * (clo[0] + chi[0]) - com[0]),
                 (float)(0.5 * (clo[1] + chi[1]) - com[1]),
                 (float)(0.5 * (clo[2] + chi[2]) - com[2])};
-    b->force[m] = m3Add3(b->force[m], f);
-    b->torque[m] = m3Add3(b->torque[m], m3Cross3(r, f));
-    b->flow[m] = m3Add3(b->flow[m], m3MulSV3(frac, world->water.waterFlow[k]));
-    b->lin[m] += world->water.waterLinDrag[k] * frac;
-    b->ang[m] += world->water.waterAngDrag[k] * frac;
+    b->force = m3Add3(b->force, f);
+    b->torque = m3Add3(b->torque, m3Cross3(r, f));
+    b->flow = m3Add3(b->flow, m3MulSV3(frac, world->water.waterFlow[k]));
+    b->lin += world->water.waterLinDrag[k] * frac;
+    b->ang += world->water.waterAngDrag[k] * frac;
     return frac;
 }
 
-// One mover's field: every shape against every live volume, the flow
-// averaged over the submerged fractions.
-static void SubmergeBody(const m3World* world, int32_t i, m3Buoyancy* b, int32_t m)
+bool m3HasWater(const m3World* world)
 {
-    b->force[m] = (m3Vec3){0.0f, 0.0f, 0.0f};
-    b->torque[m] = (m3Vec3){0.0f, 0.0f, 0.0f};
-    b->flow[m] = (m3Vec3){0.0f, 0.0f, 0.0f};
-    b->lin[m] = 0.0f;
-    b->ang[m] = 0.0f;
-    if (world->bodies.types[i] != (uint8_t)m3_dynamicBody)
+    bool any = false;
+    for (int32_t k = 0; k < world->water.waterPool.maxIndex && !any; ++k)
     {
-        return;
+        any = world->water.waterPool.alive[k] != 0;
     }
+    return any;
+}
+
+// Whether a body can be in any water at all, asked of the ball that holds it. A
+// world may have a lake at one end, and most of its bodies elsewhere.
+M3_NODISCARD static bool NearWater(const m3World* world, const double com[3], double reach)
+{
+    bool near = false;
+    for (int32_t k = 0; k < world->water.waterPool.maxIndex && !near; ++k)
+    {
+        const m3Pos3* lo = &world->water.waterLo[k];
+        const m3Pos3* hi = &world->water.waterHi[k];
+        near = world->water.waterPool.alive[k] != 0 && com[0] + reach > lo->x &&
+               com[0] - reach < hi->x && com[1] + reach > lo->y && com[1] - reach < hi->y &&
+               com[2] + reach > lo->z && com[2] - reach < hi->z;
+    }
+    return near;
+}
+
+m3Buoyancy m3BuoyancyOf(const m3World* world, int32_t i)
+{
+    m3Buoyancy field;
+    memset(&field, 0, sizeof(field));
     m3Vec3 rlc = m3RotateVec3(world->bodies.transforms[i].q, world->bodies.localCenters[i]);
     const double com[3] = {world->bodies.transforms[i].p.x + (double)rlc.x,
                            world->bodies.transforms[i].p.y + (double)rlc.y,
                            world->bodies.transforms[i].p.z + (double)rlc.z};
+    // Twice the margin, for the rounding of the boxes.
+    if (!NearWater(world, com, (double)(world->bodies.maxExtents[i] + 2.0f * M3_AABB_MARGIN)))
+    {
+        return field;
+    }
     float fracSum = 0.0f;
     for (int32_t shape = world->bodies.bodyShapeHead[i]; shape >= 0;
          shape = world->shapes.shapeNext[shape])
@@ -244,40 +266,13 @@ static void SubmergeBody(const m3World* world, int32_t i, m3Buoyancy* b, int32_t
         {
             if (world->water.waterPool.alive[k] != 0)
             {
-                fracSum += SubmergeShape(world, k, slo, shi, com, b, m);
+                fracSum += SubmergeShape(world, k, slo, shi, com, &field);
             }
         }
     }
     if (fracSum > 0.0f)
     {
-        b->flow[m] = m3MulSV3(1.0f / fracSum, b->flow[m]);
+        field.flow = m3MulSV3(1.0f / fracSum, field.flow);
     }
-}
-
-void m3PrepareBuoyancy(m3World* world, const int32_t* movers, int32_t moverCount, m3Buoyancy* b)
-{
-    memset(b, 0, sizeof(*b));
-    for (int32_t k = 0; k < world->water.waterPool.maxIndex; ++k)
-    {
-        b->active += world->water.waterPool.alive[k];
-    }
-    if (b->active == 0 || moverCount == 0)
-    {
-        return;
-    }
-    b->force = (m3Vec3*)m3StackAlloc(&world->scratch, moverCount * (int32_t)sizeof(m3Vec3));
-    b->torque = (m3Vec3*)m3StackAlloc(&world->scratch, moverCount * (int32_t)sizeof(m3Vec3));
-    b->flow = (m3Vec3*)m3StackAlloc(&world->scratch, moverCount * (int32_t)sizeof(m3Vec3));
-    b->lin = (float*)m3StackAlloc(&world->scratch, moverCount * (int32_t)sizeof(float));
-    b->ang = (float*)m3StackAlloc(&world->scratch, moverCount * (int32_t)sizeof(float));
-    if (b->force == NULL || b->torque == NULL || b->flow == NULL || b->lin == NULL ||
-        b->ang == NULL)
-    {
-        b->active = 0; // a short scratch, which the world's sizing rules out
-        return;
-    }
-    for (int32_t m = 0; m < moverCount; ++m)
-    {
-        SubmergeBody(world, movers[m], b, m);
-    }
+    return field;
 }

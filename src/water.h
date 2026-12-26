@@ -9,20 +9,26 @@
 
 #include "world_internal.h"
 
-// The per-mover water field of one step; active is zero when no volume
-// is alive (or the scratch stalled), and then the arrays are unused.
+// What the water does to a body where it is: a force and a torque about its
+// center of mass, the current, and how fast its speed and spin come to that of
+// the water, a second.
 typedef struct m3Buoyancy
 {
-    m3Vec3* force;
-    m3Vec3* torque;
-    m3Vec3* flow;
-    float* lin;
-    float* ang;
-    int32_t active;
+    m3Vec3 force;
+    m3Vec3 torque;
+    m3Vec3 flow;
+    float lin;
+    float ang;
 } m3Buoyancy;
 
-// The field for the step's movers, from the step-start pose.
-void m3PrepareBuoyancy(m3World* world, const int32_t* movers, int32_t moverCount, m3Buoyancy* b);
+// Whether the world holds a water volume.
+M3_NODISCARD bool m3HasWater(const m3World* world);
+
+// Every shape of a dynamic body against every volume, the flow averaged over
+// the submerged fractions. The lift goes with how deep the body is, so a substep
+// asks for it anew: one that is held for a step lags behind the body, and gives
+// it energy each time it goes through the surface.
+m3Buoyancy m3BuoyancyOf(const m3World* world, int32_t i);
 
 int32_t m3CreateWaterVolumeInternal(m3World* world, const m3WaterVolumeDef* def);
 

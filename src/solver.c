@@ -31,7 +31,6 @@
 #include "rigid_flow_wide.h"
 #include "softbody.h"
 #include "vehicle.h"
-#include "water.h"
 #include "world.h"
 #include "world_internal.h"
 
@@ -136,7 +135,6 @@ typedef struct m3StepScratch
     m3JointOrder jointOrder;
     int32_t* movers;
     int32_t moverCount;
-    m3Buoyancy buoy;
     float h;
     float invH;
 } m3StepScratch;
@@ -363,7 +361,6 @@ M3_NODISCARD static bool PrepareSolve(m3World* world, m3StepScratch* s, float dt
         return false;
     }
     s->moverCount = m3BuildMovers(world, s->movers);
-    m3PrepareBuoyancy(world, s->movers, s->moverCount, &s->buoy);
     return true;
 }
 
@@ -418,7 +415,7 @@ static void MoverRange(int32_t begin, int32_t end, void* context)
     switch (task->pass)
     {
     case k_warmPass:
-        m3IntegrateVelocities(world, s->movers, begin, end, &s->buoy, s->h);
+        m3IntegrateVelocities(world, s->movers, begin, end, s->h);
         break;
     case k_pushPass:
         m3CapMoverSpeeds(world, s->movers, begin, end);

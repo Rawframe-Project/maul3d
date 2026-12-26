@@ -39,7 +39,7 @@ whether an id still names a live volume.
 
 ## What a body feels
 
-Each step, every shape of a dynamic body is measured against every
+Each substep, every shape of a dynamic body is measured against every
 live volume by its bounding box: the box the broad phase keeps for it,
 a little larger than the shape (in release 1.0.0, 2 cm on every side,
 and 10 cm for a native height field). The part of that box inside the water gives:
@@ -52,6 +52,11 @@ and 10 cm for a native height field). The part of that box inside the water give
   fraction of the shape's box under water.
 - **Flow**: the current, weighted the same way. Over several shapes
   and volumes, the flows are averaged by their submerged fractions.
+
+Every substep asks where the body is by then, so a body that falls into
+water without drag comes back to the height it fell from, and no higher.
+Up to release 1.14 the lift was held for a whole step and gave the body
+energy: with little drag a light one jumped higher each time.
 
 The step adds the buoyant force and torque to the body's velocity,
 then pulls the velocity toward the flow and damps the spin, both

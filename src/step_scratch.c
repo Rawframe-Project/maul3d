@@ -37,9 +37,7 @@ int64_t m3StepScratchBytes(const m3World* world)
         m3StackBytes(blocks, (int64_t)sizeof(m3ContactBlock)) +
         m3StackBytes(world->joints.jointCapacity, (int64_t)sizeof(m3JointConstraint)) +
         m3JointOrderScratchBytes(bodies, world->joints.jointCapacity) +
-        m3StackBytes(bodies, (int64_t)sizeof(int32_t)) +    // movers
-        3 * m3StackBytes(bodies, (int64_t)sizeof(m3Vec3)) + // buoyancy force, torque, flow
-        2 * m3StackBytes(bodies, (int64_t)sizeof(float));   // buoyancy drag
+        m3StackBytes(bodies, (int64_t)sizeof(int32_t)); // movers
     int64_t pairUpdate =
         m3PairUpdateScratchBytes(world->shapes.shapeCapacity, world->contacts.pairCapacity);
     int64_t contactUpdate = m3StackBytes(pairs, 1) + // what turned
