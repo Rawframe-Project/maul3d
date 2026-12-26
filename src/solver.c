@@ -457,10 +457,7 @@ static void FinishMoves(m3World* world, const m3StepScratch* s, m3Profile* prof)
     }
     prof->continuous = (float)(m3NowMs() - t0);
     t0 = m3NowMs();
-    for (int32_t m = 0; m < s->moverCount; ++m)
-    {
-        m3RefreshBodyProxies(world, s->movers[m]);
-    }
+    m3RefreshProxiesOf(world, s->movers, s->moverCount, (uint8_t*)s->deltaPos); // which is spent
     prof->broadphase += (float)(m3NowMs() - t0);
 }
 

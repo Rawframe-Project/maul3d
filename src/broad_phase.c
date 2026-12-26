@@ -15,6 +15,7 @@
 #include "further.h"
 #include "key_sort.h"
 #include "pair_search.h"
+#include "parallel.h"
 #include "shape_bounds.h"
 #include "shape_state.h"
 #include "tree_rebuild.h"
@@ -520,6 +521,56 @@ void m3RefreshBodyProxies(m3World* world, int32_t body)
         {
             m3Aabb3d tight = m3ShapeBounds(world, s);
             RefreshProxy(world, s, &tight);
+        }
+    }
+}
+
+typedef struct LeavesTask
+{
+    const m3World* world;
+    const int32_t* bodies;
+    uint8_t* leaves;
+} LeavesTask;
+
+// Tells for each body whether one of its shapes has left its leaf's box.
+static void LeavesRange(int32_t begin, int32_t end, void* context)
+{
+    const LeavesTask* task = (const LeavesTask*)context;
+    const m3World* world = task->world;
+    for (int32_t i = begin; i < end; ++i)
+    {
+        bool leaves = false;
+        for (int32_t s = world->bodies.bodyShapeHead[task->bodies[i]]; s != -1 && !leaves;
+             s = world->shapes.shapeNext[s])
+        {
+            int32_t proxy = world->broadphase.proxyIds[s];
+            if (proxy != M3_TREE_NULL)
+            {
+                m3Aabb3d tight = m3ShapeBounds(world, s);
+                leaves = !m3TreeContains(&world->broadphase.tree, proxy, tight.lo, tight.hi);
+            }
+        }
+        task->leaves[i] = leaves ? 1 : 0;
+    }
+}
+
+// Few bodies leave their boxes in a step, and moving one leaf changes the box
+// of no other. So the workers find them, and the calling thread moves them in
+// the list's order, which the tree's form hangs on.
+void m3RefreshProxiesOf(m3World* world, const int32_t* bodies, int32_t count, uint8_t* leaves)
+{
+    const int32_t least = 256;
+    bool shared = world->enqueueTask != NULL && count > 2 * least;
+    if (shared)
+    {
+        LeavesTask task = {world, bodies, leaves};
+        m3RunTasks(world, LeavesRange, &task, count, least);
+    }
+    for (int32_t i = 0; i < count; ++i)
+    {
+        if (!shared || leaves[i] != 0)
+        {
+            m3RefreshBodyProxies(world, bodies[i]);
         }
     }
 }

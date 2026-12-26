@@ -6,7 +6,7 @@ body_motion: body body_state fpenv journal misuse solver_math world_internal
 body_read: body_state broad_phase fpenv misuse world_internal
 body_sleep: body body_state fpenv journal misuse world_internal
 body_state: broad_phase pair_search misuse shape_bounds world_internal
-broad_phase: further key_sort pair_search shape_bounds shape_state tree_rebuild world_internal
+broad_phase: further key_sort pair_search parallel shape_bounds shape_state tree_rebuild world_internal
 character: body broad_phase fpenv journal misuse mover query raycast shape solver_math world_internal
 contact_ahead: contact_constraint contact_surface further manifold narrowphase pair_motion world_internal
 contact_constraint: solver_math world_internal
