@@ -111,3 +111,10 @@ Small and fast cubes, 60 flat falls each onto a box, how far they slid on averag
 | Box3D, 4 substeps | 9.2 mm | 5.4 mm | 5.1 mm | 7.2 mm | 22.3 mm | 24.7 mm | 6.8 mm | 17.4 mm | 57.4 mm |
 
 On a mesh a crate gets no contact before it is 2 cm away, so a larger one still slides there: 1.14.3 had 9.1, 16.8 and 60.8 mm for the cube of 50 cm.
+
+The same cube of 50 cm, tilted by 2 degrees as it comes down, how far it slides on average and how many of 60 fall over. On a mesh most of the old fault is still there ([#673](https://github.com/Rawframe-Project/maul3d/issues/673)):
+
+| | plane, 10 m/s | plane, 20 m/s | box, 10 m/s | box, 20 m/s | mesh, 10 m/s | mesh, 20 m/s |
+|---|---|---|---|---|---|---|
+| Maul3D 1.14.3 | 1.42 m (27) | 7.13 m (35) | 0.87 m (19) | 5.71 m (27) | 0.33 m (7) | 1.44 m (23) |
+| Maul3D now | 0.09 m (3) | 0.16 m (2) | 0.11 m (2) | 0.25 m (1) | 0.38 m (8) | 1.40 m (18) |

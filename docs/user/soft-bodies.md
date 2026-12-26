@@ -91,7 +91,8 @@ Each substep, for each soft body in slot order, the step:
    and the water, which come after the cap: in dense water the lift can
    carry a particle past the limit within one substep, and the next
    substep caps its velocity again;
-2. satisfies each constraint once, in a fixed order, then the
+2. satisfies the constraints in a fixed order and then in that order
+   backwards, so that rounding cannot build up in them, then the
    `maxDeviation` limit, the tetrahedra's volumes and the pressure;
 3. moves each anchored particle to its anchor, passing its pull to the
    body;
