@@ -9,6 +9,7 @@
 
 #include "pair_search.h"
 
+#include "fpenv.h"
 #include "key_sort.h"
 #include "parallel.h"
 #include "shape_bounds.h"
@@ -50,9 +51,12 @@ static void GrowAlong(m3Aabb3d* box, m3Vec3 way, double sign)
 // fresh boxes, which each have their own way in them. Bodies that go fast side by
 // side do not, or a stack that is carried along would pair each of its boxes with
 // all that lie ahead of it.
-M3_NODISCARD static bool MeetOnTheWay(const m3World* world, float dt, int32_t i, int32_t j,
-                                      m3Aabb3d a, m3Aabb3d b)
+M3_NODISCARD static M3_NOINLINE bool MeetOnTheWay(const m3World* world, float dt, int32_t i,
+                                                  int32_t j, const m3Aabb3d* ofI,
+                                                  const m3Aabb3d* ofJ)
 {
+    m3Aabb3d a = *ofI;
+    m3Aabb3d b = *ofJ;
     m3Vec3 wayI = WayOf(world, i, dt);
     m3Vec3 wayJ = WayOf(world, j, dt);
     GrowAlong(&a, wayI, -1.0);
@@ -65,24 +69,25 @@ M3_NODISCARD static bool MeetOnTheWay(const m3World* world, float dt, int32_t i,
 }
 
 // Whether two shapes may meet in the step. Only for those that go far is their
-// own way more than what a contact holds them apart anyway.
+// own way more than what a contact holds them apart anyway. Each pair the tree
+// finds comes through here, so the slow part stays out of the callers.
 M3_NODISCARD static inline bool MayMeet(const m3World* world, const m3PairScan* scan, int32_t i,
                                         int32_t j, const m3Aabb3d* a, const m3Aabb3d* b)
 {
     bool fast = scan->filled[i] == k_fast || scan->filled[j] == k_fast;
-    return m3BoundsOverlap(a, b) && (!fast || MeetOnTheWay(world, scan->dt, i, j, *a, *b));
+    return m3BoundsOverlap(a, b) && (!fast || MeetOnTheWay(world, scan->dt, i, j, a, b));
 }
 
 // Fresh bounds of one shape for this step: a shape that stands or sleeps is
 // filled in when something first asks.
-static m3Aabb3d FreshBounds(const m3World* world, m3PairScan* scan, int32_t shape)
+static const m3Aabb3d* FreshBounds(const m3World* world, m3PairScan* scan, int32_t shape)
 {
     if (scan->filled[shape] == 0)
     {
         scan->bounds[shape] = m3ShapeBounds(world, shape);
         scan->filled[shape] = k_filled;
     }
-    return scan->bounds[shape];
+    return &scan->bounds[shape];
 }
 
 // The pair rule every part that pairs shapes asks: no self pairs, no
@@ -213,8 +218,8 @@ M3_NODISCARD static bool QueryHit(int32_t other, void* context)
     // SUPERSET of the true fat overlaps. Re-test with fresh bounds so
     // the pair list equals the brute-force referee STRUCTURALLY, not
     // by luck.
-    m3Aabb3d fresh = FreshBounds(ctx->world, ctx->scan, other);
-    if (!MayMeet(ctx->world, ctx->scan, ctx->self, other, &ctx->selfBounds, &fresh))
+    const m3Aabb3d* fresh = FreshBounds(ctx->world, ctx->scan, other);
+    if (!MayMeet(ctx->world, ctx->scan, ctx->self, other, &ctx->selfBounds, fresh))
     {
         return true;
     }
@@ -483,9 +488,9 @@ static void EmitInOnePass(m3World* world, m3PairScan* scan)
         {
             continue;
         }
-        m3Aabb3d a = FreshBounds(world, scan, i);
-        m3Aabb3d b = FreshBounds(world, scan, j);
-        if (MayMeet(world, scan, i, j, &a, &b) && m3PairAllowed(world, i, j))
+        const m3Aabb3d* a = FreshBounds(world, scan, i);
+        const m3Aabb3d* b = FreshBounds(world, scan, j);
+        if (MayMeet(world, scan, i, j, a, b) && m3PairAllowed(world, i, j))
         {
             m3PushPair(world, bp->candidateKeys[k]);
         }

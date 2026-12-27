@@ -148,14 +148,26 @@ static void CarryWays(const Ways* now, const Ways* old)
     }
 }
 
+// What two shapes touch now or, for the kinds that are looked for on their way,
+// within the step. Which kind a pair is of comes first: most pairs of a ragdoll
+// are of the others, and how fast they go need not be asked.
+static m3Manifold Collide(m3World* world, int32_t shapeA, int32_t shapeB, float dt,
+                          m3FurtherList* further)
+{
+    if (m3MayKeep(world->shapes.shapeType, world->shapes.shapeSensor, shapeA, shapeB) &&
+        m3MayComeFar(world, shapeA, shapeB, dt))
+    {
+        return m3CollideOnTheWay(world, shapeA, shapeB, dt, further);
+    }
+    return m3CollidePair(world, shapeA, shapeB, further);
+}
+
 // A pair's manifolds from its shapes' poses and what they meet within the step,
 // with what the old ones pushed.
 static m3Manifold Rebuild(m3World* world, int32_t shapeA, int32_t shapeB, const Ways* old, float dt,
                           m3FurtherList* further)
 {
-    m3Manifold fresh = m3MayComeFar(world, shapeA, shapeB, dt)
-                           ? m3CollideOnTheWay(world, shapeA, shapeB, dt, further)
-                           : m3CollidePair(world, shapeA, shapeB, further);
+    m3Manifold fresh = Collide(world, shapeA, shapeB, dt, further);
     if (fresh.pointCount > 0)
     {
         Ways now;
