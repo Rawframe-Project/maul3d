@@ -34,6 +34,9 @@ jobs:
           persist-credentials: false
       - name: Documentation
         run: python3 tools/build_docs.py
+      # The README is the home page, and its pictures keep their paths.
+      - name: Pictures
+        run: mkdir -p _site/docs && cp -R docs/media _site/docs/
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: _site

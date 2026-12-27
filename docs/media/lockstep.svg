@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" role="img" aria-label="Lockstep. Two machines receive the same inputs. Each steps its own world, and both report the same state hash at every tick.">
+<style>
+text{font-family:ui-monospace,SFMono-Regular,"JetBrains Mono",Menlo,Consolas,monospace;font-size:17px;fill:#eceef0;letter-spacing:.06em}
+.s{fill:#8d949c;font-size:15px}.b{font-weight:700}.a{fill:#ff7a1a}.l{stroke:#3a3f45;stroke-width:1.5;fill:none}.f{fill:#15171a;stroke:#3a3f45;stroke-width:1.5}
+.p{fill:#ff7a1a;animation:4s linear infinite}.r{animation-name:r}.q{animation-name:q}.d2{animation-delay:-1.33s}.d3{animation-delay:-2.66s}
+@keyframes r{0%{transform:translateX(0);opacity:0}6%,94%{opacity:1}100%{transform:translateX(356px);opacity:0}}
+@keyframes q{0%{transform:translateX(0);opacity:0}6%,94%{opacity:1}100%{transform:translateX(-356px);opacity:0}}
+@media(prefers-reduced-motion:reduce){.p{animation:none}}
+</style>
+<rect width="1200" height="420" fill="#0b0c0e"/>
+<path class="l" d="M40 60H1160M40 360H1160"/>
+<text class="s" x="40" y="42">FIG. 1</text><text x="116" y="42" class="b">LOCKSTEP</text><text class="s" x="1160" y="42" text-anchor="end">INPUTS TRAVEL. POSITIONS DO NOT.</text>
+<rect class="f" x="40" y="100" width="380" height="220"/><rect class="f" x="780" y="100" width="380" height="220"/>
+<text class="b" x="64" y="136">MACHINE A</text><text class="s" x="396" y="136" text-anchor="end">1 THREAD</text>
+<text class="b" x="804" y="136">MACHINE B</text><text class="s" x="1136" y="136" text-anchor="end">8 THREADS</text>
+<path class="l" d="M64 154H396M804 154H1136M64 244H396M804 244H1136"/>
+<text class="s" x="64" y="186">TICK 0312</text><text class="s" x="804" y="186">TICK 0312</text>
+<text x="64" y="220">STEP 1/60 S, 8 SUBSTEPS</text><text x="804" y="220">STEP 1/60 S, 8 SUBSTEPS</text>
+<text class="s" x="64" y="276">STATE</text><text class="s" x="804" y="276">STATE</text>
+<text class="b a" x="64" y="302">D2EE6779D8864EF9</text><text class="b a" x="804" y="302">D2EE6779D8864EF9</text>
+<path class="l" d="M420 180H780M420 240H780"/>
+<text class="s" x="600" y="168" text-anchor="middle">INPUT A</text><text class="s" x="600" y="264" text-anchor="middle">INPUT B</text>
+<g><rect class="p r" x="420" y="175" width="10" height="10"/><rect class="p r d2" x="420" y="175" width="10" height="10"/><rect class="p r d3" x="420" y="175" width="10" height="10"/><rect class="p q" x="770" y="235" width="10" height="10"/><rect class="p q d2" x="770" y="235" width="10" height="10"/><rect class="p q d3" x="770" y="235" width="10" height="10"/></g>
+<text class="s" x="40" y="392">SAME INPUTS, SAME BITS</text><text class="s" x="1160" y="392" text-anchor="end">RECORDED FROM THE RUN ABOVE</text>
+</svg>
