@@ -7,6 +7,31 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.15.1](https://github.com/Rawframe-Project/maul3d/compare/v1.15.0...v1.15.1) (2026-12-27)
+
+No code changes and no result moves: snapshots, journal tapes and replay containers of
+1.15.0 stay valid. This release puts right what the library says about where it comes from.
+
+**If you pass the library on, as source or inside a program, add two license texts to
+ours.** 44 source files follow code of Box3D or Box2D by Erin Catto, both under the MIT
+license, which asks that its text and the copyright line go with every copy. No release
+from 0.1.0 to 1.15.0 said so or had the texts. Take
+[`LICENSES/`](https://github.com/Rawframe-Project/maul3d/tree/v1.15.1/LICENSES) from
+here: the two texts fit all of those releases too, so you need not update for them.
+
+### Fixed
+
+- **The code that follows Box3D and Box2D is credited.** Each of the 44 files says whose
+  it is, what is theirs and what is ours, and the README no longer says that the library
+  uses no outside code.
+  ([#692](https://github.com/Rawframe-Project/maul3d/pull/692),
+  [#691](https://github.com/Rawframe-Project/maul3d/issues/691),
+  [which files](https://github.com/Rawframe-Project/maul3d/blob/v1.15.1/docs/internals/overview.md#where-the-code-comes-from))
+- **`cmake --install` installs the licenses**, `LICENSE` and both texts, to
+  `share/licenses/maul3d/`. No earlier one did.
+  ([#692](https://github.com/Rawframe-Project/maul3d/pull/692),
+  [#694](https://github.com/Rawframe-Project/maul3d/pull/694))
+
 ## [1.15.0](https://github.com/Rawframe-Project/maul3d/compare/v1.14.3...v1.15.0) (2026-12-27)
 
 What falls lands whole. A crate that falls flat on a plane, a box or another convex
