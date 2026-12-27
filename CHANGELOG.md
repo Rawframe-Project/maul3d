@@ -9,24 +9,87 @@ API, and an entry says what each changed result changes.
 
 ## [1.15.0](https://github.com/Rawframe-Project/maul3d/compare/v1.14.3...v1.15.0) (2026-12-27)
 
+What falls lands whole. A crate that falls flat on a plane, a box or another convex
+shape used to be found with one corner in the ground and pushed out at an angle; now it
+stays within a millimeter of where it fell. Dropped stacks stand more often, and a heap
+comes to rest sooner: 10,000 falling boxes take 15 to 20 % less time on x86 and on a
+Mac. On meshes, height fields and voxels little changes yet: a tilted crate can
+still be thrown over there ([#673](https://github.com/Rawframe-Project/maul3d/issues/673)).
 
-### Added
+Cloth and jelly lie still, and they weigh what they weigh. They could crumple, boil on
+the floor or spin by themselves, and they threw light things about. What is left of it: a
+block under a `pressure` of 1.5 that hangs from a light ball does not come to rest
+([#688](https://github.com/Rawframe-Project/maul3d/issues/688)). A crate under a jelly stays where it is, however light, and what
+holds a body feels a soft body on it: a motor slips, a spring gives way, a joint breaks.
+Soft bodies take more time for it: 1.3 to 2.2 times that of 1.14.3 in scenes made of
+them, about 0.1 ms a step for a ragdoll with a cape of 96 particles on one thread of a
+Ryzen 9 9950X, and more threads do not help them
+([#687](https://github.com/Rawframe-Project/maul3d/issues/687)). Every world's scratch
+grows, by 1.3 MiB at the default capacities.
 
-* **solver:** what falls lands whole ([#668](https://github.com/Rawframe-Project/maul3d/issues/668)) ([eaebd77](https://github.com/Rawframe-Project/maul3d/commit/eaebd77a237f5f6b31541b99eae6ddb3b2bedc56))
+Results change: **snapshots, journal tapes and replay containers of 1.14 are refused**
+with `m3_errorVersion`, so record them anew.
 
+**Build your program again with these headers.** `m3CreateWorld` refuses a def made
+with those of another minor version.
+
+A step's time as a multiple of Jolt's in the same run, 1.14.3 and 1.15.0:
+
+| | x86, 1 thread | x86, 8 threads | Mac, 1 thread | Mac, 8 threads |
+|---|---|---|---|---|
+| a pyramid of 1,240 boxes | 0.70, 0.70 | 0.58, 0.58 | 0.95, 0.96 | 0.73, 0.72 |
+| 160 ragdolls in a heap | 1.14, 1.19 | 0.89, 0.91 | 1.23, 1.27 | 1.08, 1.10 |
+| 10,000 boxes falling asleep | 1.48, 1.20 | 1.83, 1.51 | 1.60, 1.27 | 2.15, 1.83 |
+| 100 cars | 0.47, 0.47 | 0.35, 0.36 | 0.35, 0.36 | 0.34, 0.34 |
+
+### Changed results
+
+- **Two hulls, or a hull and a plane, that meet within the step get their whole contact
+  in it.** Of 3,456 dropped towers of four boxes 2,736 stand, where 2,085 did. A cube
+  that falls flat slides 0.1 mm where it slid 6.9 mm, and one of 5 cm that falls at 20 m/s no
+  longer tips over. A touch can be told one step earlier than before.
+  ([#668](https://github.com/Rawframe-Project/maul3d/pull/668),
+  [how bodies land](https://github.com/Rawframe-Project/maul3d/blob/v1.15.0/docs/internals/performance.md#what-stands-and-what-slides))
+- **A crate asleep on a lift wakes in the step the lift starts, with every shape.**
+  ([#668](https://github.com/Rawframe-Project/maul3d/pull/668))
+- **The speed of a kinematic body is known one step earlier** to all that touch it, the
+  wheels of a car on a moving platform too.
+  ([#668](https://github.com/Rawframe-Project/maul3d/pull/668))
+- **A hanging sheet stretches otherwise:** the most stretched edge of one of 16 x 16 that
+  hangs from two corners is 11.4 % longer at 4 substeps, where it was 10.9 %, but all of
+  them 0.25 % on average, where it was 0.43 %. More substeps make it stiffer.
+  ([#671](https://github.com/Rawframe-Project/maul3d/pull/671),
+  [soft bodies](https://github.com/Rawframe-Project/maul3d/blob/v1.15.0/docs/user/soft-bodies.md))
+- **A particle that is anchored to a body no longer collides with shapes:** it goes where
+  its body goes, also through a wall when it stands out from the body. What another soft
+  body does to it, the body feels. Two joined particles no longer collide with each other.
+  ([#680](https://github.com/Rawframe-Project/maul3d/pull/680))
 
 ### Fixed
 
-* **softbody:** a body under pressure no longer spins up ([#666](https://github.com/Rawframe-Project/maul3d/issues/666)) ([#672](https://github.com/Rawframe-Project/maul3d/issues/672)) ([df82f49](https://github.com/Rawframe-Project/maul3d/commit/df82f4912fc534e3f96136fee8636db6760e3fa4))
-* **softbody:** a soft body and a light body share their push ([#680](https://github.com/Rawframe-Project/maul3d/issues/680)) ([cb0898a](https://github.com/Rawframe-Project/maul3d/commit/cb0898ac0de0ff7be34e7213855b640e5fc6d748))
-* **softbody:** cloth and jelly lie still instead of crumpling ([#665](https://github.com/Rawframe-Project/maul3d/issues/665)) ([#671](https://github.com/Rawframe-Project/maul3d/issues/671)) ([045a240](https://github.com/Rawframe-Project/maul3d/commit/045a240a10fa0abf64b2f8c188743c23b7e0de5b))
-* **vehicle:** a wheel in the air does not pull the car ([#678](https://github.com/Rawframe-Project/maul3d/issues/678)) ([56cff34](https://github.com/Rawframe-Project/maul3d/commit/56cff34a3dd6ba1ba6a8c4da3336381266fbd00a))
-* **world:** a create writes all of its slot ([#674](https://github.com/Rawframe-Project/maul3d/issues/674)) ([13722c4](https://github.com/Rawframe-Project/maul3d/commit/13722c4b9cca51fe037bcb56632c05241cb528ae))
-
-
-### Changed
-
-* **collision:** only hulls are asked how fast they meet ([#681](https://github.com/Rawframe-Project/maul3d/issues/681)) ([f01c0ee](https://github.com/Rawframe-Project/maul3d/commit/f01c0eefdeb9473e83b8160fb4a29f5ba33002e9))
+- **Cloth and jelly no longer crumple or fly apart by themselves.** A jelly that lay on
+  the floor had particles at 40 m/s and lies still now.
+  ([#671](https://github.com/Rawframe-Project/maul3d/pull/671),
+  [#665](https://github.com/Rawframe-Project/maul3d/issues/665))
+- **A soft body under `pressure` no longer starts to spin**, and `maxDeviation` holds
+  under pressure, which could take a particle past it by up to 40 %.
+  ([#672](https://github.com/Rawframe-Project/maul3d/pull/672),
+  [#666](https://github.com/Rawframe-Project/maul3d/issues/666))
+- **Soft bodies no longer throw light things about.** A crate of 0.2 kg came off a jelly
+  at 90 m/s and now at 5, and one that lies on the ground stays there.
+  ([#680](https://github.com/Rawframe-Project/maul3d/pull/680),
+  [#667](https://github.com/Rawframe-Project/maul3d/issues/667))
+- **Motors, springs and break limits feel a soft body's weight.** A platform of 0.2 kg on
+  a weld that breaks at 40 N held a jelly of 56 N, and reported 2.
+  ([#680](https://github.com/Rawframe-Project/maul3d/pull/680))
+- **A car with a locked or limited differential no longer pulls away with a wheel in the
+  air, brakes when it lands, or starts by itself where another car was removed.**
+  ([#678](https://github.com/Rawframe-Project/maul3d/pull/678),
+  [#677](https://github.com/Rawframe-Project/maul3d/issues/677),
+  [#674](https://github.com/Rawframe-Project/maul3d/pull/674))
+- **A forged snapshot can no longer push a body that is created after it**, by a force
+  left in an unused slot.
+  ([#674](https://github.com/Rawframe-Project/maul3d/pull/674))
 
 ## [1.14.3](https://github.com/Rawframe-Project/maul3d/compare/v1.14.2...v1.14.3) (2026-12-26)
 
