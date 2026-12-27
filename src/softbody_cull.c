@@ -75,11 +75,20 @@ float m3SoftShapeBound(const m3World* world, int32_t shape, uint8_t stype, m3Vec
 // threshold is never culled by rounding.
 #define M3_SOFT_REACH_ULPS 256.0
 
-// Whether no particle inside [lo, hi] can reach the shape: the box is
-// farther from the bound's world center than the bound plus the particle
-// radius, plus the rounding margin above taken on the magnitudes a
-// particle on that threshold brings: the center's offset, the bound and
-// the radius. A culled pair is one the projection leaves alone.
+// The bound plus the particle radius, plus the rounding margin above taken on
+// the magnitudes a particle on that threshold brings: the center's offset, the
+// bound and the radius.
+double m3SoftSafeSquare(m3Vec3 center, float bound, float radius)
+{
+    double reach = (double)bound + (double)radius;
+    double scale = (double)m3Length3(center) + reach;
+    reach += M3_SOFT_REACH_ULPS * (double)FLT_EPSILON * scale;
+    return reach * reach;
+}
+
+// Whether no particle inside [lo, hi] can reach the shape: the box is farther
+// from the bound's world center than that. A culled pair is one the projection
+// leaves alone.
 bool m3SoftShapeOutOfReach(const m3Transform* xf, m3Vec3 center, float bound, float radius,
                            const double lo[3], const double hi[3])
 {
@@ -91,10 +100,7 @@ bool m3SoftShapeOutOfReach(const m3Transform* xf, m3Vec3 center, float bound, fl
         double e = c[a] < lo[a] ? lo[a] - c[a] : (c[a] > hi[a] ? c[a] - hi[a] : 0.0);
         d2 += e * e;
     }
-    double reach = (double)bound + (double)radius;
-    double scale = (double)m3Length3(center) + reach;
-    reach += M3_SOFT_REACH_ULPS * (double)FLT_EPSILON * scale;
-    return d2 > reach * reach;
+    return d2 > m3SoftSafeSquare(center, bound, radius);
 }
 
 // Whether a hull projects no particle inside [lo, hi]. The projection

@@ -214,20 +214,56 @@ typedef struct EdgeSweep
     float totals[M3_MAX_SOFTBODY_EDGES];
 } EdgeSweep;
 
-static inline void PushAnyEdge(EdgeSweep* sweep, int32_t e)
+M3_NODISCARD static bool IsHeldEdge(const EdgeSweep* sweep, int32_t e)
+{
+    const m3SoftBodies* soft = &sweep->world->softBodies;
+    int32_t edge = sweep->slot * M3_MAX_SOFTBODY_EDGES + e;
+    // Every bit is set in m3_noHold, so both ends are free if every bit is in both.
+    return (sweep->holds->of[soft->softEdgeA[edge]] & sweep->holds->of[soft->softEdgeB[edge]]) !=
+           m3_noHold;
+}
+
+static float AlphaOf(const EdgeSweep* sweep, int32_t e)
+{
+    return e >= sweep->bendStart ? sweep->bendAlpha : sweep->alpha;
+}
+
+// The count edges from e on, by steps of one or minus one, none of them held.
+static void PushFreeEdges(EdgeSweep* sweep, int32_t e, int32_t count, int32_t by)
 {
     m3SoftBodies* soft = &sweep->world->softBodies;
-    int32_t edge = sweep->slot * M3_MAX_SOFTBODY_EDGES + e;
-    float alpha = e >= sweep->bendStart ? sweep->bendAlpha : sweep->alpha;
-    const uint8_t* of = sweep->holds->of;
-    // Every bit is set in m3_noHold, so both ends are free if every bit is in both.
-    if ((of[soft->softEdgeA[edge]] & of[soft->softEdgeB[edge]]) == m3_noHold)
+    int32_t base = sweep->slot * M3_MAX_SOFTBODY_PARTICLES;
+    int32_t first = sweep->slot * M3_MAX_SOFTBODY_EDGES;
+    for (int32_t i = 0; i < count; ++i, e += by)
     {
-        PushEdge(soft, sweep->slot * M3_MAX_SOFTBODY_PARTICLES, edge, alpha, &sweep->totals[e]);
-        return;
+        PushEdge(soft, base, first + e, AlphaOf(sweep, e), &sweep->totals[e]);
     }
-    PushHeldEdge(sweep->world, sweep->step, sweep->slot, sweep->holds, edge, alpha,
-                 &sweep->totals[e]);
+}
+
+// All edges once, from the first on or from the last back.
+static void SweepOnce(EdgeSweep* sweep, int32_t edges, int32_t by)
+{
+    int32_t e = by > 0 ? 0 : edges - 1;
+    int32_t left = edges;
+    while (left > 0)
+    {
+        int32_t run = sweep->holds->count == 0 ? left : 0;
+        while (run < left && !IsHeldEdge(sweep, e + by * run))
+        {
+            run += 1;
+        }
+        PushFreeEdges(sweep, e, run, by);
+        e += by * run;
+        left -= run;
+        if (left > 0)
+        {
+            PushHeldEdge(sweep->world, sweep->step, sweep->slot, sweep->holds,
+                         sweep->slot * M3_MAX_SOFTBODY_EDGES + e, AlphaOf(sweep, e),
+                         &sweep->totals[e]);
+            e += by;
+            left -= 1;
+        }
+    }
 }
 
 // The edges in their order and then back. One way alone lets rounding grow: a
@@ -253,12 +289,9 @@ static void SweepEdges(m3World* world, const m3SoftStep* step, int32_t slot, m3S
     {
         ASSERT_PARTICLE(world, slot, (int32_t)soft->softEdgeA[slot * M3_MAX_SOFTBODY_EDGES + e]);
         ASSERT_PARTICLE(world, slot, (int32_t)soft->softEdgeB[slot * M3_MAX_SOFTBODY_EDGES + e]);
-        PushAnyEdge(&sweep, e);
     }
-    for (int32_t e = edges - 1; e >= 0; --e)
-    {
-        PushAnyEdge(&sweep, e);
-    }
+    SweepOnce(&sweep, edges, 1);
+    SweepOnce(&sweep, edges, -1);
 }
 
 // The water on one particle: it trades gravity for buoyancy under the

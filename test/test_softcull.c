@@ -603,6 +603,48 @@ static void JelliesOnCratesScene(m3World* world, Probe* probe)
     }
 }
 
+// The first of two heavy particles pushes a light ball to the second, which stands
+// out of its reach before that, further off from row to row.
+static void PushedAcrossScene(m3World* world, Probe* probe)
+{
+    m3ShapeDef sd = m3DefaultShapeDef();
+    sd.density = 1.0f;
+    m3Sphere ball = {{0.0f, 0.0f, 0.0f}, 0.2f};
+    for (int32_t i = 0; i < 16; ++i)
+    {
+        m3SoftBodyDef pair = m3DefaultSoftBodyDef();
+        pair.position = (m3Pos3){0.0, 2.0 * i, 0.0};
+        pair.countX = 2;
+        pair.countY = 1;
+        pair.countZ = 1;
+        pair.particleMass = 10.0f;
+        pair.radius = 0.05f;
+        pair.spacing = 0.47f + 0.002f * (float)(i + 1);
+        m3SoftBodyId id = NewSoftBody(world, &pair);
+        m3Pos3 first = m3SoftBody_GetParticlePosition(world, id, 0);
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = m3_dynamicBody;
+        bd.position = (m3Pos3){first.x + 0.22, first.y, first.z};
+        NewSphereShape(world, NewBody(world, &bd), &sd, &ball);
+    }
+    (void)probe;
+}
+
+// The first particle of a pair pushes a loose one out of the box that its soft body
+// lay in, to where the second can touch it.
+static void PushedOutScene(m3World* world, Probe* probe)
+{
+    m3SoftBodyDef pair = m3DefaultSoftBodyDef();
+    pair.countX = 2;
+    pair.countY = 1;
+    pair.countZ = 1;
+    pair.spacing = 0.16f;
+    pair.radius = 0.05f;
+    pair.position = (m3Pos3){0.0, 0.0, 0.0};
+    m3Pos3 first = m3SoftBody_GetParticlePosition(world, NewSoftBody(world, &pair), 0);
+    AddProbe(world, probe, (m3Pos3){first.x + 0.05, first.y, first.z}, 0.05f);
+}
+
 typedef struct Outcome
 {
     uint8_t* bytes;
@@ -683,6 +725,8 @@ int main(void)
     CheckScene("moving", MovingScene, false, true, 90);
     CheckScene("pushed on", PushedOnScene, false, false, 1);
     CheckScene("jellies on crates", JelliesOnCratesScene, false, true, 120);
+    CheckScene("pushed across", PushedAcrossScene, false, false, 1);
+    CheckScene("pushed out", PushedOutScene, false, false, 1);
     CheckScene("dense voxel", DenseVoxelScene, false, true, 8);
     CheckScene("dense mesh", DenseMeshScene, false, true, 8);
     if (s_failures == 0)

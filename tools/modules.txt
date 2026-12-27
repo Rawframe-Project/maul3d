@@ -106,7 +106,7 @@ softbody_answer: contact_constraint contact_solver joint_order world_internal
 softbody_contact: shape_state softbody softbody_cull softbody_hold softbody_push voxel world_internal
 softbody_cull: shape_state world_internal
 softbody_hold: softbody_push solver_math
-softbody_pairs: softbody softbody_hold world_internal
+softbody_pairs: softbody softbody_cull softbody_hold world_internal
 softbody_push: body_state integrate softbody_answer softbody_cull solver_math world_internal
 softbody_solver: softbody softbody_hold softbody_spin solver_math world_internal
 softbody_spin: softbody_hold world_internal
