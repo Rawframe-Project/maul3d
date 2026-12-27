@@ -7,6 +7,27 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.16.0](https://github.com/Rawframe-Project/maul3d/compare/v1.15.1...v1.16.0) (2026-12-27)
+
+
+### Added
+
+* **softbody:** soft bodies take up to a third less time ([#700](https://github.com/Rawframe-Project/maul3d/issues/700)) ([c7ff597](https://github.com/Rawframe-Project/maul3d/commit/c7ff597382c7be7c2df0eab9f02bff2058c3b5df))
+* **softbody:** solid soft bodies take up to 47 % less time ([#707](https://github.com/Rawframe-Project/maul3d/issues/707)) ([d8aecec](https://github.com/Rawframe-Project/maul3d/commit/d8aecec1d27962f627b35510c6b592dbbc397133))
+
+
+### Fixed
+
+* **snapshot:** a negative zero in unused geometry is refused ([#701](https://github.com/Rawframe-Project/maul3d/issues/701)) ([f0a3a1c](https://github.com/Rawframe-Project/maul3d/commit/f0a3a1c3b0843108de53ce672fef04f4121e21ae))
+* **snapshot:** a restore refuses what no step leaves behind ([#709](https://github.com/Rawframe-Project/maul3d/issues/709)) ([4478917](https://github.com/Rawframe-Project/maul3d/commit/4478917610caa67ca39fba84dbee32ec8ba5d112))
+* **softbody:** a soft body's box grows with what pushes it ([#704](https://github.com/Rawframe-Project/maul3d/issues/704)) ([c81b32a](https://github.com/Rawframe-Project/maul3d/commit/c81b32a6a31a5662cad50ae79e76ac8a7d03a805))
+* **softbody:** pressed bodies with rigid edges come to rest ([#703](https://github.com/Rawframe-Project/maul3d/issues/703)) ([a8c51cd](https://github.com/Rawframe-Project/maul3d/commit/a8c51cdbd7fe497d0b557ec60027757779ece3c2))
+
+
+### Changed
+
+* **softbody:** particles that cannot touch are left out sooner ([#695](https://github.com/Rawframe-Project/maul3d/issues/695)) ([0eb28c1](https://github.com/Rawframe-Project/maul3d/commit/0eb28c1b74408c8d43bb1d305b2ebc123be118b7))
+
 ## [1.15.1](https://github.com/Rawframe-Project/maul3d/compare/v1.15.0...v1.15.1) (2026-12-27)
 
 No code changes and no result moves: snapshots, journal tapes and replay containers of
