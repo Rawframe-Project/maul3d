@@ -192,6 +192,60 @@ static void TestALimitHoldsAPressedBlock(void)
     }
 }
 
+// How far the farthest particle is from the middle of them.
+static double FarthestOut(const Block* block)
+{
+    m3Pos3 at[k_count];
+    m3Pos3 mean = {0.0, 0.0, 0.0};
+    for (int32_t i = 0; i < k_count; ++i)
+    {
+        at[i] = m3SoftBody_GetParticlePosition(block->world, block->id, i);
+        mean.x += at[i].x / (double)k_count;
+        mean.y += at[i].y / (double)k_count;
+        mean.z += at[i].z / (double)k_count;
+    }
+    double most = 0.0;
+    for (int32_t i = 0; i < k_count; ++i)
+    {
+        double x = at[i].x - mean.x;
+        double y = at[i].y - mean.y;
+        double z = at[i].z - mean.z;
+        most = fmax(most, sqrt(x * x + y * y + z * z));
+    }
+    return most;
+}
+
+// A blast that turns the block by more than a quarter of a turn in its one substep.
+// The turn back is a straight one and could throw it out to 20 times its size.
+static void TestAViolentTurnDoesNotThrowItOut(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    def.gravity = (m3Vec3){0.0f, 0.0f, 0.0f};
+    m3World* world = NewWorld(&def);
+    Block block;
+    MakeBlock(&block, world, 1.2f, 1.0e-3f, 0);
+    for (int32_t t = 0; t < 120; ++t)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 1);
+    }
+    double size = FarthestOut(&block);
+    m3ExplosionDef blast = m3DefaultExplosionDef();
+    blast.position = (m3Pos3){-0.32, 1.38, 0.88};
+    blast.radius = 0.6f;
+    blast.impulsePerArea = 10000.0f;
+    m3World_Explode(world, &blast);
+    double most = 0.0;
+    for (int32_t t = 0; t < 30; ++t)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 1);
+        most = fmax(most, FarthestOut(&block));
+    }
+    printf("a blast took the block to %.2f times its size\n", most / size);
+    CHECK(most > 3.0 * size, "the blast is a violent one");
+    CHECK(most < 5.0 * size, "the turn back does not throw the block out");
+    m3DestroyWorld(world);
+}
+
 static void TestABlockRestsOnAFloor(void)
 {
     m3WorldDef def = m3DefaultWorldDef();
@@ -213,6 +267,7 @@ int main(void)
     TestAHungBlockDoesNotTurn();
     TestATurnOfItsOwnStays();
     TestALimitHoldsAPressedBlock();
+    TestAViolentTurnDoesNotThrowItOut();
     TestABlockRestsOnAFloor();
     if (s_failures == 0)
     {

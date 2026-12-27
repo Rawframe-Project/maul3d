@@ -55,9 +55,13 @@ extern "C"
         /// M3_SOFTBODY_PRESSURE_LIMIT: a larger value is refused with
         /// m3_errorLimit, and pressure on a lattice that is not closed
         /// with m3_errorInvalid. One global volume constraint over the
-        /// surface, solved beside the edges. Edges that do not give hold
-        /// against it: with a compliance of 0 a lattice of 5 x 5 x 5 ends
-        /// at 2.8 times its volume under any pressure of 3 or more.
+        /// surface, solved beside the edges. Stiff edges hold against it,
+        /// and one substep at most doubles the volume, so a stiff lattice
+        /// under a high pressure ends below it: one of 5 x 5 x 5 at 2.8
+        /// times its volume with a compliance of 0 under any pressure of 3
+        /// or more, whatever the substeps, and at 3.7 times with 1e-4 under
+        /// 5 at 4 substeps. A larger compliance brings it closer, and so do
+        /// more substeps if it is above 0.
         float pressure;
         /// Bind-pose tether: every particle clamps to this
         /// radius around its CREATE position each substep. Zero
