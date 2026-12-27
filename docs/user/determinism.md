@@ -122,9 +122,9 @@ keeps under 56 KiB of stack on x86-64, in a build with optimization and
 in one without, so give the threads that run pieces at least 64 KiB.
 
 The thread that calls the library needs more. On x86-64 a step takes up
-to 61 KiB, and making or changing a voxel chunk, or an explosion that
-carves one, up to 74 KiB, in either build. Give it at least 128 KiB
-there.
+to 61 KiB in either build, and every other call less: the deepest, the
+making of a voxel chunk, 30 KiB with optimization and 42 without. Give it
+at least 128 KiB there.
 
 On WebAssembly nobody has measured it. Emscripten gives a program 64 KiB
 unless `-sSTACK_SIZE` says otherwise, which is too little, and does not

@@ -150,6 +150,7 @@ M3_NODISCARD static bool CheckStructs(const m3World* world, const m3StateArray* 
                                      (size_t)k * sizeof(m3ManifoldPoint),
                                  offsetof(m3ManifoldPoint, id), sizeof(float));
             }
+            ok = ok && m3PastPointsClear(&m);
             break;
         }
         case m3_check_pairKey:

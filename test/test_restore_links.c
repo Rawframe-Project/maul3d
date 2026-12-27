@@ -296,6 +296,28 @@ static void ContactImpulseNotFinite(const Scene* scene, uint8_t* snap)
     PutF32(manifold + offsetof(m3Manifold, points) + offsetof(m3ManifoldPoint, normalImpulse), nan);
 }
 
+// The first pair with one contact point, and a value in the place of a second.
+static void ContactPastItsPoints(const Scene* scene, uint8_t* snap)
+{
+    const m3World* world = scene->world;
+    uint8_t* manifold = At(world, snap, FIELD(contacts.manifolds), sizeof(m3Manifold), 0);
+    size_t second = offsetof(m3Manifold, points) + sizeof(m3ManifoldPoint);
+    memset(manifold + second, 0, sizeof(m3Manifold) - second);
+    PutI32(manifold + offsetof(m3Manifold, pointCount), 1);
+    memset(At(world, snap, FIELD(contacts.tests), sizeof(m3FullTest), 0), 0, sizeof(m3FullTest));
+    PutF32(manifold + second + offsetof(m3ManifoldPoint, normalImpulse), 1.0f);
+}
+
+// The first pair with no contact point, and a friction left.
+static void FrictionWithoutPoints(const Scene* scene, uint8_t* snap)
+{
+    const m3World* world = scene->world;
+    uint8_t* manifold = At(world, snap, FIELD(contacts.manifolds), sizeof(m3Manifold), 0);
+    memset(manifold, 0, sizeof(m3Manifold));
+    memset(At(world, snap, FIELD(contacts.tests), sizeof(m3FullTest), 0), 0, sizeof(m3FullTest));
+    PutF32(manifold + offsetof(m3Manifold, frictionImpulse), 1.0f);
+}
+
 static void SphereRadiusNegative(const Scene* scene, uint8_t* snap)
 {
     const m3World* world = scene->world;
@@ -681,6 +703,8 @@ static const Case s_cases[] = {
     {"a ball below the mass floor", BallBelowMassFloor},
     {"a box below the mass floor", BoxBelowMassFloor},
     {"a contact impulse that is not a number", ContactImpulseNotFinite},
+    {"a contact with a value past its points", ContactPastItsPoints},
+    {"a contact with no points and a friction", FrictionWithoutPoints},
     {"a sphere with a negative radius", SphereRadiusNegative},
     {"a joint frame twice unit length", JointFrameLong},
     {"a live character with no body slot", CharacterWithoutBody},

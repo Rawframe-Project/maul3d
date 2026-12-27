@@ -180,7 +180,9 @@ M3_NODISCARD static bool JointDriveValid(const JointFields* f, int32_t j)
     m3Vec3 motor = InV3(f->motors, j);
     m3Vec3 limits = InV3(f->limits, j);
     m3Vec3 spring = InV3(f->springs, j);
-    bool springNeverSet = (flags & M3_JOINT_SPRING) == 0 && spring.x == 0.0f && spring.y == 0.0f;
+    bool never = m3JointHasSpring(type) ? spring.x == 0.0f && spring.y == 0.0f
+                                        : m3UnusedF(spring.x) && m3UnusedF(spring.y);
+    bool springNeverSet = (flags & M3_JOINT_SPRING) == 0 && never;
     if (!springNeverSet &&
         !m3JointSpringFits(type, (flags & M3_JOINT_SPRING) != 0, spring.x, spring.y))
     {
@@ -217,7 +219,7 @@ M3_NODISCARD static bool JointDriveValid(const JointFields* f, int32_t j)
         return m3JointSteerFits(type, (flags & M3_JOINT_STEER) != 0, motor.z, steer.x, steer.y,
                                 steer.z);
     }
-    return motor.z == 0.0f;
+    return m3UnusedF(motor.z);
 }
 
 // A joint's target as its setter took it: an angle within a half turn on
@@ -229,7 +231,8 @@ M3_NODISCARD static bool TargetScalarFits(uint8_t type, float scalar)
     {
         return scalar >= -M3_PI && scalar <= M3_PI;
     }
-    return type == (uint8_t)m3_prismaticJoint || type == (uint8_t)m3_wheelJoint || scalar == 0.0f;
+    return type == (uint8_t)m3_prismaticJoint || type == (uint8_t)m3_wheelJoint ||
+           m3UnusedF(scalar);
 }
 
 // A generic joint's axis ranges as its def took them: on each limited
@@ -264,8 +267,8 @@ M3_NODISCARD static bool GenericSpringsFit(const m3Incoming* inc, int32_t j, uin
     bool zero = on == 0;
     for (int32_t a = 0; a < 6 && zero; ++a)
     {
-        zero = springs.hertz[a] == 0.0f && springs.dampingRatio[a] == 0.0f &&
-               springs.target[a] == 0.0f;
+        zero = m3UnusedF(springs.hertz[a]) && m3UnusedF(springs.dampingRatio[a]) &&
+               m3UnusedF(springs.target[a]);
     }
     return zero;
 }
@@ -284,7 +287,7 @@ M3_NODISCARD static bool GenericLimitSoftnessFits(const m3Incoming* inc, int32_t
     bool zero = true;
     for (int32_t a = 0; a < 6 && zero; ++a)
     {
-        zero = soft.hertz[a] == 0.0f && soft.dampingRatio[a] == 0.0f;
+        zero = m3UnusedF(soft.hertz[a]) && m3UnusedF(soft.dampingRatio[a]);
     }
     return zero;
 }
@@ -336,23 +339,65 @@ M3_NODISCARD static bool JointUnusedSlotsClear(const JointFields* f, int32_t j,
     bool pulley = type == (uint8_t)m3_pulleyJoint;
     m3Pos3 groundA = InPos(f->groundA, j);
     m3Pos3 groundB = InPos(f->groundB, j);
-    bool grounded = pulley || (groundA.x == 0.0 && groundA.y == 0.0 && groundA.z == 0.0 &&
-                               groundB.x == 0.0 && groundB.y == 0.0 && groundB.z == 0.0);
+    bool grounded = pulley || (m3UnusedPos3(groundA) && m3UnusedPos3(groundB));
     bool generic = type == (uint8_t)m3_genericJoint;
     for (int32_t k = 0; k < 4 && !generic; ++k)
     {
-        if (genericRanges[k].x != 0.0f || genericRanges[k].y != 0.0f || genericRanges[k].z != 0.0f)
+        if (!m3UnusedV3(genericRanges[k]))
         {
             return false;
         }
     }
-    return InV3(f->breaks, j).z == 0.0f && InV3(f->springs, j).z == 0.0f &&
-           (ranged || (limits.x == 0.0f && limits.y == 0.0f)) && (coned || limits.z == 0.0f) &&
-           (motored || (motor.x == 0.0f && motor.y == 0.0f)) && grounded &&
+    return m3UnusedF(InV3(f->breaks, j).z) && m3UnusedF(InV3(f->springs, j).z) &&
+           (ranged || (m3UnusedF(limits.x) && m3UnusedF(limits.y))) &&
+           (coned || m3UnusedF(limits.z)) &&
+           (motored || (m3UnusedF(motor.x) && m3UnusedF(motor.y))) && grounded &&
            ((flags & M3_JOINT_MOTOR) == 0 || m3JointHasMotor(type)) &&
            ((flags & M3_JOINT_CONE) == 0 || type == (uint8_t)m3_sphericalJoint ||
             type == (uint8_t)m3_wheelJoint) &&
            ((flags & M3_JOINT_LIMIT) == 0 || limited || type == (uint8_t)m3_distanceJoint);
+}
+
+// The impulses a joint's type has no row for, which its solver leaves at zero.
+M3_NODISCARD static bool JointImpulsesFit(const m3Incoming* inc, uint8_t type, int32_t j)
+{
+    enum
+    {
+        X = 1,
+        Y = 2,
+        Z = 4,
+        XYZ = 7
+    };
+    // What each type uses: of the point, of the alignment and the motor, of the
+    // limits, of the turn and of the springs.
+    static const uint8_t used[][5] = {
+        [m3_sphericalJoint] = {XYZ, 0, XYZ, 0, XYZ},
+        [m3_revoluteJoint] = {XYZ, XYZ, X | Y, 0, X},
+        [m3_prismaticJoint] = {0, XYZ, X | Y, XYZ, X},
+        [m3_weldJoint] = {XYZ, 0, 0, XYZ, 0},
+        [m3_distanceJoint] = {0, 0, X | Y, 0, X},
+        [m3_genericJoint] = {XYZ, XYZ, XYZ, XYZ, XYZ},
+        [m3_wheelJoint] = {X | Y, XYZ, X | Y, 0, X | Y},
+        [m3_filterJoint] = {0, 0, 0, 0, 0},
+        [m3_parallelJoint] = {0, X | Y, 0, 0, 0},
+        [m3_motorJoint] = {XYZ, 0, 0, XYZ, 0},
+        [m3_gearJoint] = {0, Z, 0, 0, 0},
+        [m3_pulleyJoint] = {0, Z, 0, 0, 0},
+    };
+    const uint8_t* impulses[5] = {
+        M3_IN(joints.jointImpulse), M3_IN(joints.jointPerpImpulse), M3_IN(joints.jointLimitImpulse),
+        M3_IN(joints.jointAngularImpulse), M3_IN(joints.jointSpringImpulse)};
+    for (int32_t k = 0; k < 5; ++k)
+    {
+        m3Vec3 v = InV3(impulses[k], j);
+        if (((used[type][k] & X) == 0 && !m3UnusedF(v.x)) ||
+            ((used[type][k] & Y) == 0 && !m3UnusedF(v.y)) ||
+            ((used[type][k] & Z) == 0 && !m3UnusedF(v.z)))
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 // A live joint's anchors in its bodies' frames, its break thresholds, its
@@ -387,7 +432,7 @@ M3_NODISCARD static bool JointsValid(const m3Incoming* inc)
             !GenericRangesFit(m3InU16(modes, j), 0, InV3(linLower, j), InV3(linUpper, j)) ||
             !GenericRangesFit(m3InU16(modes, j), 6, InV3(angLower, j), InV3(angUpper, j)) ||
             !JointLimitsFit(f.types[j], f.flags[j], InV3(f.limits, j)) || !JointDriveValid(&f, j) ||
-            !JointUnusedSlotsClear(&f, j, ranges) ||
+            !JointUnusedSlotsClear(&f, j, ranges) || !JointImpulsesFit(inc, f.types[j], j) ||
             !GenericSpringsFit(inc, j, f.types[j], m3InU16(modes, j)) ||
             !GenericLimitSoftnessFits(inc, j, f.types[j], m3InU16(modes, j)))
         {

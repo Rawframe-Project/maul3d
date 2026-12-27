@@ -49,6 +49,8 @@ static const FieldCase s_cases[] = {
     {"a motor speed on a weld", kind_weld, offsetof(m3JointDef, motorSpeed), 4, 1.0f},
     {"a limit range on a weld", kind_weld, offsetof(m3JointDef, upperLimit), 4, 1.0f},
     {"a cone angle on a hinge", kind_hinge, offsetof(m3JointDef, coneAngle), 4, 0.5f},
+    {"a cone angle of negative zero on a hinge", kind_hinge, offsetof(m3JointDef, coneAngle), 4,
+     -0.0f},
     {"a spring on a weld", kind_weld, offsetof(m3JointDef, springHertz), 4, 2.0f},
     {"a ratio on a hinge", kind_hinge, offsetof(m3JointDef, ratio), 4, 2.0f},
     {"a servo budget on a hinge", kind_hinge, offsetof(m3JointDef, maxForce), 4, 1.0f},
@@ -166,6 +168,63 @@ static void TestReplayTakesOnlyTypeFields(void)
     free(tape);
 }
 
+// The last record of a kind on a tape, or -1.
+static int32_t FindRecord(const uint8_t* tape, int64_t bytes, int32_t wanted)
+{
+    int32_t found = -1;
+    for (int32_t at = M3_JOURNAL_HEADER_BYTES; at + 8 <= bytes;)
+    {
+        int32_t op;
+        int32_t size;
+        memcpy(&op, tape + at, sizeof(op));
+        memcpy(&size, tape + at + 4, sizeof(size));
+        found = op == wanted ? at + 8 : found;
+        at += 8 + size;
+    }
+    return found;
+}
+
+// A ball joint aims at a rotation and has no angle. A negative zero for one compares
+// equal to the zero its setter records, but the snapshot of a world that took it would
+// be refused.
+static void TestReplayKeepsBallAngleOff(void)
+{
+    uint8_t* tape = (uint8_t*)malloc(TAPE_BYTES);
+    m3World* world = DefaultWorld();
+    CHECK(tape != NULL && StartJournal(world, tape, TAPE_BYTES), "the journal starts");
+    if (tape == NULL)
+    {
+        m3DestroyWorld(world);
+        return;
+    }
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3SphericalJointDef jd = m3DefaultSphericalJointDef();
+    jd.bodyIdA = NewBody(world, &bd);
+    bd.type = m3_dynamicBody;
+    jd.bodyIdB = NewBody(world, &bd);
+    m3SphericalJoint_SetTargetRotation(world, NewJoint(world, &jd),
+                                       (m3Quat){0.0f, 0.0f, 0.0f, 1.0f});
+    int64_t bytes = StopJournal(world);
+    m3DestroyWorld(world);
+
+    m3World* again = DefaultWorld();
+    CHECK(ReplayJournal(again, tape, bytes), "the tape replays");
+    m3DestroyWorld(again);
+
+    int32_t target = FindRecord(tape, bytes, (int32_t)m3_opJointSetTarget);
+    CHECK(target >= 0, "the target is on the tape");
+    if (target >= 0)
+    {
+        float angle = -0.0f;
+        memcpy(tape + target + offsetof(m3OpJointSetTarget, scalar), &angle, sizeof(angle));
+        m3World* refused = DefaultWorld();
+        CHECK(m3World_ReplayJournal(refused, tape, bytes) == m3_errorFormat,
+              "a negative zero for a ball joint's angle is refused");
+        m3DestroyWorld(refused);
+    }
+    free(tape);
+}
+
 // A motor joint's budgets ride a limit record whose switch is the joint's
 // limit flag, which no call sets on a motor joint: a tape that sets a
 // budget replays, and the same tape with the record's switch on is
@@ -199,19 +258,7 @@ static void TestReplayKeepsServoLimitOff(void)
     CHECK(ReplayJournal(again, tape, bytes), "the tape replays");
     m3DestroyWorld(again);
 
-    int32_t limits = -1;
-    for (int32_t at = M3_JOURNAL_HEADER_BYTES; at + 8 <= bytes;)
-    {
-        int32_t op;
-        int32_t size;
-        memcpy(&op, tape + at, sizeof(op));
-        memcpy(&size, tape + at + 4, sizeof(size));
-        if (op == (int32_t)m3_opJointSetLimits)
-        {
-            limits = at + 8;
-        }
-        at += 8 + size;
-    }
+    int32_t limits = FindRecord(tape, bytes, (int32_t)m3_opJointSetLimits);
     CHECK(limits >= 0, "the budget is a limit record on the tape");
     if (limits >= 0)
     {
@@ -228,6 +275,7 @@ static void TestReplayKeepsServoLimitOff(void)
 int main(void)
 {
     TestReplayTakesOnlyTypeFields();
+    TestReplayKeepsBallAngleOff();
     TestReplayKeepsServoLimitOff();
     if (s_failures == 0)
     {

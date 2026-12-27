@@ -277,6 +277,9 @@ static const Case s_cases[] = {
     {"motor slot on a pulley", COMPONENT(joints.jointMotor, m3Vec3, which_pulley, 0), (double)(0.0), -1},
     {"ground anchor off a pulley", POSITION(joints.jointGroundA, m3Pos3, which_hinge, 0), (double)(0.0), +1},
     {"generic range off a generic joint", COMPONENT(joints.jointGenLinUpper, m3Vec3, which_hinge, 0), (double)(0.0), +1},
+    // The impulses a joint's type has no row for.
+    {"turn impulse on a hinge", COMPONENT(joints.jointAngularImpulse, m3Vec3, which_hinge, 0), (double)(0.0), +1},
+    {"alignment impulse on a pulley", COMPONENT(joints.jointPerpImpulse, m3Vec3, which_pulley, 0), (double)(0.0), -1},
     // Characters.
     {"character radius", SCALAR(characters.charRadius, which_hero), (double)(M3_LOCAL_LIMIT), +1},
     {"character radius positive", SCALAR(characters.charRadius, which_hero), (double)FLT_TRUE_MIN, -1},
@@ -1030,6 +1033,32 @@ static void TestUnusedGeometry(void)
     m3DestroyWorld(world);
 }
 
+// The same in the slots of a joint that its type does not use.
+static void TestUnusedJointSlots(void)
+{
+    static const Value places[] = {
+        COMPONENT(joints.jointLimits, m3Vec3, which_hinge, 2),
+        COMPONENT(joints.jointMotor, m3Vec3, which_hinge, 2),
+        COMPONENT(joints.jointTargetQ, m3Quat, which_hinge, 0),
+        SCALAR(joints.jointTargetScalar, which_gear),
+    };
+    Scene s = Build();
+    uint64_t hash = m3World_Hash(s.world);
+    int64_t size = SnapshotBytes(s.world);
+    uint8_t* snap = (uint8_t*)malloc((size_t)size);
+    CHECK(snap != NULL, "the buffer comes");
+    for (size_t k = 0; snap != NULL && k < sizeof(places) / sizeof(places[0]); ++k)
+    {
+        CHECK(Snapshot(s.world, snap, size) == size, "snapshot taken");
+        Put(&s, snap, &places[k], -0.0);
+        CHECK(m3World_Restore(s.world, snap, size) == m3_errorFormat,
+              "a negative zero in an unused slot of a joint is refused");
+        CHECK(m3World_Hash(s.world) == hash, "and the world is left as it was");
+    }
+    free(snap);
+    m3DestroyWorld(s.world);
+}
+
 // Reverse needs a reverse ratio: SetGear refuses -1 while the ratio is 0,
 // and no other call selects reverse. A snapshot with the gear byte set to
 // -1 restores only while the drivetrain has a reverse ratio.
@@ -1096,6 +1125,7 @@ int main(void)
     TestTargetReach();
     TestBodyMassLimit();
     TestUnusedGeometry();
+    TestUnusedJointSlots();
     TestTypeChangeMass();
     TestReverseNeedsARatio();
     TestGearDriftWrapsAnyAngle();

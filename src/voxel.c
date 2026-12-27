@@ -87,9 +87,10 @@ static void BuildSurfaceTree(m3World* world, int32_t slot, m3VoxelSurface* surfa
     {
         return; // an empty chunk keeps the empty tree, which gathers nothing
     }
-    // Bounds per merged box, in chunk-frame meters.
-    m3Vec3 los[M3_MAX_VOXEL_SURFACE_BOXES];
-    m3Vec3 his[M3_MAX_VOXEL_SURFACE_BOXES];
+    // Bounds per merged box, in chunk-frame meters, written where the build keeps
+    // them: they are too large for the stack of a host's thread.
+    m3Vec3* los = (m3Vec3*)world->voxels.voxelTreeScratch;
+    m3Vec3* his = los + surface->boxCount;
     for (int32_t b = 0; b < surface->boxCount; ++b)
     {
         los[b] = (m3Vec3){(float)surface->boxLo[b][0] * cell, (float)surface->boxLo[b][1] * cell,
