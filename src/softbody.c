@@ -12,6 +12,7 @@
 #include "journal.h"
 #include "misuse.h"
 #include "softbody.h"
+#include "softbody_edges.h"
 #include "world_internal.h"
 
 #include <math.h>
@@ -252,56 +253,6 @@ static void AddBendTethers(m3World* world, int32_t slot, int32_t nx, int32_t ny,
     }
 }
 
-// Sorts the edges from one to another into layers, so that no two of a layer share a
-// particle and any two that share one keep their order. A sweep over them gives the
-// same bits as in the order they came in, but an edge no longer waits for the one
-// before it: a jelly takes a third less time. Only edges at two particles that are
-// anchored to bodies which can be pushed do not commute: their bodies end up elsewhere.
-static void LayEdges(m3World* world, int32_t slot, int32_t from, int32_t to)
-{
-    uint16_t* endA = &world->softBodies.softEdgeA[slot * M3_MAX_SOFTBODY_EDGES + from];
-    uint16_t* endB = &world->softBodies.softEdgeB[slot * M3_MAX_SOFTBODY_EDGES + from];
-    float* rest = &world->softBodies.softEdgeRest[slot * M3_MAX_SOFTBODY_EDGES + from];
-    int32_t count = to - from;
-    uint16_t next[M3_MAX_SOFTBODY_PARTICLES] = {0};   // the first layer open to a particle
-    uint16_t place[M3_MAX_SOFTBODY_EDGES];            // an edge's layer, then where it goes
-    uint16_t starts[M3_MAX_SOFTBODY_EDGES + 1] = {0}; // where a layer's next edge goes
-    for (int32_t e = 0; e < count; ++e)
-    {
-        uint16_t layer = next[endA[e]] > next[endB[e]] ? next[endA[e]] : next[endB[e]];
-        place[e] = layer;
-        starts[layer + 1] += 1;
-        next[endA[e]] = (uint16_t)(layer + 1);
-        next[endB[e]] = (uint16_t)(layer + 1);
-    }
-    for (int32_t l = 0; l < count; ++l)
-    {
-        starts[l + 1] = (uint16_t)(starts[l + 1] + starts[l]);
-    }
-    for (int32_t e = 0; e < count; ++e)
-    {
-        place[e] = starts[place[e]]++;
-    }
-    for (int32_t e = 0; e < count; ++e)
-    {
-        while (place[e] != e)
-        {
-            int32_t at = place[e];
-            uint16_t a = endA[at];
-            uint16_t b = endB[at];
-            float length = rest[at];
-            endA[at] = endA[e];
-            endB[at] = endB[e];
-            rest[at] = rest[e];
-            endA[e] = a;
-            endB[e] = b;
-            rest[e] = length;
-            place[e] = place[at];
-            place[at] = (uint16_t)at;
-        }
-    }
-}
-
 int32_t m3CreateSoftBodyInternal(m3World* world, const m3SoftBodyDef* def)
 {
     m3Result checked = LatticeDefCheck(def);
@@ -344,11 +295,12 @@ int32_t m3CreateSoftBodyInternal(m3World* world, const m3SoftBodyDef* def)
     }
     AddLatticeEdges(world, slot, nx, ny, nz, def->spacing);
     sb->softBendStart[slot] = sb->softEdgeCount[slot];
-    LayEdges(world, slot, 0, sb->softEdgeCount[slot]);
+    bool solid = nx > 1 && ny > 1 && nz > 1;
+    m3LaySoftEdges(world, slot, 0, sb->softEdgeCount[slot], solid);
     if (def->bendCompliance > 0.0f)
     {
         AddBendTethers(world, slot, nx, ny, nz, def->spacing);
-        LayEdges(world, slot, sb->softBendStart[slot], sb->softEdgeCount[slot]);
+        m3LaySoftEdges(world, slot, sb->softBendStart[slot], sb->softEdgeCount[slot], solid);
     }
     return slot;
 }
@@ -559,7 +511,7 @@ int32_t m3CreateTetSoftBodyInternal(m3World* world, const m3SoftBodyDef* def, co
         return M3_CREATE_LIMIT;
     }
     sb->softBendStart[slot] = sb->softEdgeCount[slot];
-    LayEdges(world, slot, 0, sb->softEdgeCount[slot]);
+    m3LaySoftEdges(world, slot, 0, sb->softEdgeCount[slot], true);
     sb->softTetCount[slot] = tetCount;
     for (int32_t t = 0; t < tetCount; ++t)
     {

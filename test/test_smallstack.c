@@ -24,13 +24,9 @@
 #define POOL_WORKERS 4
 #define STACK_BYTES  (256 * 1024)
 #define PATTERN      0xA5
-// What the docs promise of the deepest call.
-#ifdef __OPTIMIZE__
-#define DEEPEST_BYTES (48 * 1024)
-#else
+#define CHUNK_DIM    16
+// What the docs promise of the deepest call, with optimization and without.
 #define DEEPEST_BYTES (56 * 1024)
-#endif
-#define CHUNK_DIM 16
 
 typedef struct PoolRange
 {

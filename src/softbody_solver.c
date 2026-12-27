@@ -10,6 +10,7 @@
 // slot, particle and edge order.
 
 #include "softbody.h"
+#include "softbody_edges.h"
 #include "softbody_hold.h"
 #include "softbody_spin.h"
 #include "solver_math.h"
@@ -140,158 +141,6 @@ static void HoldParticles(m3World* world)
                 m3HoldPosition(world->softBodies.softPrev[base + i]);
         }
     }
-}
-
-// One edge of a sweep: moves its two particles by what the edge still lacks of
-// its rest length. alpha is its compliance over the substep's square, and total
-// what it has been pushed in this substep, which a compliant edge gives way to.
-static void PushEdge(m3SoftBodies* soft, int32_t base, int32_t edge, float alpha, float* total)
-{
-    int32_t ka = base + (int32_t)soft->softEdgeA[edge];
-    int32_t kb = base + (int32_t)soft->softEdgeB[edge];
-    float wa = soft->softInvMass[ka];
-    float wb = soft->softInvMass[kb];
-    float wSum = wa + wb;
-    if (wSum == 0.0f)
-    {
-        return;
-    }
-    m3Pos3* a = &soft->softPos[ka];
-    m3Pos3* b = &soft->softPos[kb];
-    m3Vec3 diff = {(float)(a->x - b->x), (float)(a->y - b->y), (float)(a->z - b->z)};
-    float len = sqrtf(m3Dot3(diff, diff));
-    if (len < 1.0e-9f)
-    {
-        return; // coincident: no gradient, no correction
-    }
-    float c = len - soft->softEdgeRest[edge];
-    float push = (-c - alpha * *total) / (wSum + alpha);
-    *total += push;
-    float scale = push / len;
-    a->x += (double)(wa * scale * diff.x);
-    a->y += (double)(wa * scale * diff.y);
-    a->z += (double)(wa * scale * diff.z);
-    b->x -= (double)(wb * scale * diff.x);
-    b->y -= (double)(wb * scale * diff.y);
-    b->z -= (double)(wb * scale * diff.z);
-}
-
-// The same for an edge with a held end, which moves the body there.
-static void PushHeldEdge(m3World* world, const m3SoftStep* step, int32_t slot, m3SoftHolds* holds,
-                         int32_t edge, float alpha, float* total)
-{
-    m3SoftBodies* soft = &world->softBodies;
-    int32_t base = slot * M3_MAX_SOFTBODY_PARTICLES;
-    const int32_t ends[2] = {(int32_t)soft->softEdgeA[edge], (int32_t)soft->softEdgeB[edge]};
-    m3PlaceHeld(world, slot, holds, ends, 2);
-    m3Pos3 a = soft->softPos[base + ends[0]];
-    m3Pos3 b = soft->softPos[base + ends[1]];
-    m3Vec3 diff = {(float)(a.x - b.x), (float)(a.y - b.y), (float)(a.z - b.z)};
-    float len = sqrtf(m3Dot3(diff, diff));
-    if (len < 1.0e-9f)
-    {
-        return; // coincident: no gradient, no correction
-    }
-    m3Vec3 along = m3MulSV3(1.0f / len, diff);
-    const m3Vec3 grads[2] = {along, m3Neg3(along)};
-    m3SoftRow row = {.particles = ends, .grads = grads, .count = 2};
-    row.error = len - soft->softEdgeRest[edge];
-    row.compliance = alpha;
-    row.total = total;
-    m3SolveHeldRow(world, step, slot, holds, &row);
-}
-
-// One sweep over a soft body's edges: what it needs, and what each has been pushed by.
-typedef struct EdgeSweep
-{
-    m3World* world;
-    const m3SoftStep* step;
-    m3SoftHolds* holds;
-    int32_t slot;
-    int32_t bendStart;
-    float alpha;
-    float bendAlpha;
-    float totals[M3_MAX_SOFTBODY_EDGES];
-} EdgeSweep;
-
-M3_NODISCARD static bool IsHeldEdge(const EdgeSweep* sweep, int32_t e)
-{
-    const m3SoftBodies* soft = &sweep->world->softBodies;
-    int32_t edge = sweep->slot * M3_MAX_SOFTBODY_EDGES + e;
-    // Every bit is set in m3_noHold, so both ends are free if every bit is in both.
-    return (sweep->holds->of[soft->softEdgeA[edge]] & sweep->holds->of[soft->softEdgeB[edge]]) !=
-           m3_noHold;
-}
-
-static float AlphaOf(const EdgeSweep* sweep, int32_t e)
-{
-    return e >= sweep->bendStart ? sweep->bendAlpha : sweep->alpha;
-}
-
-// The count edges from e on, by steps of one or minus one, none of them held.
-static void PushFreeEdges(EdgeSweep* sweep, int32_t e, int32_t count, int32_t by)
-{
-    m3SoftBodies* soft = &sweep->world->softBodies;
-    int32_t base = sweep->slot * M3_MAX_SOFTBODY_PARTICLES;
-    int32_t first = sweep->slot * M3_MAX_SOFTBODY_EDGES;
-    for (int32_t i = 0; i < count; ++i, e += by)
-    {
-        PushEdge(soft, base, first + e, AlphaOf(sweep, e), &sweep->totals[e]);
-    }
-}
-
-// All edges once, from the first on or from the last back.
-static void SweepOnce(EdgeSweep* sweep, int32_t edges, int32_t by)
-{
-    int32_t e = by > 0 ? 0 : edges - 1;
-    int32_t left = edges;
-    while (left > 0)
-    {
-        int32_t run = sweep->holds->count == 0 ? left : 0;
-        while (run < left && !IsHeldEdge(sweep, e + by * run))
-        {
-            run += 1;
-        }
-        PushFreeEdges(sweep, e, run, by);
-        e += by * run;
-        left -= run;
-        if (left > 0)
-        {
-            PushHeldEdge(sweep->world, sweep->step, sweep->slot, sweep->holds,
-                         sweep->slot * M3_MAX_SOFTBODY_EDGES + e, AlphaOf(sweep, e),
-                         &sweep->totals[e]);
-            e += by;
-            left -= 1;
-        }
-    }
-}
-
-// The edges in their order and then back. One way alone lets rounding grow: a
-// particle's velocity is the difference of its last two places, so a substep is
-// x' = G(2x - x_last) for the sweep's map G, and that grows wherever an
-// eigenvalue of G is complex. There and back again the map is symmetric, with
-// eigenvalues from 0 to 1 for any edges, masses, pins and compliances.
-static void SweepEdges(m3World* world, const m3SoftStep* step, int32_t slot, m3SoftHolds* holds)
-{
-    const m3SoftBodies* soft = &world->softBodies;
-    float invH = step->invH;
-    int32_t edges = soft->softEdgeCount[slot];
-    EdgeSweep sweep;
-    sweep.world = world;
-    sweep.step = step;
-    sweep.holds = holds;
-    sweep.slot = slot;
-    sweep.bendStart = soft->softBendStart[slot];
-    sweep.alpha = soft->softCompliance[slot] * invH * invH;
-    sweep.bendAlpha = soft->softBendCompliance[slot] * invH * invH;
-    memset(sweep.totals, 0, (size_t)edges * sizeof(float));
-    for (int32_t e = 0; e < edges; ++e)
-    {
-        ASSERT_PARTICLE(world, slot, (int32_t)soft->softEdgeA[slot * M3_MAX_SOFTBODY_EDGES + e]);
-        ASSERT_PARTICLE(world, slot, (int32_t)soft->softEdgeB[slot * M3_MAX_SOFTBODY_EDGES + e]);
-    }
-    SweepOnce(&sweep, edges, 1);
-    SweepOnce(&sweep, edges, -1);
 }
 
 // The water on one particle: it trades gravity for buoyancy under the
@@ -539,7 +388,7 @@ void m3SoftBodySubstep(m3World* world, const m3SoftStep* step)
         m3PlaceAllHeld(world, slot, &holds);
         bool pressed = world->softBodies.softPressure[slot] > 0.0f;
         m3Pos3 spin = pressed ? m3SoftSpinOf(world, slot, &holds) : (m3Pos3){0.0, 0.0, 0.0};
-        SweepEdges(world, step, slot, &holds);
+        m3SweepSoftEdges(world, step, slot, &holds);
         // The limit comes before the volume rows, so a crushed tet still
         // restores its volume. Under pressure it comes last, as neither the
         // pressure nor the turn back may take a particle past it.

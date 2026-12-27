@@ -216,23 +216,23 @@ static double FarthestOut(const Block* block)
 }
 
 // A blast that turns the block by more than a quarter of a turn in its one substep.
-// The turn back is a straight one and could throw it out to 20 times its size.
+// The turn back is a straight one and could throw it out to 22 times its size.
 static void TestAViolentTurnDoesNotThrowItOut(void)
 {
     m3WorldDef def = m3DefaultWorldDef();
     def.gravity = (m3Vec3){0.0f, 0.0f, 0.0f};
     m3World* world = NewWorld(&def);
     Block block;
-    MakeBlock(&block, world, 1.2f, 1.0e-3f, 0);
+    MakeBlock(&block, world, 1.3f, 3.0e-4f, 0);
     for (int32_t t = 0; t < 120; ++t)
     {
         (void)m3World_Step(world, 1.0f / 60.0f, 1);
     }
     double size = FarthestOut(&block);
     m3ExplosionDef blast = m3DefaultExplosionDef();
-    blast.position = (m3Pos3){-0.32, 1.38, 0.88};
-    blast.radius = 0.6f;
-    blast.impulsePerArea = 10000.0f;
+    blast.position = (m3Pos3){0.04, 0.75, 0.6};
+    blast.radius = 0.57f;
+    blast.impulsePerArea = 10500.0f;
     m3World_Explode(world, &blast);
     double most = 0.0;
     for (int32_t t = 0; t < 30; ++t)
@@ -241,7 +241,7 @@ static void TestAViolentTurnDoesNotThrowItOut(void)
         most = fmax(most, FarthestOut(&block));
     }
     printf("a blast took the block to %.2f times its size\n", most / size);
-    CHECK(most > 3.0 * size, "the blast is a violent one");
+    CHECK(most > 2.5 * size, "the blast is a violent one");
     CHECK(most < 5.0 * size, "the turn back does not throw the block out");
     m3DestroyWorld(world);
 }

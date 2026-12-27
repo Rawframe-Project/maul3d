@@ -11,6 +11,7 @@
 #include "joint_solver.h"
 #include "softbody_answer.h"
 #include "softbody_cull.h"
+#include "softbody_edges.h"
 #include "softbody_push.h"
 
 int64_t m3StepScratchBytes(const m3World* world)
@@ -35,6 +36,7 @@ int64_t m3StepScratchBytes(const m3World* world)
         m3StackBytes(world->softBodies.softBodyCapacity, (int64_t)sizeof(m3SoftBox)) +
         m3StackBytes(2 * M3_MAX_SOFTBODY_PARTICLES * (int64_t)world->softBodies.softBodyCapacity,
                      (int64_t)sizeof(m3SoftMeet)) +
+        m3StackBytes(world->softBodies.softBodyCapacity > 0 ? 1 : 0, (int64_t)sizeof(m3SoftSweep)) +
         m3StackBytes(pairs, (int64_t)sizeof(m3ContactConstraint)) +
         m3SeamScratchBytes(world->shapes.shapeCapacity, pairs) + // contacts by round shape
         m3StackBytes(bodies, (int64_t)sizeof(m3Vec3)) +          // position deltas

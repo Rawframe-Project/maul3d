@@ -164,6 +164,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/softbody_answer.c
     src/softbody_contact.c
     src/softbody_cull.c
+    src/softbody_edges.c
     src/softbody_hold.c
     src/softbody_pairs.c
     src/softbody_push.c

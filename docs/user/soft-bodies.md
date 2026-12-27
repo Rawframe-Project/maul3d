@@ -41,7 +41,7 @@ The defaults are a 4 by 4 by 4 lattice at 0.25 m spacing, particles of
 | `radius` | Each particle's collision radius. |
 | `gravityScale` | The share of world gravity the particles feel. |
 | `bendCompliance` | Above 0, adds a tether between every particle and its second neighbour along each axis, which resists folding; smaller is stiffer. 0 adds none. |
-| `pressure` | Above 0, holds the lattice's volume at this multiple of its volume at creation: 1 keeps it, 2 inflates it toward double, at most 100. Stiff edges hold against it, and one substep at most doubles the volume, so a stiff lattice under a high pressure ends below it: one of 5 x 5 x 5 at 2.8 times its volume with a `compliance` of 0 under any pressure of 3 or more, whatever the substeps, and at 3.7 times with 1e-4 under 5 at 4 substeps. A larger `compliance` brings it closer, and so do more substeps if it is above 0. Every count must be at least 2. |
+| `pressure` | Above 0, holds the lattice's volume at this multiple of its volume at creation: 1 keeps it, 2 inflates it toward double, at most 100. Stiff edges hold against it, and one substep at most doubles the volume, so a stiff lattice under a high pressure ends below it: one of 5 x 5 x 5 at 2.4 times its volume with a `compliance` of 0 under any pressure of 2.5 or more, whatever the substeps, and at 3.4 times with 1e-4 under 5 at 4 substeps. A larger `compliance` brings it closer, and so do more substeps if it is above 0. Every count must be at least 2. |
 | `maxDeviation` | Above 0, keeps every particle within this distance of where it was created. |
 | `userData` | The host's own value. |
 
@@ -162,6 +162,11 @@ blows toward, gust included, for foliage, cloth and particles to follow.
   less the more substeps the step takes. The most stretched edge of one
   of 16 by 16 particles that hangs from two corners is 36 % longer at 2
   substeps, 11 % at 4 and 3 % at 8.
+- A solid stretches too where it hangs from a few points or sticks out
+  from one held end. At 2, 4 and 8 substeps the worst edge of a plate of
+  16 by 16 by 2 that hangs from its corners is off its length by 22, 6
+  and 1.6 %, and that of a beam of 40 by 3 by 3 held at one end by 84, 63
+  and 9 %.
 - Soft bodies take time: about 0.1 ms a step for a ragdoll with a cape of 96
   particles, on one thread of a Ryzen 9 9950X, and more threads do not help
   them.

@@ -48,9 +48,10 @@ extern "C"
     /// slots; the worker-twin gate proves it on every commit. Leave
     /// both hooks null for serial execution. A range can run the
     /// narrow phase, whose deepest calls, a height field's and a voxel
-    /// chunk's pairs, keep under 48 KiB on the stack in an optimized
-    /// build and under 56 KiB in one without optimization: give the
-    /// threads that run ranges at least 64 KiB of stack. The solver's
+    /// chunk's pairs, keep under 56 KiB on the stack on x86-64, in a
+    /// build with optimization and in one without: give the threads
+    /// that run ranges at least 64 KiB of stack there, and the thread
+    /// that calls the library at least 128 KiB. The solver's
     /// substeps are one task whose ranges join in working through its
     /// stages in order; a range may spin while other ranges finish a
     /// stage, but never waits for a range that has not started, so any
