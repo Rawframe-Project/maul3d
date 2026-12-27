@@ -38,6 +38,7 @@
 #include "rigid_flow_wide.h"
 #include "softbody.h"
 #include "softbody_cull.h"
+#include "softbody_edges.h"
 #include "vehicle.h"
 #include "water.h"
 #include "world.h"
@@ -137,7 +138,8 @@ typedef struct m3StepScratch
     m3SoftBox* softBoxes;
     m3SoftMoved softMoved;
     m3SoftAnswer softAnswer;
-    m3Mat3* inertia; // world inverse inertia of each body that moves, or zero
+    m3SoftSweep* softSweep; // one, for each soft body in turn
+    m3Mat3* inertia;        // world inverse inertia of each body that moves, or zero
     int32_t* islandParent;
     m3ContactPlan contacts;
     m3Vec3* deltaPos; // per-body position and rotation drift within the step
@@ -310,9 +312,11 @@ M3_NODISCARD static bool BeginStep(m3World* world, m3StepScratch* s)
     s->softMoved.meetRoom = 2 * M3_MAX_SOFTBODY_PARTICLES * world->softBodies.softPool.maxIndex;
     s->softMoved.meets =
         (m3SoftMeet*)ScratchArray(world, s->softMoved.meetRoom, (int32_t)sizeof(m3SoftMeet));
+    s->softSweep = (m3SoftSweep*)ScratchArray(
+        world, world->softBodies.softPool.maxIndex > 0 ? 1 : 0, (int32_t)sizeof(m3SoftSweep));
     if (s->com0 == NULL || s->rot0 == NULL || s->deltaPos == NULL || s->deltaRot == NULL ||
         s->inertia == NULL || s->softMarks == NULL || s->nearSoft == NULL || s->softBoxes == NULL ||
-        s->softMoved.stands == NULL || s->softMoved.meets == NULL)
+        s->softMoved.stands == NULL || s->softMoved.meets == NULL || s->softSweep == NULL)
     {
         return false; // unreachable at m3StepScratchBytes; a backstop
     }
@@ -531,7 +535,8 @@ static void AddSoftBodies(SubstepRun* run)
                              .moved = &s->softMoved,
                              .near = s->nearSoft,
                              .boxes = s->softBoxes,
-                             .answer = &s->softAnswer};
+                             .answer = &s->softAnswer,
+                             .sweep = s->softSweep};
     run->look = (m3SoftLook){world, s->softBoxes, s->nearSoft};
     m3ExpectSoftBodies(world, s->softBoxes);
     run->stages[run->count++] =

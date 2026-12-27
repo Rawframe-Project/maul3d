@@ -52,7 +52,8 @@ typedef struct m3SoftMoved
 // A substep as the soft bodies see it: its length, the drifts the contacts and
 // joints measure by, which a push moves on, what was touched and moved, the shapes
 // a particle may reach while it stays inside its soft body's box
-// (softbody_cull.h), and what holds the bodies (softbody_answer.h).
+// (softbody_cull.h), what holds the bodies (softbody_answer.h), and what a sweep
+// over the edges works in (softbody_edges.h).
 typedef struct m3SoftStep
 {
     float h;
@@ -64,6 +65,7 @@ typedef struct m3SoftStep
     uint8_t* near; // per shape
     m3SoftBox* boxes;
     m3SoftAnswer* answer;
+    struct m3SoftSweep* sweep;
 } m3SoftStep;
 
 // A push on a body at an arm from its center of mass, as mass times way.
