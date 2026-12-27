@@ -18,12 +18,13 @@ typedef struct Hinge
     int32_t holds; // of one place each: 0 is free, 1 a pivot, 2 an axis, 3 or more fast
 } Hinge;
 
-// The free particles about the hinge's pivot: their inertia and their spin.
-typedef struct Moments
+// What a small turn does to the spin of the free particles, as the rows of a matrix.
+typedef struct Turning
 {
-    m3Pos3 spin;
-    double xx, yy, zz, xy, xz, yz;
-} Moments;
+    m3Pos3 x;
+    m3Pos3 y;
+    m3Pos3 z;
+} Turning;
 
 M3_NODISCARD static bool IsHeld(const m3SoftBodies* soft, int32_t base, const m3SoftHolds* holds,
                                 int32_t i)
@@ -108,10 +109,33 @@ static Hinge HingeOf(const m3SoftBodies* soft, int32_t base, int32_t count,
     return hinge;
 }
 
-static Moments MomentsOf(const m3SoftBodies* soft, int32_t base, int32_t count,
-                         const m3SoftHolds* holds, m3Pos3 pivot)
+// The spin of the free particles about the pivot, by their way in this substep.
+static m3Pos3 SpinOf(const m3SoftBodies* soft, int32_t base, int32_t count,
+                     const m3SoftHolds* holds, m3Pos3 pivot)
 {
-    Moments s = {0};
+    m3Pos3 sum = {0.0, 0.0, 0.0};
+    for (int32_t i = 0; i < count; ++i)
+    {
+        if (!IsHeld(soft, base, holds, i))
+        {
+            double m = 1.0 / (double)soft->softInvMass[base + i];
+            m3Pos3 r = Between(pivot, soft->softPos[base + i]);
+            m3Pos3 spin = Cross(r, Between(soft->softPrev[base + i], soft->softPos[base + i]));
+            sum = (m3Pos3){sum.x + m * spin.x, sum.y + m * spin.y, sum.z + m * spin.z};
+        }
+    }
+    return sum;
+}
+
+// A turn w moves a particle at r, which came from p, to r + w x r, and changes its
+// spin by p x (w x r) = w (p . r) - r (p . w): exactly, however far it went. That is
+// the inertia only where p is r, so with the inertia a part of the spin is left, in
+// every substep to the same side: a block with rigid edges under a pressure of 2.5
+// began to turn by itself and flew about at 63 m/s after 20 s.
+static Turning TurningOf(const m3SoftBodies* soft, int32_t base, int32_t count,
+                         const m3SoftHolds* holds, m3Pos3 pivot, const m3Pos3* from)
+{
+    Turning t = {0};
     for (int32_t i = 0; i < count; ++i)
     {
         if (IsHeld(soft, base, holds, i))
@@ -120,46 +144,63 @@ static Moments MomentsOf(const m3SoftBodies* soft, int32_t base, int32_t count,
         }
         double m = 1.0 / (double)soft->softInvMass[base + i];
         m3Pos3 r = Between(pivot, soft->softPos[base + i]);
-        m3Pos3 spin = Cross(r, Between(soft->softPrev[base + i], soft->softPos[base + i]));
-        s.spin.x += m * spin.x;
-        s.spin.y += m * spin.y;
-        s.spin.z += m * spin.z;
-        s.xx += m * (r.y * r.y + r.z * r.z);
-        s.yy += m * (r.x * r.x + r.z * r.z);
-        s.zz += m * (r.x * r.x + r.y * r.y);
-        s.xy -= m * r.x * r.y;
-        s.xz -= m * r.x * r.z;
-        s.yz -= m * r.y * r.z;
+        m3Pos3 p = Between(pivot, from[base + i]);
+        t.x.x += m * (p.y * r.y + p.z * r.z);
+        t.x.y -= m * r.x * p.y;
+        t.x.z -= m * r.x * p.z;
+        t.y.x -= m * r.y * p.x;
+        t.y.y += m * (p.x * r.x + p.z * r.z);
+        t.y.z -= m * r.y * p.z;
+        t.z.x -= m * r.z * p.x;
+        t.z.y -= m * r.z * p.y;
+        t.z.z += m * (p.x * r.x + p.y * r.y);
     }
-    return s;
+    return t;
 }
 
-// The small turn that gives a body with these moments the spin it lacks. None
-// for one crushed to a line, which no turn about it would move.
-static m3Pos3 TurnFor(const Moments* s, const Hinge* hinge, m3Pos3 lacks)
+// How far a matrix is from having no turn for some spin: its determinant, or what
+// it does about the hinge's axis. It is the same however the body lies.
+static double FirmnessOf(const Turning* t, const Hinge* hinge)
 {
     if (hinge->holds == 2)
     {
         m3Pos3 u = hinge->axis;
-        m3Pos3 along = {s->xx * u.x + s->xy * u.y + s->xz * u.z,
-                        s->xy * u.x + s->yy * u.y + s->yz * u.z,
-                        s->xz * u.x + s->yz * u.y + s->zz * u.z};
-        double about = Dot(u, along);
-        double share = about > 0.0 ? Dot(u, lacks) / about : 0.0;
-        return (m3Pos3){share * u.x, share * u.y, share * u.z};
+        return Dot(u, (m3Pos3){Dot(t->x, u), Dot(t->y, u), Dot(t->z, u)});
     }
-    m3Pos3 x = {s->xx, s->xy, s->xz};
-    m3Pos3 y = {s->xy, s->yy, s->yz};
-    m3Pos3 z = {s->xz, s->yz, s->zz};
-    m3Pos3 yz = Cross(y, z);
-    m3Pos3 zx = Cross(z, x);
-    m3Pos3 xy = Cross(x, y);
-    double det = Dot(x, yz);
-    if (!(det > 1.0e-9 * s->xx * s->yy * s->zz))
+    bool upright = t->x.x > 0.0 && t->y.y > 0.0 && t->z.z > 0.0;
+    return upright ? Dot(t->x, Cross(t->y, t->z)) : 0.0;
+}
+
+// The turn that gives the spin a body lacks, by a matrix of that firmness.
+static m3Pos3 TurnFor(const Turning* t, const Hinge* hinge, m3Pos3 lacks, double firmness)
+{
+    if (hinge->holds == 2)
     {
-        return (m3Pos3){0.0, 0.0, 0.0};
+        double share = Dot(hinge->axis, lacks) / firmness;
+        return (m3Pos3){share * hinge->axis.x, share * hinge->axis.y, share * hinge->axis.z};
     }
-    return (m3Pos3){Dot(yz, lacks) / det, Dot(zx, lacks) / det, Dot(xy, lacks) / det};
+    m3Pos3 yz = Cross(t->y, t->z);
+    m3Pos3 zx = Cross(t->z, t->x);
+    m3Pos3 xy = Cross(t->x, t->y);
+    m3Pos3 by = {lacks.x / firmness, lacks.y / firmness, lacks.z / firmness};
+    return (m3Pos3){yz.x * by.x + zx.x * by.y + xy.x * by.z,
+                    yz.y * by.x + zx.y * by.y + xy.y * by.z,
+                    yz.z * by.x + zx.z * by.y + xy.z * by.z};
+}
+
+// Turns every particle that nothing holds about the pivot by a small turn.
+static void TurnFree(m3SoftBodies* soft, int32_t base, int32_t count, const m3SoftHolds* holds,
+                     m3Pos3 pivot, m3Pos3 turn)
+{
+    for (int32_t i = 0; i < count; ++i)
+    {
+        if (!IsHeld(soft, base, holds, i))
+        {
+            m3Pos3* p = &soft->softPos[base + i];
+            m3Pos3 way = Cross(turn, Between(pivot, *p));
+            *p = (m3Pos3){p->x + way.x, p->y + way.y, p->z + way.z};
+        }
+    }
 }
 
 m3Pos3 m3SoftSpinOf(const m3World* world, int32_t slot, const m3SoftHolds* holds)
@@ -168,7 +209,7 @@ m3Pos3 m3SoftSpinOf(const m3World* world, int32_t slot, const m3SoftHolds* holds
     int32_t base = slot * M3_MAX_SOFTBODY_PARTICLES;
     int32_t count = soft->softParticleCount[slot];
     Hinge hinge = HingeOf(soft, base, count, holds);
-    return hinge.holds < 3 ? MomentsOf(soft, base, count, holds, hinge.pivot).spin
+    return hinge.holds < 3 ? SpinOf(soft, base, count, holds, hinge.pivot)
                            : (m3Pos3){0.0, 0.0, 0.0};
 }
 
@@ -182,19 +223,25 @@ void m3KeepSoftSpin(m3World* world, int32_t slot, const m3SoftHolds* holds, m3Po
     {
         return;
     }
-    Moments s = MomentsOf(soft, base, count, holds, hinge.pivot);
     // A body it hangs on turns it as well, and that turn is its own.
     m3Pos3 aside = Cross(Between(holds->origin, hinge.pivot), holds->pull);
     m3Pos3 due = {before.x + holds->twist.x - aside.x, before.y + holds->twist.y - aside.y,
                   before.z + holds->twist.z - aside.z};
-    m3Pos3 turn = TurnFor(&s, &hinge, Between(s.spin, due));
-    for (int32_t i = 0; i < count; ++i)
+    m3Pos3 lacks = Between(SpinOf(soft, base, count, holds, hinge.pivot), due);
+    Turning inertia = TurningOf(soft, base, count, holds, hinge.pivot, soft->softPos);
+    double firmness = FirmnessOf(&inertia, &hinge);
+    double least = hinge.holds == 2 ? 0.0 : 1.0e-9 * inertia.x.x * inertia.y.y * inertia.z.z;
+    if (!(firmness > least))
     {
-        if (!IsHeld(soft, base, holds, i))
-        {
-            m3Pos3* p = &soft->softPos[base + i];
-            m3Pos3 way = Cross(turn, Between(hinge.pivot, *p));
-            *p = (m3Pos3){p->x + way.x, p->y + way.y, p->z + way.z};
-        }
+        return; // crushed to a line, which no turn about it would move
     }
+    // The turn is a straight one. After a stray turn of 45 degrees in the substep it
+    // leaves the body 1.4 times as large, after one of 80 degrees 5.8 times, and the
+    // inertia, which leaves some of the spin, never more than 1.4. So the exact one is
+    // for less than about 69 degrees, or 60 about an axis.
+    Turning exact = TurningOf(soft, base, count, holds, hinge.pivot, soft->softPrev);
+    double firm = FirmnessOf(&exact, &hinge);
+    bool isExact = firm > (hinge.holds == 2 ? 0.5 : 0.25) * firmness;
+    m3Pos3 turn = TurnFor(isExact ? &exact : &inertia, &hinge, lacks, isExact ? firm : firmness);
+    TurnFree(soft, base, count, holds, hinge.pivot, turn);
 }
