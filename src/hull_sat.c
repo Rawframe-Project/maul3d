@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // Hull versus hull: the separating axis test between convex polyhedra,
 // then the contact of the axis that wins. The axes are the face normals of
@@ -16,6 +17,12 @@
 // The narrow phase may run on a thread with little stack, so each large buffer
 // lives in a function of its own that is not inlined: no two of them are there
 // at a time but for the clipped polygon and what is made from it.
+//
+// Altered from Box3D's convex_manifold.c.
+// Theirs: the order of the tests, that a face is preferred by a margin, and how the other
+// face is clipped.
+// Ours: the lanes, the ids of the points and the code.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "fpenv.h"
 #include "manifold.h"

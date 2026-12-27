@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // Shape mass properties and the body mass they sum to.
+//
+// Altered from Box3D's shape.c and body.c.
+// Theirs: the least and the greatest extent of a body, which the sweeps and the sleep go
+// by.
+// Ours: the mass and all else.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "broad_phase.h"
 #include "joint_lever.h"

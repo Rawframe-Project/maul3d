@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
+// Copyright (c) 2023 Erin Catto (Box2D)
 //
 // Soft constraint coefficients, the 3x3 solve and world inverse inertia.
+//
+// Altered from Box2D's and Box3D's solver.h.
+// Theirs: m3MakeSoft, in their order of operations.
+// Ours: the derivation above it and all else.
+// Their license is in LICENSES/MIT-box3d.txt and LICENSES/MIT-box2d.txt.
 
 #include "solver_math.h"
 

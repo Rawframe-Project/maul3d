@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // Contact preparation: which touching pairs get a constraint this step,
 // the surface material the pair wears, and each constraint's rows at
 // the step's starting pose.
+//
+// Altered from Box3D's contact_solver.c.
+// Theirs: the rows of a contact and how each is made ready.
+// Ours: the pairs set aside, dominance, the inversions at scale and the limits on what is
+// carried over.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "contact_ahead.h"
 #include "contact_seams.h"

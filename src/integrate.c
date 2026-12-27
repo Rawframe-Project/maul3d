@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // Integration: the mover list, velocities and poses.
+//
+// Altered from Box3D's solver.c.
+// Theirs: how forces, gravity and damping go into a velocity.
+// Ours: the turn, wind, water, locks and what is held within limits.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "integrate.h"
 

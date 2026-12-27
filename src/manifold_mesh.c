@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // Convex shapes against triangle soups: the welded mesh pipeline that
 // claims shared edges and vertices once, and its heightfield front end.
 // The per-triangle kernels live in triangle_contact.c.
+//
+// Altered from Box3D's mesh_contact.c.
+// Theirs: contacts on a face come first and claim their edges and corners, and the others
+// count, nearest first, where theirs are not claimed.
+// Ours: convex edges, ghosts, triangles beside a hull, the directions and the code.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "further.h"
 #include "heightfield_window.h"

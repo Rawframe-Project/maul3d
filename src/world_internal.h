@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // The world: SoA body state in persistent arrays (every one of them a
 // future M3_BLOCK in the snapshot walker), the id pool behind body
 // handles, the per-step scratch stack, and the journal cursor. No
 // pointers inside persistent state; slots cross-reference by index.
+//
+// Altered from Box3D's types.h.
+// Theirs: what a manifold and its points hold, and a hull's half edges.
+// Ours: all else.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #ifndef MAUL3D_SRC_WORLD_INTERNAL_H
 #define MAUL3D_SRC_WORLD_INTERNAL_H

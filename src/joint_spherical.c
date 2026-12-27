@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // The spherical joint: a shared point, with an optional drive spring
 // toward a target rotation, a twist range and a swing cone.
@@ -15,6 +16,11 @@
 // Slots: the drive spring (springImpulse), the twist range
 // (limitImpulse.x and .y), the cone (limitImpulse.z) and the point
 // block (impulse).
+//
+// Altered from Box3D's spherical_joint.c.
+// Theirs: which rows the joint has, their order and the cone's row.
+// Ours: the twist's gradient and what is kept.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "joint_solver.h"
 #include "manifold.h"

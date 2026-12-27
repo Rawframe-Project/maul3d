@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // The distance joint: a rod or rope between two anchors holding their
 // distance in [minLength, maxLength], optionally with the joint spring
@@ -8,6 +9,11 @@
 // Slots: the range rides the limit slot's x and y and the rest length its
 // z. One row along the line between the anchors carries the spring
 // (springImpulse.x) and the range (limitImpulse.x and .y).
+//
+// Altered from Box3D's distance_joint.c.
+// Theirs: which rows the joint has.
+// Ours: the range as one pair of limits, and the spring in one pass.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "joint_solver.h"
 #include "solver_math.h"

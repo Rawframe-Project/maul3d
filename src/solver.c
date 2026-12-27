@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
+// Copyright (c) 2023 Erin Catto (Box2D)
 //
 // The step. Contacts and joints are prepared once at the step's
 // starting pose; then each substep integrates velocities, warm starts,
@@ -10,6 +12,11 @@
 // the rows keep their prepare-time Jacobians. Around the solve sit the
 // pair update, the events, continuous collision, sleep, the characters
 // and the soft bodies.
+//
+// Altered from Box2D's and Box3D's solver.c.
+// Theirs: the order of a substep, and what is left to the end of the step.
+// Ours: the stages around it, the tasks and the answers to soft bodies.
+// Their license is in LICENSES/MIT-box3d.txt and LICENSES/MIT-box2d.txt.
 
 #include "solver.h"
 

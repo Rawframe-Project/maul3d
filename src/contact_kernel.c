@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // The contact kernel. Each stage gathers the velocities of a block's
 // bodies into lane vectors, works through the rows of every lane at
@@ -13,6 +14,11 @@
 // that. What the scalar code skips (a point the constraint does not
 // have, a side that does not move, rolling with no resistance) the
 // kernel computes and then discards.
+//
+// Altered from Box3D's contact_solver.c.
+// Theirs: the rows, as in contact_solver.c here.
+// Ours: the lanes, and what lands together.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "contact_kernel.h"
 

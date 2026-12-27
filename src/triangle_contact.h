@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // Convex shapes against one triangle: the kernels the welded mesh
 // pipeline (manifold_mesh.c) runs per candidate triangle.
+//
+// Altered from Box3D's types.h.
+// Theirs: what the contact with one triangle holds, its feature among it.
+// Ours: the features beside a face.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #ifndef MAUL3D_SRC_TRIANGLE_CONTACT_H
 #define MAUL3D_SRC_TRIANGLE_CONTACT_H

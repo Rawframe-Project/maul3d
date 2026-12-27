@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // Each function here is one of joint_spherical.c, joint_revolute.c,
 // joint_row.c or joint_solver.c, with the same products and sums in the same
@@ -7,6 +8,11 @@
 // zero's sign. A lane whose numbers need another way (a row that cannot move, a
 // block that a float cannot solve) is marked, and its joint is solved by the one
 // by one form.
+//
+// Altered from Box3D's joint files.
+// Theirs: the rows, as in joint_row.c here.
+// Ours: the lanes.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "joint_lanes.h"
 

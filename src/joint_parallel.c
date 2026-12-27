@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // The parallel joint: keeps the two frame z axes parallel, nothing else.
 // The twist about the shared axis and every translation stay free.
 //
 // Slots: the alignment pair (perpImpulse.x and .y).
+//
+// Altered from Box3D's parallel_joint.c.
+// Theirs: which rows the joint has.
+// Ours: the code.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "joint_solver.h"
 #include "world_internal.h"

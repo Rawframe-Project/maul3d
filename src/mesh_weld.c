@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // The rules for welding a mesh's contacts (mesh_weld.h).
+//
+// Altered from Box3D's mesh_contact.c.
+// Theirs: which contacts count at once.
+// Ours: all else.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "mesh_weld.h"
 

@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // The joint solver: the per-step constraint every joint gets, the pose
 // its rows are built from, and the kind table (one joint_<kind>.c per
 // type).
+//
+// Altered from Box3D's joint.h.
+// Theirs: what a joint holds for a step, and that its error comes from what the bodies
+// moved.
+// Ours: the kinds, what a joint keeps, and the other joints.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #ifndef MAUL3D_SRC_JOINT_SOLVER_H
 #define MAUL3D_SRC_JOINT_SOLVER_H

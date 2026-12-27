@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
+// Copyright (c) 2023 Erin Catto (Box2D)
 //
 // The math the contact, joint, character and vehicle solvers share: soft
 // constraint coefficients, a 3x3 solve and a body's world inverse
 // inertia.
+//
+// Altered from Box2D's and Box3D's solver.h.
+// Theirs: m3Softness and m3MakeSoft.
+// Ours: all else.
+// Their license is in LICENSES/MIT-box3d.txt and LICENSES/MIT-box2d.txt.
 
 #ifndef MAUL3D_SRC_SOLVER_MATH_H
 #define MAUL3D_SRC_SOLVER_MATH_H

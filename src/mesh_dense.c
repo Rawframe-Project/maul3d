@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // Welding without a list (mesh_dense.h). Nothing is kept for a triangle
 // but bits, so any number of them takes part. The rules are those of
@@ -9,6 +10,11 @@
 // a round shape's waiting contacts only the nearest counts, where the list
 // has every nearer one claim before the next: on flat ground each further
 // triangle would else hold the shape at a point beside its bottom.
+//
+// Altered from Box3D's mesh_contact.c.
+// Theirs: the claims, as in manifold_mesh.c here.
+// Ours: all else.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "mesh_dense.h"
 

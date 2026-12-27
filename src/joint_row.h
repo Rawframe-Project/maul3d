@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // Joint rows. Every joint is a list of scalar rows, each a linear
 // function J of the two bodies' velocities that the solver drives
@@ -9,6 +10,11 @@
 // The kinds build their rows from the current pose every pass; this
 // module solves them alone, as coupled pairs, and as the two 3x3 blocks
 // that pin a point and lock a rotation.
+//
+// Altered from Box3D's joint files.
+// Theirs: the four ways a row is driven: rigid, held, a spring and a limit.
+// Ours: the row as a type, and the blocks.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #ifndef MAUL3D_SRC_JOINT_ROW_H
 #define MAUL3D_SRC_JOINT_ROW_H

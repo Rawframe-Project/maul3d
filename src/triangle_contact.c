@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // Convex shapes against one triangle. Spheres take the nearest point of
 // the triangle. Capsules take the closest points of their core segment
@@ -8,6 +9,13 @@
 // Hulls take the separating axis test over the triangle's face, the
 // hull's faces and the edge pairs that form Minkowski faces, then clip or
 // take the edge contact.
+//
+// Altered from Box3D's triangle_manifold.c.
+// Theirs: a ball against a triangle; for a capsule and a hull the order of the tests, the
+// clipping and which contact wins.
+// Ours: the nearest points, the crossing of the arcs, ridges, triangles beside a hull and
+// the witness from GJK.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "triangle_contact.h"
 

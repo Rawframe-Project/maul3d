@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // The revolute joint: a hinge about the frame z axis, with an optional
 // motor, limits and drive spring.
@@ -8,6 +9,11 @@
 // the motor (perpImpulse.z) and the limits (limitImpulse.x and .y); the
 // alignment pair keeps the frame z axes together (perpImpulse.x and .y);
 // the point block pins the anchors (impulse).
+//
+// Altered from Box3D's revolute_joint.c.
+// Theirs: which rows the joint has and their order.
+// Ours: the block of the hinge and what is kept.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "joint_solver.h"
 #include "world_internal.h"

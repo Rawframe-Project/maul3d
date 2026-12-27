@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // Islands and sleep: union-find over touching pairs and joints, the wake
 // pass after contacts are built, the sleep pass at the end of the step.
+//
+// Altered from Box3D's solver.c.
+// Theirs: the speed a body rests by, which counts what the solver moved it.
+// Ours: the islands and the wake pass.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "island.h"
 

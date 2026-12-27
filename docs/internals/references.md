@@ -1,8 +1,8 @@
 # References
 
-Published sources behind the engines' algorithms. Code is written from
-these descriptions, never copied from other implementations (see
-[the conventions' outside code rule](maul-conventions.md#outside-code-and-data)).
+Published sources behind the engine's algorithms. Some of its files also
+follow the code of Box2D and Box3D:
+[the overview](overview.md#where-the-code-comes-from) lists them.
 
 ## Elementary functions
 
@@ -63,6 +63,8 @@ these descriptions, never copied from other implementations (see
 - C. Ericson, *Real-Time Collision Detection*, Morgan Kaufmann, 2005:
   the separating axis test (section 4.4 and chapter 5), closest points
   between segments (5.1.9) and the segment against box test (5.3.3).
+  `softbody_contact.c` finds a triangle's closest point by the function
+  printed in section 5.1.5.
 - M. Cyrus and J. Beck, "Generalized Two- and Three-Dimensional
   Clipping", *Computers and Graphics* 3(1), 1978. Clipping a line
   against a convex polygon face by face; used by the polygon ray cast.

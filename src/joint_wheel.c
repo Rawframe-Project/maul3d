@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // The wheel joint: a suspension strut with a spinning, optionally
 // steered wheel. In the joint frame, z is the axle, x the suspension
@@ -15,6 +16,11 @@
 // (perpImpulse.x and .y), the spin motor (perpImpulse.z), the travel
 // limits (limitImpulse.x and .y), the suspension spring
 // (springImpulse.x) and the steering drive (springImpulse.y).
+//
+// Altered from Box3D's wheel_joint.c.
+// Theirs: which rows the joint has.
+// Ours: the block of the strut and what is kept.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "joint_solver.h"
 #include "solver_math.h"

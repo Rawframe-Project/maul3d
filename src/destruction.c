@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // Explosions: an impulse on every body a blast reaches, scaled by the
 // area a shape shows the blast and its distance from the center.
+//
+// Altered from Box3D's physics_world.c and shape.c.
+// Theirs: the push of a blast on a shape and the area the shape shows.
+// Ours: a blast inside a shape, soft bodies and voxels.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "body.h"
 #include "body_state.h"
