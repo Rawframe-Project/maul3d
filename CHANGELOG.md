@@ -7,6 +7,13 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.15.1](https://github.com/Rawframe-Project/maul3d/compare/v1.15.0...v1.15.1) (2026-12-27)
+
+
+### Fixed
+
+* credit the code from Box3D and Box2D ([#692](https://github.com/Rawframe-Project/maul3d/issues/692)) ([c61e930](https://github.com/Rawframe-Project/maul3d/commit/c61e930a4050a28ef5993b80704e94893f01890b))
+
 ## [1.15.0](https://github.com/Rawframe-Project/maul3d/compare/v1.14.3...v1.15.0) (2026-12-27)
 
 What falls lands whole. A crate that falls flat on a plane, a box or another convex
