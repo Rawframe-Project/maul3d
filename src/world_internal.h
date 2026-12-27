@@ -439,7 +439,8 @@ int32_t m3MeshBvhScratchBytes(int32_t count);
 // Builds over count bounds (1 to M3_MAX_MESH_TRIANGLES) into storage the
 // caller owns, allocating nothing: bvh->nodes holds 2 * count nodes,
 // bvh->order count entries, and scratch m3MeshBvhScratchBytes(count)
-// bytes.
+// bytes. The build keeps its own copy of the bounds there, count los and then
+// count his from the start, so a caller may write them there itself.
 void m3MeshBvhBuildIn(m3MeshBvh* bvh, void* scratch, const m3Vec3* los, const m3Vec3* his,
                       int32_t count);
 
