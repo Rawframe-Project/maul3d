@@ -105,8 +105,8 @@ slot order, the step:
    shares one momentum, however many shapes, particles and soft bodies
    touch, so no body is thrown faster than one blow could throw it.
 
-Then it separates touching particles of different soft bodies and
-satisfies the joins between them.
+Then it separates touching particles of different soft bodies, each pair
+of bodies once and in slot order, and satisfies the joins between them.
 
 Last the contacts and joints of the pushed bodies answer, and the
 particles push once more, a few times over. So a light crate between a

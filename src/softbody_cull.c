@@ -142,17 +142,6 @@ bool m3SoftHullOutOfReach(const m3World* world, int32_t shape, const m3Transform
     return false;
 }
 
-// Grow [lo, hi] to hold p.
-void m3SoftGrowBox(double lo[3], double hi[3], m3Pos3 p)
-{
-    lo[0] = p.x < lo[0] ? p.x : lo[0];
-    lo[1] = p.y < lo[1] ? p.y : lo[1];
-    lo[2] = p.z < lo[2] ? p.z : lo[2];
-    hi[0] = p.x > hi[0] ? p.x : hi[0];
-    hi[1] = p.y > hi[1] ? p.y : hi[1];
-    hi[2] = p.z > hi[2] ? p.z : hi[2];
-}
-
 bool m3SoftMisses(const m3World* world, int32_t shape, const m3Transform* xf, float radius,
                   const double lo[3], const double hi[3])
 {
