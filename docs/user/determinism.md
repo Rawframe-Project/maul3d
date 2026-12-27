@@ -87,10 +87,9 @@ Each step runs, in order: the vehicles' wheels; the broad and narrow
 phases, which update the contact pairs and their begin and end events;
 the solver, whose substeps each integrate velocities, warm start the
 joints and contacts from the impulses they kept, solve joints before
-contacts, integrate positions and relax; restitution; continuous
-collision for fast bodies; sleep; the move events; the characters
-riding their floors; and last the soft bodies, in substeps of their
-own.
+contacts, integrate positions, relax, and then solve the soft bodies;
+restitution; continuous collision for fast bodies; sleep; the move
+events; and last the characters riding their floors.
 
 A dynamic body sleeps when its speed stays below its sleep threshold,
 0.05 m/s by default, for half a second, and all bodies of its island

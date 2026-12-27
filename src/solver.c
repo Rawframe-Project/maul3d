@@ -30,6 +30,7 @@
 #include "parallel.h"
 #include "rigid_flow_wide.h"
 #include "softbody.h"
+#include "softbody_cull.h"
 #include "vehicle.h"
 #include "water.h"
 #include "world.h"
@@ -124,6 +125,11 @@ typedef struct m3StepScratch
 {
     m3Pos3* com0; // begin-of-step centers of mass (continuous, sleep, riders)
     m3Quat* rot0;
+    uint8_t* softMarks; // bodies a soft body pushed or pulled
+    uint8_t* nearSoft;  // shapes a soft body may reach
+    m3SoftBox* softBoxes;
+    m3SoftMoved softMoved;
+    m3SoftAnswer softAnswer;
     m3Mat3* inertia; // world inverse inertia of each body that moves, or zero
     int32_t* islandParent;
     m3ContactPlan contacts;
@@ -248,6 +254,7 @@ static void BeginRange(int32_t begin, int32_t end, void* context)
         s->deltaPos[i] = (m3Vec3){0.0f, 0.0f, 0.0f};
         s->deltaRot[i] = m3MakeIdentityQuat();
         s->inertia[i] = m3MakeZeroMat3();
+        s->softMarks[i] = 0;
         if (bodies->bodyPool.alive[i] == 0)
         {
             continue;
@@ -285,8 +292,20 @@ M3_NODISCARD static bool BeginStep(m3World* world, m3StepScratch* s)
     s->deltaPos = (m3Vec3*)ScratchArray(world, maxBody, (int32_t)sizeof(m3Vec3));
     s->deltaRot = (m3Quat*)ScratchArray(world, maxBody, (int32_t)sizeof(m3Quat));
     s->inertia = (m3Mat3*)ScratchArray(world, maxBody, (int32_t)sizeof(m3Mat3));
+    s->softMarks = (uint8_t*)ScratchArray(world, maxBody, 1);
+    s->nearSoft = (uint8_t*)ScratchArray(world, world->shapes.shapePool.maxIndex, 1);
+    s->softBoxes = (m3SoftBox*)ScratchArray(world, world->softBodies.softPool.maxIndex,
+                                            (int32_t)sizeof(m3SoftBox));
+    s->softMoved.stands = (m3SoftStand*)ScratchArray(world, maxBody, (int32_t)sizeof(m3SoftStand));
+    s->softMoved.count = 0;
+    s->softMoved.meetCount = 0;
+    s->softMoved.answered = false;
+    s->softMoved.meetRoom = 2 * M3_MAX_SOFTBODY_PARTICLES * world->softBodies.softPool.maxIndex;
+    s->softMoved.meets =
+        (m3SoftMeet*)ScratchArray(world, s->softMoved.meetRoom, (int32_t)sizeof(m3SoftMeet));
     if (s->com0 == NULL || s->rot0 == NULL || s->deltaPos == NULL || s->deltaRot == NULL ||
-        s->inertia == NULL)
+        s->inertia == NULL || s->softMarks == NULL || s->nearSoft == NULL || s->softBoxes == NULL ||
+        s->softMoved.stands == NULL || s->softMoved.meets == NULL)
     {
         return false; // unreachable at m3StepScratchBytes; a backstop
     }
@@ -352,6 +371,14 @@ M3_NODISCARD static bool PrepareSolve(m3World* world, m3StepScratch* s, float dt
     {
         return false;
     }
+    s->softAnswer = (m3SoftAnswer){.contacts = &s->contacts,
+                                   .joints = s->joints,
+                                   .order = &s->jointOrder,
+                                   .jointCount = s->jointCount};
+    if (world->softBodies.softPool.maxIndex > 0 && !m3TakeAnswer(world, &s->softAnswer))
+    {
+        return false;
+    }
     int32_t maxBody = world->bodies.bodyPool.maxIndex;
     s->movers = (int32_t*)m3StackAlloc(&world->scratch,
                                        maxBody > 0 ? maxBody * (int32_t)sizeof(int32_t) : 4);
@@ -371,6 +398,9 @@ M3_NODISCARD static bool PrepareSolve(m3World* world, m3StepScratch* s, float dt
 //   joint error out (joints first, so contacts see the joints' result),
 //   positions move; the relax solve, unbiased, which removes the velocity the
 //   push added.
+// The soft bodies come last, in two stages: which shapes they may reach, and all
+// of them, which one thread works through. What holds the bodies they push
+// answers in that stage too.
 enum
 {
     k_warmPass,
@@ -383,7 +413,7 @@ enum
 {
     k_jointStages = M3_JOINT_WAVES + 1,
     k_colorStages = M3_GRAPH_COLORS + 1,
-    k_substepStages = k_passes * (1 + k_jointStages + k_colorStages)
+    k_substepStages = k_passes * (1 + k_jointStages + k_colorStages) + 2
 };
 
 typedef struct SubstepRun SubstepRun;
@@ -405,6 +435,9 @@ struct SubstepRun
     m3ContactColorTask colors[k_passes][k_colorStages];
     m3Stage stages[k_substepStages];
     int32_t count;
+    m3SoftStep soft;
+    m3SoftLook look;
+    double softMs;
 };
 
 static void MoverRange(int32_t begin, int32_t end, void* context)
@@ -443,6 +476,19 @@ static void JointRange(int32_t begin, int32_t end, void* context)
                   s->deltaRot, &pass);
 }
 
+// All soft bodies: they pin and push each other and the bodies, one after the
+// other.
+static void SoftBodyStage(int32_t begin, int32_t end, void* context)
+{
+    (void)begin;
+    (void)end;
+    SubstepRun* run = (SubstepRun*)context;
+    double t0 = m3NowMs();
+    m3SoftBodySubstep(run->world, &run->soft);
+    m3ExpectSoftBodies(run->world, run->s->softBoxes);
+    run->softMs += m3NowMs() - t0;
+}
+
 static void DescribeSubstep(int32_t index, void* context, m3Stage* out)
 {
     const SubstepRun* run = (const SubstepRun*)context;
@@ -460,6 +506,30 @@ static void AddStage(SubstepRun* run, m3TaskFunction* fn, PassTask* task, int32_
         run->stages[run->count] = (m3Stage){fn, task, size, inOrder ? size : grain};
         run->count += 1;
     }
+}
+
+static void AddSoftBodies(SubstepRun* run)
+{
+    m3World* world = run->world;
+    m3StepScratch* s = run->s;
+    if (world->softBodies.softPool.maxIndex == 0)
+    {
+        return;
+    }
+    run->soft = (m3SoftStep){.h = s->h,
+                             .invH = s->invH,
+                             .deltaPos = s->deltaPos,
+                             .deltaRot = s->deltaRot,
+                             .marks = s->softMarks,
+                             .moved = &s->softMoved,
+                             .near = s->nearSoft,
+                             .boxes = s->softBoxes,
+                             .answer = &s->softAnswer};
+    run->look = (m3SoftLook){world, s->softBoxes, s->nearSoft};
+    m3ExpectSoftBodies(world, s->softBoxes);
+    run->stages[run->count++] =
+        (m3Stage){m3SoftLookRange, &run->look, world->shapes.shapePool.maxIndex, 128};
+    run->stages[run->count++] = (m3Stage){SoftBodyStage, run, 1, 1};
 }
 
 static void AddPass(SubstepRun* run, int32_t pass)
@@ -484,16 +554,21 @@ static void AddPass(SubstepRun* run, int32_t pass)
         m3DescribeContactColor(task, &run->stages[run->count]);
         run->count += run->stages[run->count].itemCount > 0 ? 1 : 0;
     }
+    if (pass == k_relaxPass)
+    {
+        AddSoftBodies(run);
+    }
 }
 
 // The substeps, as one staged run: one task for the host's workers
 // however many substeps and colors there are.
-static void SolveSubsteps(m3World* world, m3StepScratch* s, int32_t substeps)
+static void SolveSubsteps(m3World* world, m3StepScratch* s, int32_t substeps, m3Profile* prof)
 {
     SubstepRun run;
     run.world = world;
     run.s = s;
     run.count = 0;
+    run.softMs = 0.0;
     for (int32_t p = 0; p < k_passes; ++p)
     {
         AddPass(&run, p);
@@ -505,6 +580,7 @@ static void SolveSubsteps(m3World* world, m3StepScratch* s, int32_t substeps)
     int32_t apart = s->moverCount + s->jointCount - inOrder + s->contacts.count;
     int32_t items = apart > 2 * inOrder ? apart : 0;
     m3RunStages(world, substeps * run.count, DescribeSubstep, &run, items);
+    prof->softBodies = (float)run.softMs;
 }
 
 // After the substeps: host forces are consumed (a force lives for one
@@ -611,11 +687,12 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
     {
         return ScratchRanShort();
     }
-    SolveSubsteps(world, &s, substeps);
+    SolveSubsteps(world, &s, substeps, &prof);
     FinishSolve(world, &s);
-    prof.solve = (float)(m3NowMs() - t0);
+    prof.solve = (float)(m3NowMs() - t0) - prof.softBodies;
 
     FinishMoves(world, &s, &prof);
+    m3FinishSoftBodies(world, s.softMarks);
     int32_t islands = LabelIslands(world, s.islandParent);
     t0 = m3NowMs();
     if (world->sleepEnabled != 0)
@@ -628,9 +705,6 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
     t0 = m3NowMs();
     m3CharacterCarryRiders(world, s.com0, s.rot0);
     prof.characters = (float)(m3NowMs() - t0);
-    t0 = m3NowMs();
-    m3SoftBodyPass(world, dt, substeps);
-    prof.softBodies = (float)(m3NowMs() - t0);
     AdvanceWind(world, dt);
 
     world->stepCount += 1;

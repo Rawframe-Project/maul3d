@@ -84,7 +84,8 @@ read the particles back.
 
 ## What a step does
 
-Each substep, for each soft body in slot order, the step:
+Each substep, once the bodies have moved in it, and for each soft body in
+slot order, the step:
 
 1. moves every free particle by its velocity, gravity and any pending
    explosion kick, capped at the world's speed limit, then by the wind
@@ -99,22 +100,43 @@ Each substep, for each soft body in slot order, the step:
    good and would spin it up, and comes to its limit last. A turn that
    something else gave it stays: it swings and tumbles on, where one
    without pressure slows down;
-3. moves each anchored particle to its anchor, passing its pull to the
-   body;
-4. pushes each particle out of the shapes it overlaps.
+3. pushes each particle out of the shapes it overlaps, and those shapes'
+   dynamic bodies away from it. All that pushes one body in a substep
+   shares one momentum, however many shapes, particles and soft bodies
+   touch, so no body is thrown faster than one blow could throw it.
 
 Then it separates touching particles of different soft bodies and
-satisfies the joins between them. Every loop runs in a fixed order,
-so a soft body is as deterministic as a rigid one.
+satisfies the joins between them.
+
+Last the contacts and joints of the pushed bodies answer, and the
+particles push once more, a few times over. So a light crate between a
+jelly and the ground stands still and hands on the jelly's weight, and
+what holds a body feels what a soft body does to it: a motor slips under
+more than its force, a spring gives way, and a joint breaks at its limit.
+Contact data does not show it: `normalImpulses` of the contact under that
+crate has the crate's own weight in it, as before 1.15.0, and not the jelly's.
+
+An anchored particle is where its body is. What the constraints would
+move it by, they move the body by, as much as its mass and inertia allow
+there, and so does another soft body that touches it or is joined to it.
+Two particles that are joined do not collide with each other.
+
+Every loop runs in a fixed order, so a soft body is as deterministic as a
+rigid one.
 
 A particle collides with every shape in the world except sensors and
 shapes on disabled bodies: planes, spheres, capsules, boxes, hulls,
 meshes, height fields and voxel chunks. Collision filters do not apply
-to particles. Against a shape, a particle takes that shape's friction.
-A particle pushed out of a dynamic body pushes the body back, so a
-block of jelly has weight on a crate. Two particles of different soft
-bodies collide at the sum of their radii, with a fixed friction (0.5
-in release 1.0.0).
+to particles. An anchored particle collides with no shape: it goes where its
+body goes, also through a wall when it stands out from the body. Against a
+shape, a particle takes that shape's friction.
+A particle pushed out of a dynamic body pushes the body back, and the
+two share the way by their masses, so a block of jelly has weight on a
+crate and a light crate is not thrown by a heavy jelly. A sleeping body
+that a soft body touches or hangs on moves from the next step on; in that
+one it stands as the ground does, and what it takes of the push is lost. Two
+particles of different soft bodies collide at the sum of their radii,
+with a fixed friction (0.5 in release 1.0.0).
 Particles of the same soft body never collide with each other: its
 constraints hold it apart.
 
@@ -136,6 +158,13 @@ blows toward, gust included, for foliage, cloth and particles to follow.
   size of the gaps between them can push through it when the sheet
   stretches. Use more particles or a larger radius, or put a thin box
   behind the sheet, where it must hold.
+- A sheet stretches under its own weight even with `compliance` 0, the
+  less the more substeps the step takes. The most stretched edge of one
+  of 16 by 16 particles that hangs from two corners is 36 % longer at 2
+  substeps, 11 % at 4 and 3 % at 8.
+- Soft bodies take time: about 0.1 ms a step for a ragdoll with a cape of 96
+  particles, on one thread of a Ryzen 9 9950X, and more threads do not help
+  them.
 - Positions carry no orientation, so a rope resists bending, with
   `bendCompliance`, but not twisting.
 - A perfectly symmetric setup stays symmetric: a rope standing exactly

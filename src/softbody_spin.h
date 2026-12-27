@@ -6,17 +6,17 @@
 #ifndef MAUL3D_SRC_SOFTBODY_SPIN_H
 #define MAUL3D_SRC_SOFTBODY_SPIN_H
 
-#include "world_internal.h"
+#include "softbody_hold.h"
 
 // What the free particles of a soft body turn by in this substep: the sum of
 // mass times arm times way. The arms start at the middle of a body that nothing
-// holds, else at a held particle. Zero for one held at three places or more off
-// a line, which cannot spin up. held has a bit for each particle an anchor
-// drives; pinned ones count by their mass.
-m3Pos3 m3SoftSpinOf(const m3World* world, int32_t slot, const uint8_t* held);
+// holds fast, else at a fast particle. Zero for one held fast at three places or
+// more off a line, which cannot spin up. A pinned particle is fast, and one that
+// is anchored to a body no push moves.
+m3Pos3 m3SoftSpinOf(const m3World* world, int32_t slot, const m3SoftHolds* holds);
 
-// Turns the free particles so that their spin is before again, about the held
-// ones if there are any.
-void m3KeepSoftSpin(m3World* world, int32_t slot, const uint8_t* held, m3Pos3 before);
+// Turns the free particles so that their spin is before again, with what the
+// bodies they hang on turned them by, about the fast ones if there are any.
+void m3KeepSoftSpin(m3World* world, int32_t slot, const m3SoftHolds* holds, m3Pos3 before);
 
 #endif

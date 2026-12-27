@@ -94,7 +94,8 @@ static void TestJelliesRefuseToMerge(void)
     }
     // Resting ON the lower jelly means the upper one's floor sits
     // far above the ground plane's particle-radius shelf.
-    CHECK(lowY > 0.6, "the upper jelly stacks instead of merging or sliding off");
+    // It lies there too, and was not thrown up.
+    CHECK(lowY > 0.6 && lowY < 1.35, "the upper jelly stacks instead of merging or sliding off");
     m3DestroyWorld(world);
 }
 
@@ -139,13 +140,14 @@ static void TestRopeDrapesOverCloth(void)
             ropeLow = y;
         }
     }
-    CHECK(ropeLow > 1.2, "the rope drapes over the cloth instead of falling through");
+    CHECK(ropeLow > 1.2 && ropeLow < 2.1,
+          "the rope drapes over the cloth instead of falling through");
     m3DestroyWorld(world);
 }
 
 static void TestRopeBridge(void)
 {
-    // The deep dive's showcase: a rope anchored between two pinned
+    // The deep dive's showcase: a rope mat anchored between two pinned
     // cloths carries a dropped rigid ball. Soft-vs-soft contact,
     // soft-to-soft anchors, and rigid coupling in one scene.
     m3World* world = PlaneWorld();
@@ -169,23 +171,29 @@ static void TestRopeBridge(void)
     m3SoftBodyDef rd = m3DefaultSoftBodyDef();
     rd.countX = 9;
     rd.countY = 1;
-    rd.countZ = 1;
+    rd.countZ = 3;
     rd.spacing = 0.25f;
     rd.radius = 0.09f;
     rd.particleMass = 0.3f;
-    rd.position = (m3Pos3){-1.1, 2.05, 0.0};
+    rd.position = (m3Pos3){-1.1, 2.05, -0.25};
     m3SoftBodyId rope = NewSoftBody(world, &rd);
-    // Tie the rope's ends to the inner edges of the two cloths.
-    CHECK(m3SoftBody_AnchorToSoftBody(world, rope, 0, west, 12) == m3_success &&
-              m3SoftBody_AnchorToSoftBody(world, rope, 8, east, 10) == m3_success,
-          "the rope ties to both cloths");
+    // Tie the mat's three ropes to the two cloths.
+    bool tied = true;
+    for (int32_t row = 0; row < 3; ++row)
+    {
+        tied =
+            tied &&
+            m3SoftBody_AnchorToSoftBody(world, rope, 9 * row, west, 7 + 5 * row) == m3_success &&
+            m3SoftBody_AnchorToSoftBody(world, rope, 9 * row + 8, east, 5 + 5 * row) == m3_success;
+    }
+    CHECK(tied, "the rope ties to both cloths");
 
     m3BodyDef bd = m3DefaultBodyDef();
     bd.type = m3_dynamicBody;
     bd.position = (m3Pos3){0.0, 3.2, 0.0};
     m3BodyId ball = NewBody(world, &bd);
     m3ShapeDef sd = m3DefaultShapeDef();
-    sd.density = 0.25f; // light enough for a soft bridge
+    sd.density = 50.0f; // 1.2 kg
     m3Sphere s = {{0.0f, 0.0f, 0.0f}, 0.18f};
     NewSphereShape(world, ball, &sd, &s);
 
@@ -193,10 +201,13 @@ static void TestRopeBridge(void)
     {
         (void)m3World_Step(world, 1.0f / 60.0f, 4);
     }
-    double bally = m3Body_GetPosition(world, ball).y;
-    CHECK(bally > 0.6, "the bridge carries the ball above the floor");
-    m3Pos3 r0 = m3SoftBody_GetParticlePosition(world, rope, 0);
-    m3Pos3 r8 = m3SoftBody_GetParticlePosition(world, rope, 8);
+    m3Pos3 rests = m3Body_GetPosition(world, ball);
+    m3Vec3 v = m3Body_GetLinearVelocity(world, ball);
+    CHECK(rests.y > 0.6 && rests.y < 2.5 && fabs(rests.x) < 1.0 && fabs(rests.z) < 0.5,
+          "the bridge carries the ball above the floor");
+    CHECK(m3Length3(v) < 0.5f, "and does not throw it about");
+    m3Pos3 r0 = m3SoftBody_GetParticlePosition(world, rope, 9);
+    m3Pos3 r8 = m3SoftBody_GetParticlePosition(world, rope, 17);
     m3Pos3 w12 = m3SoftBody_GetParticlePosition(world, west, 12);
     m3Pos3 e10 = m3SoftBody_GetParticlePosition(world, east, 10);
     double dw = sqrt((r0.x - w12.x) * (r0.x - w12.x) + (r0.y - w12.y) * (r0.y - w12.y) +

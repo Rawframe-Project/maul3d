@@ -531,6 +531,78 @@ static void MovingScene(m3World* world, Probe* probe)
     NewSoftBody(world, &cloth);
 }
 
+// In each row a light ball hangs free on a pressed edge, which drives it on into
+// the reach of the next soft body within one substep. That one waits under the
+// ball, further off from row to row, so that as the substep begins no particle can
+// reach the ball: the edge ends a meter over it.
+static void PushedOnScene(m3World* world, Probe* probe)
+{
+    m3ShapeDef sd = m3DefaultShapeDef();
+    sd.density = 1.0f;
+    m3Sphere ball = {{0.0f, 0.0f, 0.0f}, 0.2f};
+    for (int32_t i = 0; i < 16; ++i)
+    {
+        double x = 2.0 * i;
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = m3_dynamicBody;
+        bd.position = (m3Pos3){x, 0.0, 0.0};
+        m3BodyId body = NewBody(world, &bd);
+        NewSphereShape(world, body, &sd, &ball);
+        m3SoftBodyDef edge = m3DefaultSoftBodyDef();
+        edge.position = (m3Pos3){x, 1.0, 0.0};
+        edge.countX = 1;
+        edge.countY = 2;
+        edge.countZ = 1;
+        edge.spacing = 1.0f;
+        edge.compliance = 0.0f;
+        m3SoftBodyId id = NewSoftBody(world, &edge);
+        CHECK(m3SoftBody_AnchorParticle(world, id, 0, body) == m3_success, "the ball hangs on it");
+        int32_t top = (id.index1 - 1) * M3_MAX_SOFTBODY_PARTICLES + 1;
+        world->softBodies.softPos[top].y -= 0.05;
+        world->softBodies.softPrev[top].y -= 0.05;
+        AddProbe(world, probe, (m3Pos3){x, -0.271 - 0.002 * i, 0.0}, 0.05f);
+    }
+}
+
+// Jellies fall on crates of several shapes that lie beside each other, one of them
+// asleep, so that both soft bodies push the same bodies in the same substeps.
+static void JelliesOnCratesScene(m3World* world, Probe* probe)
+{
+    (void)probe;
+    m3ShapeDef sd = m3DefaultShapeDef();
+    NewBoxShape(world, StaticBody(world, (m3Pos3){0.0, -0.5, 0.0}, Turn((m3Vec3){0, 1, 0}, 0.0f)),
+                &sd, (m3Vec3){5.0f, 0.5f, 5.0f});
+    sd.density = 5.0f;
+    for (int32_t i = 0; i < 3; ++i)
+    {
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = m3_dynamicBody;
+        bd.position = (m3Pos3){0.5 * i - 0.5, 0.2, 0.0};
+        m3BodyId crate = NewBody(world, &bd);
+        for (int32_t k = 0; k < 2; ++k)
+        {
+            sd.localPosition = (m3Vec3){0.2f * (float)k - 0.1f, 0.0f, 0.0f};
+            NewBoxShape(world, crate, &sd, (m3Vec3){0.1f, 0.2f, 0.2f});
+        }
+        if (i == 1)
+        {
+            m3Body_SetAwake(world, crate, false);
+        }
+    }
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        m3SoftBodyDef jelly = m3DefaultSoftBodyDef();
+        jelly.position = (m3Pos3){0.7 * i - 0.6, 1.0, -0.2};
+        jelly.countX = 3;
+        jelly.countY = 3;
+        jelly.countZ = 3;
+        jelly.spacing = 0.2f;
+        jelly.radius = 0.08f;
+        jelly.particleMass = 0.2f;
+        NewSoftBody(world, &jelly);
+    }
+}
+
 typedef struct Outcome
 {
     uint8_t* bytes;
@@ -609,6 +681,8 @@ int main(void)
     CheckScene("hand-off", HandOffScene, false, false, 1);
     CheckScene("hull hand-off", HullHandOffScene, false, false, 1);
     CheckScene("moving", MovingScene, false, true, 90);
+    CheckScene("pushed on", PushedOnScene, false, false, 1);
+    CheckScene("jellies on crates", JelliesOnCratesScene, false, true, 120);
     CheckScene("dense voxel", DenseVoxelScene, false, true, 8);
     CheckScene("dense mesh", DenseMeshScene, false, true, 8);
     if (s_failures == 0)

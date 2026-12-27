@@ -217,7 +217,9 @@ extern "C"
 
     /// Pin a particle of one lattice to a particle of ANOTHER
     /// lattice: a position equality split by inverse mass,
-    /// solved each substep after soft-vs-soft contact. Released
+    /// solved each substep after soft-vs-soft contact. A particle
+    /// that is anchored to a body pulls on that body, and the two
+    /// joined particles do not collide with each other. Released
     /// silently when EITHER lattice dies. Journaled; the pin lives
     /// in the lower slot's table (one canonical home per pair), which
     /// holds M3_MAX_SOFTBODY_ANCHORS. Returns m3_success; m3_errorLimit

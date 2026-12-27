@@ -481,7 +481,7 @@ static void TestBallThroughCloth(void)
     }
     m3Vec3 v = m3Body_GetLinearVelocity(world, ball);
     m3Pos3 bp = m3Body_GetPosition(world, ball);
-    CHECK(bp.z > 0.3, "the ball passes through the fabric plane");
+    CHECK(bp.z > 0.3 && bp.z < 4.0 && fabs(bp.x) < 0.5, "the ball passes through the fabric plane");
     CHECK(v.z < 7.9f, "the fabric takes speed off the ball");
     // The ball drags the tangled curtain with it (three kilos of
     // fabric on a three-kilo ball): forward motion survives, most
@@ -538,7 +538,7 @@ static void TestClothFollowsBeam(void)
         }
         m3Pos3 corner = m3SoftBody_GetParticlePosition(world, cloth, 56);
         m3Pos3 beamP = m3Body_GetPosition(world, beam);
-        CHECK(beamP.x > 1.9, "the beam sails");
+        CHECK(beamP.x > 1.9 && beamP.x < 2.1 && fabs(beamP.y - 3.0) < 0.1, "the beam sails");
         CHECK(fabs(corner.x - (beamP.x - 0.7)) < 0.1, "the anchored corner tracks the beam");
         hashes[run] = m3World_Hash(world);
         if (run == 0)
@@ -588,7 +588,7 @@ static void TestBindTether(void)
         m3DestroyWorld(world);
     }
     CHECK(y[0] < 0.5, "the untethered cloth falls to the floor");
-    CHECK(y[1] > 2.7, "the tethered cloth hangs at its bind pose");
+    CHECK(y[1] > 2.7 && y[1] < 3.0, "the tethered cloth hangs at its bind pose");
 
     m3WorldDef wd = m3DefaultWorldDef();
     m3World* world = NewWorld(&wd);
@@ -717,7 +717,8 @@ static void TestPressure(void)
         }
         CHECK(hashes[0] == hashes[1], "twin cubes are bit-identical");
     }
-    CHECK(diag[1] > diag[0] * 1.2, "the pressurized cube inflates");
+    // To twice the volume at most, which is 1.59 times the square of a length.
+    CHECK(diag[1] > diag[0] * 1.2 && diag[1] < diag[0] * 1.6, "the pressurized cube inflates");
 
     m3WorldDef wd = m3DefaultWorldDef();
     m3World* world = NewWorld(&wd);
@@ -778,7 +779,7 @@ static void TestBendRods(void)
     // clamp); the stiff one reaches forward. Reach, not height, is
     // the right metric: even a rigid rod droops at the tip, but
     // only a floppy one CRUMPLES.
-    CHECK(tipY[1] > 0.3 && tipY[1] > tipY[0] + 1.5,
+    CHECK(tipY[1] > 0.3 && tipY[1] < 3.0 && tipY[1] > tipY[0] + 1.5 && tipY[0] > -3.0,
           "the stiff rope reaches forward where the floppy one crumples");
 
     // The wall: a hostile bend compliance refuses.

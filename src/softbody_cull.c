@@ -9,6 +9,8 @@
 
 #include "softbody_cull.h"
 
+#include "shape_state.h"
+
 #include <float.h>
 #include <math.h>
 
@@ -143,4 +145,73 @@ void m3SoftGrowBox(double lo[3], double hi[3], m3Pos3 p)
     hi[0] = p.x > hi[0] ? p.x : hi[0];
     hi[1] = p.y > hi[1] ? p.y : hi[1];
     hi[2] = p.z > hi[2] ? p.z : hi[2];
+}
+
+bool m3SoftMisses(const m3World* world, int32_t shape, const m3Transform* xf, float radius,
+                  const double lo[3], const double hi[3])
+{
+    uint8_t type = world->shapes.shapeType[shape];
+    if (type == (uint8_t)m3_hullShape)
+    {
+        return m3SoftHullOutOfReach(world, shape, xf, radius, lo, hi);
+    }
+    m3Vec3 center;
+    float bound = m3SoftShapeBound(world, shape, type, &center);
+    return bound >= 0.0f && m3SoftShapeOutOfReach(xf, center, bound, radius, lo, hi);
+}
+
+void m3ExpectSoftBodies(const m3World* world, m3SoftBox* boxes)
+{
+    const m3SoftBodies* soft = &world->softBodies;
+    const double margin = 0.02;
+    for (int32_t slot = 0; slot < soft->softPool.maxIndex; ++slot)
+    {
+        m3SoftBox box = {{1.0e300, 1.0e300, 1.0e300}, {-1.0e300, -1.0e300, -1.0e300}};
+        int32_t count = soft->softPool.alive[slot] != 0 ? soft->softParticleCount[slot] : 0;
+        for (int32_t i = 0; i < count; ++i)
+        {
+            int32_t k = slot * M3_MAX_SOFTBODY_PARTICLES + i;
+            m3Pos3 p = soft->softPos[k];
+            m3Pos3 last = soft->softPrev[k];
+            m3SoftGrowBox(box.lo, box.hi, p);
+            m3SoftGrowBox(box.lo, box.hi,
+                          (m3Pos3){p.x + 1.5 * (p.x - last.x), p.y + 1.5 * (p.y - last.y),
+                                   p.z + 1.5 * (p.z - last.z)});
+        }
+        for (int32_t a = 0; a < 3; ++a)
+        {
+            box.lo[a] -= margin;
+            box.hi[a] += margin;
+        }
+        boxes[slot] = box;
+    }
+}
+
+bool m3SoftBoxHolds(const m3SoftBox* box, const double lo[3], const double hi[3])
+{
+    return lo[0] >= box->lo[0] && lo[1] >= box->lo[1] && lo[2] >= box->lo[2] &&
+           hi[0] <= box->hi[0] && hi[1] <= box->hi[1] && hi[2] <= box->hi[2];
+}
+
+void m3SoftLookRange(int32_t begin, int32_t end, void* context)
+{
+    const m3SoftLook* look = (const m3SoftLook*)context;
+    const m3World* world = look->world;
+    const m3SoftBodies* soft = &world->softBodies;
+    for (int32_t s = begin; s < end; ++s)
+    {
+        bool near = false;
+        if (world->shapes.shapePool.alive[s] != 0 && world->shapes.shapeSensor[s] == 0 &&
+            world->bodies.bodyEnabled[world->shapes.shapeBody[s]] != 0)
+        {
+            m3Transform xf = m3ShapeWorldTransform(world, s);
+            for (int32_t slot = 0; slot < soft->softPool.maxIndex && !near; ++slot)
+            {
+                const m3SoftBox* box = &look->boxes[slot];
+                near = soft->softPool.alive[slot] != 0 &&
+                       !m3SoftMisses(world, s, &xf, soft->softRadius[slot], box->lo, box->hi);
+            }
+        }
+        look->near[s] = near ? 1 : 0;
+    }
 }

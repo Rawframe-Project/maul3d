@@ -4,19 +4,14 @@
 // Lattice-to-lattice work in the soft pass: particle contacts between
 // different soft bodies and the soft-to-soft pins. Both run once per
 // substep in canonical order (lower slot first, ascending particles) and
-// keep no state of their own: contacts are transient projections.
+// keep no state of their own: contacts are transient projections. An
+// anchored particle stands for its body, which takes the push.
 
 #include "softbody.h"
+#include "softbody_hold.h"
 #include "world_internal.h"
 
 #include <math.h>
-
-static void MovePos(m3Pos3* p, m3Vec3 d)
-{
-    p->x += (double)d.x;
-    p->y += (double)d.y;
-    p->z += (double)d.z;
-}
 
 static m3Vec3 PosDelta(const m3Pos3* a, const m3Pos3* b)
 {
@@ -41,27 +36,81 @@ static void LatticeBounds(const m3World* world, int32_t slot, double lo[3], doub
     }
 }
 
+// Particle i of one soft body and j of another.
+typedef struct PairOf
+{
+    m3World* world;
+    const m3SoftStep* step;
+    int32_t slots[2];
+    float target; // how far apart they are at least
+    bool again;   // they have met before in this substep
+} PairOf;
+
+// Moves the two ends by a way from each other, as light as each is along it.
+static void SplitWay(const PairOf* pair, const m3SoftEnd ends[2], m3Vec3 way, m3Vec3 along)
+{
+    float gives[2] = {m3EndGives(pair->world, &ends[0], along),
+                      m3EndGives(pair->world, &ends[1], along)};
+    float all = gives[0] + gives[1];
+    if (all > 0.0f)
+    {
+        m3MoveEnd(pair->world, pair->step, &ends[0], way, gives[0], all);
+        m3MoveEnd(pair->world, pair->step, &ends[1], m3Neg3(way), gives[1], all);
+    }
+}
+
+// Two ends on one body stay as far apart as they are.
+M3_NODISCARD static bool OnOneBody(const m3SoftEnd ends[2])
+{
+    return ends[0].body >= 0 && ends[0].body == ends[1].body;
+}
+
+// Whether a join holds the two particles together. Pushed apart by both radii first,
+// they would rub on each other in every substep: a jelly of 54 N joined to a
+// particle on a platform pulled the platform about by over 100 N.
+M3_NODISCARD static bool AreJoined(const PairOf* pair, int32_t i, int32_t j)
+{
+    const m3SoftBodies* sb = &pair->world->softBodies;
+    int32_t first = pair->slots[0] * M3_MAX_SOFTBODY_ANCHORS;
+    bool joined = false;
+    for (int32_t k = first; k < first + sb->softSoftCount[pair->slots[0]] && !joined; ++k)
+    {
+        joined = sb->softSoftParticleA[k] == i && sb->softSoftParticleB[k] == j &&
+                 sb->softSoftSlotB[k] == pair->slots[1] &&
+                 sb->softSoftGenB[k] == sb->softPool.generations[pair->slots[1]];
+    }
+    return joined;
+}
+
 // Pushes two overlapping particles apart, split by inverse mass, then
 // applies PBD friction with a fixed mix: the tangential motion of this
 // substep shrinks by mu times the correction. Dead-centered pairs have
 // no deterministic normal and skip.
-static void ProjectParticlePair(m3World* world, int32_t ka, int32_t kb, float target)
+static void ProjectParticlePair(const PairOf* pair, int32_t i, int32_t j)
 {
-    m3SoftBodies* sb = &world->softBodies;
-    m3Vec3 d = PosDelta(&sb->softPos[ka], &sb->softPos[kb]);
-    float dist2 = m3Dot3(d, d);
-    float wa = sb->softInvMass[ka];
-    float wb = sb->softInvMass[kb];
-    float wSum = wa + wb;
-    if (dist2 >= target * target || dist2 <= 1.0e-12f || wSum <= 0.0f)
+    m3SoftBodies* sb = &pair->world->softBodies;
+    int32_t ka = pair->slots[0] * M3_MAX_SOFTBODY_PARTICLES + i;
+    int32_t kb = pair->slots[1] * M3_MAX_SOFTBODY_PARTICLES + j;
+    if (AreJoined(pair, i, j))
     {
         return;
     }
+    const m3SoftEnd ends[2] = {m3TakeEnd(pair->world, pair->slots[0], i),
+                               m3TakeEnd(pair->world, pair->slots[1], j)};
+    m3Vec3 d = PosDelta(&sb->softPos[ka], &sb->softPos[kb]);
+    float dist2 = m3Dot3(d, d);
+    if (dist2 >= pair->target * pair->target || dist2 <= 1.0e-12f || OnOneBody(ends))
+    {
+        return;
+    }
+    if (!pair->again && (ends[0].body >= 0 || ends[1].body >= 0))
+    {
+        m3NoteMeet(pair->step, (m3SoftMeet){ka, -1, kb});
+    }
     float dist = sqrtf(dist2);
     m3Vec3 n = m3MulSV3(1.0f / dist, d);
-    float pen = target - dist;
-    MovePos(&sb->softPos[ka], m3MulSV3(pen * wa / wSum, n));
-    MovePos(&sb->softPos[kb], m3MulSV3(-pen * wb / wSum, n));
+    float pen = pair->target - dist;
+    SplitWay(pair, ends, m3MulSV3(pen, n), n);
     const float mu = 0.5f;
     m3Vec3 velA = PosDelta(&sb->softPos[ka], &sb->softPrev[ka]);
     m3Vec3 velB = PosDelta(&sb->softPos[kb], &sb->softPrev[kb]);
@@ -72,18 +121,30 @@ static void ProjectParticlePair(m3World* world, int32_t ka, int32_t kb, float ta
     {
         float budget = mu * pen;
         float cut = tLen < budget ? tLen : budget;
-        m3Vec3 corr = m3MulSV3(cut / tLen, tangential);
-        MovePos(&sb->softPos[ka], m3MulSV3(-wa / wSum, corr));
-        MovePos(&sb->softPos[kb], m3MulSV3(wb / wSum, corr));
+        m3Vec3 along = m3MulSV3(1.0f / tLen, tangential);
+        SplitWay(pair, ends, m3MulSV3(-cut, along), along);
     }
+}
+
+void m3SoftPairAgain(m3World* world, const m3SoftStep* step, int32_t ka, int32_t kb)
+{
+    int32_t a = ka / M3_MAX_SOFTBODY_PARTICLES;
+    int32_t b = kb / M3_MAX_SOFTBODY_PARTICLES;
+    const PairOf pair = {world,
+                         step,
+                         {a, b},
+                         world->softBodies.softRadius[a] + world->softBodies.softRadius[b],
+                         true};
+    ProjectParticlePair(&pair, ka % M3_MAX_SOFTBODY_PARTICLES, kb % M3_MAX_SOFTBODY_PARTICLES);
 }
 
 // Particle pairs between different lattices. Self-collision stays out
 // on purpose: a box lattice's structure rods hold it apart at these
 // scales.
-void m3SoftSoftContacts(m3World* world)
+void m3SoftSoftContacts(m3World* world, const m3SoftStep* step)
 {
     m3SoftBodies* sb = &world->softBodies;
+    m3PlaceAnchored(world);
     for (int32_t a = 0; a < sb->softPool.maxIndex; ++a)
     {
         if (sb->softPool.alive[a] == 0)
@@ -109,12 +170,18 @@ void m3SoftSoftContacts(m3World* world)
             {
                 continue; // lattices out of reach
             }
+            const PairOf pair = {world, step, {a, b}, target, false};
+            const m3Pos3* atA = &sb->softPos[a * M3_MAX_SOFTBODY_PARTICLES];
+            const m3Pos3* atB = &sb->softPos[b * M3_MAX_SOFTBODY_PARTICLES];
             for (int32_t i = 0; i < sb->softParticleCount[a]; ++i)
             {
                 for (int32_t j = 0; j < sb->softParticleCount[b]; ++j)
                 {
-                    ProjectParticlePair(world, a * M3_MAX_SOFTBODY_PARTICLES + i,
-                                        b * M3_MAX_SOFTBODY_PARTICLES + j, target);
+                    m3Vec3 d = PosDelta(&atA[i], &atB[j]);
+                    if (m3Dot3(d, d) < target * target)
+                    {
+                        ProjectParticlePair(&pair, i, j);
+                    }
                 }
             }
         }
@@ -123,7 +190,7 @@ void m3SoftSoftContacts(m3World* world)
 
 // Position equality between two lattices' particles, split by inverse
 // mass; the lower slot owns the pin. Either side dying releases it.
-void m3SoftSoftAnchors(m3World* world)
+void m3SoftSoftAnchors(m3World* world, const m3SoftStep* step)
 {
     m3SoftBodies* sb = &world->softBodies;
     for (int32_t sa = 0; sa < sb->softPool.maxIndex; ++sa)
@@ -143,18 +210,15 @@ void m3SoftSoftAnchors(m3World* world)
                       sb->softSoftParticleA[ak] < sb->softParticleCount[sa] &&
                       sb->softSoftParticleB[ak] >= 0 &&
                       sb->softSoftParticleB[ak] < sb->softParticleCount[other]);
-            int32_t ka = sa * M3_MAX_SOFTBODY_PARTICLES + sb->softSoftParticleA[ak];
-            int32_t kb = other * M3_MAX_SOFTBODY_PARTICLES + sb->softSoftParticleB[ak];
-            float wa = sb->softInvMass[ka];
-            float wb = sb->softInvMass[kb];
-            float wSum = wa + wb;
-            if (wSum <= 0.0f)
+            const PairOf pair = {world, step, {sa, other}, 0.0f, false};
+            const m3SoftEnd ends[2] = {m3TakeEnd(world, sa, sb->softSoftParticleA[ak]),
+                                       m3TakeEnd(world, other, sb->softSoftParticleB[ak])};
+            m3Vec3 d = PosDelta(&sb->softPos[ends[1].particle], &sb->softPos[ends[0].particle]);
+            float len = m3Length3(d);
+            if (len > 1.0e-9f && !OnOneBody(ends))
             {
-                continue; // both pinned: nothing to split
+                SplitWay(&pair, ends, d, m3MulSV3(1.0f / len, d));
             }
-            m3Vec3 d = PosDelta(&sb->softPos[kb], &sb->softPos[ka]);
-            MovePos(&sb->softPos[ka], m3MulSV3(wa / wSum, d));
-            MovePos(&sb->softPos[kb], m3MulSV3(-wb / wSum, d));
         }
     }
 }
