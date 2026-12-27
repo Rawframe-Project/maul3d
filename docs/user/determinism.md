@@ -118,14 +118,18 @@ neither:
 Each piece writes only its own slots, so any split on any number of
 threads gives the same bits, and CI compares one worker with four on
 every change. A piece can run the narrow phase, whose deepest call
-keeps under 56 KiB of stack, so give the threads that run pieces at
-least 64 KiB.
+keeps under 56 KiB of stack on x86-64, in a build with optimization and
+in one without, so give the threads that run pieces at least 64 KiB.
 
-The thread that calls the library needs more: a step takes up to 60 KiB,
-and making or changing a voxel chunk, or an explosion that carves one, up
-to 70 KiB. Give it at least 128 KiB. Emscripten gives a program 64 KiB
-unless `-sSTACK_SIZE` says otherwise, and does not report an overflow in
-a release build. These figures are for x86-64.
+The thread that calls the library needs more. On x86-64 a step takes up
+to 61 KiB, and making or changing a voxel chunk, or an explosion that
+carves one, up to 74 KiB, in either build. Give it at least 128 KiB
+there.
+
+On WebAssembly nobody has measured it. Emscripten gives a program 64 KiB
+unless `-sSTACK_SIZE` says otherwise, which is too little, and does not
+report an overflow in a release build. The tests of this library run
+there with 8 MiB.
 
 A step hands over up to twelve tasks, one after the other: three of the
 search for pairs, the narrow phase, one that writes down where the
