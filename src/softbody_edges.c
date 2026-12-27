@@ -25,51 +25,63 @@ enum
 
 typedef m3SoftSweep Sweep;
 
-// The edges of a soft body that are laid together.
+// The edges of a soft body that are laid together, and what that works in. It is too
+// large for the stack of a host's thread, so it lies in the step's scratch, which is
+// free between steps and has the room of a sweep.
 typedef struct Laid
 {
     uint16_t* endA;
     uint16_t* endB;
     float* rest;
     int32_t count;
+    uint16_t group[M3_MAX_SOFTBODY_EDGES];                   // an edge's layer or color
+    uint16_t starts[M3_MAX_SOFTBODY_EDGES + LAST_COLOR + 1]; // where a group's next one goes
+    uint16_t order[M3_MAX_SOFTBODY_EDGES];                   // the edges by their length
+    uint16_t other[M3_MAX_SOFTBODY_EDGES];
+    uint32_t bits[M3_MAX_SOFTBODY_EDGES];      // of the lengths
+    uint16_t next[M3_MAX_SOFTBODY_PARTICLES];  // the first layer open to a particle
+    uint64_t taken[M3_MAX_SOFTBODY_PARTICLES]; // the colors at a particle
+    uint16_t oldA[M3_MAX_SOFTBODY_EDGES];
+    uint16_t oldB[M3_MAX_SOFTBODY_EDGES];
+    float oldRest[M3_MAX_SOFTBODY_EDGES];
 } Laid;
+
+_Static_assert(sizeof(Laid) <= sizeof(m3SoftSweep), "the step's scratch must have the room");
 
 // Layers: an edge comes in the first one after those it shares a particle with. So
 // the edges keep their order, and what pulls at the end of a sheet or a rope gets
 // through all of it in one sweep.
-static void Layer(const Laid* l, uint16_t group[M3_MAX_SOFTBODY_EDGES])
+static void Layer(Laid* l)
 {
-    uint16_t next[M3_MAX_SOFTBODY_PARTICLES] = {0}; // the first layer open to a particle
+    memset(l->next, 0, sizeof(l->next));
     for (int32_t e = 0; e < l->count; ++e)
     {
-        uint16_t a = next[l->endA[e]];
-        uint16_t b = next[l->endB[e]];
-        group[e] = a > b ? a : b;
-        next[l->endA[e]] = (uint16_t)(group[e] + 1);
-        next[l->endB[e]] = (uint16_t)(group[e] + 1);
+        uint16_t a = l->next[l->endA[e]];
+        uint16_t b = l->next[l->endB[e]];
+        l->group[e] = a > b ? a : b;
+        l->next[l->endA[e]] = (uint16_t)(l->group[e] + 1);
+        l->next[l->endB[e]] = (uint16_t)(l->group[e] + 1);
     }
 }
 
 // The edges by their length, those alike in the order they came in: by one byte of
 // the length after the other, the lowest first. Lengths are not negative, so their
 // bits stand in the order of their values.
-static void SortByLength(const Laid* l, uint16_t order[M3_MAX_SOFTBODY_EDGES])
+static void SortByLength(Laid* l)
 {
-    uint32_t bits[M3_MAX_SOFTBODY_EDGES];
-    memcpy(bits, l->rest, (size_t)l->count * sizeof(bits[0]));
-    uint16_t other[M3_MAX_SOFTBODY_EDGES];
-    uint16_t* from = order;
-    uint16_t* to = other;
+    memcpy(l->bits, l->rest, (size_t)l->count * sizeof(l->bits[0]));
+    uint16_t* from = l->order;
+    uint16_t* to = l->other;
     for (int32_t e = 0; e < l->count; ++e)
     {
-        order[e] = (uint16_t)e;
+        from[e] = (uint16_t)e;
     }
     for (uint32_t shift = 0; shift < 32; shift += 8) // four times, so it ends in order
     {
         uint16_t starts[257] = {0};
         for (int32_t e = 0; e < l->count; ++e)
         {
-            starts[((bits[e] >> shift) & 255u) + 1] += 1;
+            starts[((l->bits[e] >> shift) & 255u) + 1] += 1;
         }
         for (int32_t b = 0; b < 256; ++b)
         {
@@ -77,7 +89,7 @@ static void SortByLength(const Laid* l, uint16_t order[M3_MAX_SOFTBODY_EDGES])
         }
         for (int32_t i = 0; i < l->count; ++i)
         {
-            to[starts[(bits[from[i]] >> shift) & 255u]++] = from[i];
+            to[starts[(l->bits[from[i]] >> shift) & 255u]++] = from[i];
         }
         uint16_t* last = from;
         from = to;
@@ -88,60 +100,70 @@ static void SortByLength(const Laid* l, uint16_t order[M3_MAX_SOFTBODY_EDGES])
 // Colors, the shorter edges first: an edge takes the first color that no other at
 // its particles has. A jelly of 5 x 5 x 5 has 97 layers, each of which waits for the
 // one before it, and only 18 colors. It holds its lengths as well as in layers.
-static void Color(const Laid* l, uint16_t group[M3_MAX_SOFTBODY_EDGES])
+static void Color(Laid* l)
 {
-    uint16_t order[M3_MAX_SOFTBODY_EDGES];
-    SortByLength(l, order);
-    uint64_t taken[M3_MAX_SOFTBODY_PARTICLES] = {0}; // the colors at a particle
+    SortByLength(l);
+    memset(l->taken, 0, sizeof(l->taken));
     for (int32_t i = 0; i < l->count; ++i)
     {
-        int32_t e = order[i];
-        uint64_t both = taken[l->endA[e]] | taken[l->endB[e]];
+        int32_t e = l->order[i];
+        uint64_t both = l->taken[l->endA[e]] | l->taken[l->endB[e]];
         uint16_t color = (uint16_t)__builtin_ctzll(~both | (uint64_t)1 << LAST_COLOR);
-        taken[l->endA[e]] |= (uint64_t)1 << color;
-        taken[l->endB[e]] |= (uint64_t)1 << color;
-        group[e] = color;
+        l->taken[l->endA[e]] |= (uint64_t)1 << color;
+        l->taken[l->endB[e]] |= (uint64_t)1 << color;
+        l->group[e] = color;
+    }
+}
+
+// Puts the edges in the order of their groups, those of one group in their own.
+static void Place(Laid* l)
+{
+    int32_t groups = l->count > LAST_COLOR ? l->count : LAST_COLOR + 1;
+    memset(l->starts, 0, sizeof(l->starts));
+    for (int32_t e = 0; e < l->count; ++e)
+    {
+        l->starts[l->group[e] + 1] += 1;
+    }
+    for (int32_t g = 0; g + 1 < groups; ++g)
+    {
+        l->starts[g + 1] = (uint16_t)(l->starts[g + 1] + l->starts[g]);
+    }
+    memcpy(l->oldA, l->endA, (size_t)l->count * sizeof(l->oldA[0]));
+    memcpy(l->oldB, l->endB, (size_t)l->count * sizeof(l->oldB[0]));
+    memcpy(l->oldRest, l->rest, (size_t)l->count * sizeof(l->oldRest[0]));
+    for (int32_t e = 0; e < l->count; ++e)
+    {
+        int32_t at = l->starts[l->group[e]]++;
+        l->endA[at] = l->oldA[e];
+        l->endB[at] = l->oldB[e];
+        l->rest[at] = l->oldRest[e];
     }
 }
 
 void m3LaySoftEdges(m3World* world, int32_t slot, int32_t from, int32_t to, bool solid)
 {
     m3SoftBodies* soft = &world->softBodies;
+    m3StackReset(&world->scratch); // the last step is through with it
+    Laid* l = (Laid*)m3StackAlloc(&world->scratch, (int32_t)sizeof(Laid));
+    if (l == NULL)
+    {
+        return; // unreachable at m3StepScratchBytes; a backstop
+    }
     int32_t first = slot * M3_MAX_SOFTBODY_EDGES + from;
-    const Laid l = {&soft->softEdgeA[first], &soft->softEdgeB[first], &soft->softEdgeRest[first],
-                    to - from};
-    uint16_t group[M3_MAX_SOFTBODY_EDGES];
+    l->endA = &soft->softEdgeA[first];
+    l->endB = &soft->softEdgeB[first];
+    l->rest = &soft->softEdgeRest[first];
+    l->count = to - from;
     if (solid)
     {
-        Color(&l, group);
+        Color(l);
     }
     else
     {
-        Layer(&l, group);
+        Layer(l);
     }
-    uint16_t starts[M3_MAX_SOFTBODY_EDGES + LAST_COLOR + 1] = {0}; // where a group's next goes
-    int32_t groups = l.count > LAST_COLOR ? l.count : LAST_COLOR + 1;
-    for (int32_t e = 0; e < l.count; ++e)
-    {
-        starts[group[e] + 1] += 1;
-    }
-    for (int32_t g = 0; g + 1 < groups; ++g)
-    {
-        starts[g + 1] = (uint16_t)(starts[g + 1] + starts[g]);
-    }
-    uint16_t endA[M3_MAX_SOFTBODY_EDGES];
-    uint16_t endB[M3_MAX_SOFTBODY_EDGES];
-    float rest[M3_MAX_SOFTBODY_EDGES];
-    memcpy(endA, l.endA, (size_t)l.count * sizeof(endA[0]));
-    memcpy(endB, l.endB, (size_t)l.count * sizeof(endB[0]));
-    memcpy(rest, l.rest, (size_t)l.count * sizeof(rest[0]));
-    for (int32_t e = 0; e < l.count; ++e)
-    {
-        int32_t at = starts[group[e]]++;
-        l.endA[at] = endA[e];
-        l.endB[at] = endB[e];
-        l.rest[at] = rest[e];
-    }
+    Place(l);
+    m3StackReset(&world->scratch);
 }
 
 M3_NODISCARD static bool IsHeldEdge(const Sweep* s, int32_t e)

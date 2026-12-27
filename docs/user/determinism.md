@@ -118,9 +118,14 @@ neither:
 Each piece writes only its own slots, so any split on any number of
 threads gives the same bits, and CI compares one worker with four on
 every change. A piece can run the narrow phase, whose deepest call
-keeps under 48 KiB of stack in an optimized build and under 56 KiB in
-one without optimization, so give the threads that run pieces at least
-64 KiB.
+keeps under 56 KiB of stack, so give the threads that run pieces at
+least 64 KiB.
+
+The thread that calls the library needs more: a step takes up to 60 KiB,
+and making or changing a voxel chunk, or an explosion that carves one, up
+to 70 KiB. Give it at least 128 KiB. Emscripten gives a program 64 KiB
+unless `-sSTACK_SIZE` says otherwise, and does not report an overflow in
+a release build. These figures are for x86-64.
 
 A step hands over up to twelve tasks, one after the other: three of the
 search for pairs, the narrow phase, one that writes down where the
