@@ -9,24 +9,94 @@ API, and an entry says what each changed result changes.
 
 ## [1.16.0](https://github.com/Rawframe-Project/maul3d/compare/v1.15.1...v1.16.0) (2026-12-27)
 
+Soft bodies cost much less. Jellies take about a third of the time they took in 1.15,
+cloth and capes a quarter to a half less. Soft bodies under a high `pressure` come to
+rest. And making a voxel chunk no longer writes past a small stack.
 
-### Added
+Results change: **snapshots, journal tapes and replay containers of 1.15 are refused**
+with `m3_errorVersion`, so record them anew.
 
-* **softbody:** soft bodies take up to a third less time ([#700](https://github.com/Rawframe-Project/maul3d/issues/700)) ([c7ff597](https://github.com/Rawframe-Project/maul3d/commit/c7ff597382c7be7c2df0eab9f02bff2058c3b5df))
-* **softbody:** solid soft bodies take up to 47 % less time ([#707](https://github.com/Rawframe-Project/maul3d/issues/707)) ([d8aecec](https://github.com/Rawframe-Project/maul3d/commit/d8aecec1d27962f627b35510c6b592dbbc397133))
+**Build your program again with these headers.** `m3CreateWorld` refuses a def made
+with those of another minor version.
 
+**Check the stack of your threads.** Give the thread that calls the library at least
+128 KiB, and those that run its tasks at least 64. A step takes up to 61 KiB on x86-64,
+about as before. The guide promised less for the tasks than they could take in an optimized build:
+under 48 KiB, where it is under 56. Emscripten gives a program 64 KiB unless
+`-sSTACK_SIZE` says otherwise, which is too little.
+([threads and stacks](https://github.com/Rawframe-Project/maul3d/blob/v1.16.0/docs/user/determinism.md))
 
-### Fixed
+A step in microseconds, 1.15.1 and 1.16.0, 4 substeps, on a Ryzen 9 9950X and on a Mac
+with an M5 Pro:
 
-* **snapshot:** a negative zero in unused geometry is refused ([#701](https://github.com/Rawframe-Project/maul3d/issues/701)) ([f0a3a1c](https://github.com/Rawframe-Project/maul3d/commit/f0a3a1c3b0843108de53ce672fef04f4121e21ae))
-* **snapshot:** a restore refuses what no step leaves behind ([#709](https://github.com/Rawframe-Project/maul3d/issues/709)) ([4478917](https://github.com/Rawframe-Project/maul3d/commit/4478917610caa67ca39fba84dbee32ec8ba5d112))
-* **softbody:** a soft body's box grows with what pushes it ([#704](https://github.com/Rawframe-Project/maul3d/issues/704)) ([c81b32a](https://github.com/Rawframe-Project/maul3d/commit/c81b32a6a31a5662cad50ae79e76ac8a7d03a805))
-* **softbody:** pressed bodies with rigid edges come to rest ([#703](https://github.com/Rawframe-Project/maul3d/issues/703)) ([a8c51cd](https://github.com/Rawframe-Project/maul3d/commit/a8c51cdbd7fe497d0b557ec60027757779ece3c2))
+| | x86, 1 thread | x86, 8 threads | Mac, 1 thread | Mac, 8 threads |
+|---|---|---|---|---|
+| four jellies on crates | 352, 130 | 410, 162 | 338, 101 | 368, 110 |
+| a cloth on 16 anchors | 187, 124 | 207, 146 | 182, 95 | 200, 104 |
+| four ragdolls with capes | 389, 292 | 461, 336 | 352, 224 | 382, 242 |
+| 300 crates and a hanging cloth | 302, 242 | 311, 257 | 290, 207 | 283, 193 |
+| 3,000 crates and a hanging cloth | 2,371, 2,189 | 1,086, 1,036 | 1,900, 1,824 | 805, 712 |
 
+More threads still do not help the soft bodies themselves. Against Jolt's soft bodies, one
+thread on x86 and the same number of substeps, jellies take 1.4 times as long, with less
+stretch and at rest. **Cloth and capes are still behind:** 1.8 times for a cloth that
+hangs, 3 to 5 for cloth and capes that a body holds. They are next.
+([#687](https://github.com/Rawframe-Project/maul3d/issues/687#issuecomment-8129146318))
+
+### Changed results
+
+- **Soft bodies end in other places.** Jellies hold their lengths better than before.
+  Sheets, ropes and capes stretch as they did.
+  ([#700](https://github.com/Rawframe-Project/maul3d/pull/700),
+  [#707](https://github.com/Rawframe-Project/maul3d/pull/707))
+- **Long solids that a body or a pin holds at one end stretch more at 4 substeps:** the
+  edges of a beam of 40 x 3 x 3 by 1.7 % on average, where it was 1.2, and those of a plate
+  of 16 x 2 x 16 by 1.5, where it was 0.7. At 8 substeps they do not.
+  ([#707](https://github.com/Rawframe-Project/maul3d/pull/707),
+  [how far solids stretch](https://github.com/Rawframe-Project/maul3d/blob/v1.16.0/docs/user/soft-bodies.md))
+- **The worst edge of a thin body of tetrahedra that hangs from its corners is further
+  off** at every number of substeps: 14.0, 4.0 and 1.2 % at 2, 4 and 8, where it was 9.1,
+  2.5 and 0.6. ([#707](https://github.com/Rawframe-Project/maul3d/pull/707))
+- **Stiff blocks under `pressure` end at another size.** At a pressure of 2 and a
+  `compliance` of 0 they are some 3 % larger. At 2.5 and more they stop at 2.4 times their
+  volume, and with a `compliance` of 1e-4 a pressure of 5 gives 2.6 times at 2 substeps and
+  3.4 at 4. More substeps or a larger `compliance` bring them closer to what you ask for.
+  ([#703](https://github.com/Rawframe-Project/maul3d/pull/703),
+  [#707](https://github.com/Rawframe-Project/maul3d/pull/707))
 
 ### Changed
 
-* **softbody:** particles that cannot touch are left out sooner ([#695](https://github.com/Rawframe-Project/maul3d/issues/695)) ([0eb28c1](https://github.com/Rawframe-Project/maul3d/commit/0eb28c1b74408c8d43bb1d305b2ebc123be118b7))
+- **Making a soft body takes longer,** once: 0.04 ms for a jelly of 8 x 8 x 8, where it
+  took 0.003, and 0.007 ms for a sheet of 22 x 22, where it took 0.002.
+  ([#700](https://github.com/Rawframe-Project/maul3d/pull/700),
+  [#707](https://github.com/Rawframe-Project/maul3d/pull/707))
+- **Ropes take about 5 % longer** in a step.
+  ([#707](https://github.com/Rawframe-Project/maul3d/pull/707))
+- **A world with room for soft bodies takes 0.12 MiB more.**
+  ([#707](https://github.com/Rawframe-Project/maul3d/pull/707))
+
+### Fixed
+
+- **Making or carving a voxel chunk no longer needs 73 KiB of stack.** It could
+  write over other data, without a word, where a thread has 64 KiB, as a program built with
+  Emscripten has by default. It takes 30 KiB now, and 42 in a build without optimization.
+  ([#709](https://github.com/Rawframe-Project/maul3d/pull/709),
+  [#708](https://github.com/Rawframe-Project/maul3d/issues/708))
+- **A stiff soft body under a high `pressure` comes to rest.** A block under a
+  pressure of 3 tore about at 29 m/s, alone in an empty world, and turned faster and faster. A turn
+  you give it stays.
+  ([#703](https://github.com/Rawframe-Project/maul3d/pull/703),
+  [#698](https://github.com/Rawframe-Project/maul3d/issues/698))
+- **A soft body that is pushed into a third one meets it in the same substep** if the
+  third one was made after the one that pushes, and one substep later if before.
+  ([#704](https://github.com/Rawframe-Project/maul3d/pull/704),
+  [#696](https://github.com/Rawframe-Project/maul3d/issues/696))
+- **A forged snapshot or tape can no longer bring in what no world holds:** impulses that
+  a joint of its type does not have, values past a contact's points, and a negative zero in
+  a field that is not used.
+  ([#709](https://github.com/Rawframe-Project/maul3d/pull/709),
+  [#702](https://github.com/Rawframe-Project/maul3d/issues/702),
+  [#701](https://github.com/Rawframe-Project/maul3d/pull/701))
 
 ## [1.15.1](https://github.com/Rawframe-Project/maul3d/compare/v1.15.0...v1.15.1) (2026-12-27)
 
