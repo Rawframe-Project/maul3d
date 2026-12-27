@@ -187,7 +187,8 @@ M3_NODISCARD static bool AreApart(const Box* a, const Box* b, double reach)
 
 // Particle pairs between different lattices. Self-collision stays out
 // on purpose: a box lattice's structure rods hold it apart at these
-// scales.
+// scales. Each pair meets once a substep, the lower slot first, so a push goes on
+// in the substep only to a pair that is still to come.
 void m3SoftSoftContacts(m3World* world, const m3SoftStep* step)
 {
     m3SoftBodies* sb = &world->softBodies;
