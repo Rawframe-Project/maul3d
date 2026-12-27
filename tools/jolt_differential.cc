@@ -397,10 +397,15 @@ class SpinPool
     void Start(m3TaskFunction* fn, int32_t count, int32_t grain, void* context)
     {
         int32_t most = (count + grain - 1) / grain;
+        // Closes the last task before the new one is written. A worker that comes
+        // late from that one would else read the new count of ranges beside the
+        // old state, take a range too early, and count it as done twice. Who reads
+        // the new count reads the closed state after it.
+        state_.store((generation_ << 32) | 0x7FFFFFFF, std::memory_order_relaxed);
         fn_.store(fn, std::memory_order_relaxed);
         context_.store(context, std::memory_order_relaxed);
         count_.store(count, std::memory_order_relaxed);
-        ranges_.store(std::min<int32_t>(most, 4 * threads_), std::memory_order_relaxed);
+        ranges_.store(std::min<int32_t>(most, 4 * threads_), std::memory_order_release);
         done_.store(0, std::memory_order_relaxed);
         generation_ = (state_.load(std::memory_order_relaxed) >> 32) + 1;
         state_.store(generation_ << 32, std::memory_order_release);
@@ -431,7 +436,7 @@ class SpinPool
         for (;;)
         {
             uint64_t state = state_.load(std::memory_order_acquire);
-            int32_t ranges = ranges_.load(std::memory_order_relaxed);
+            int32_t ranges = ranges_.load(std::memory_order_acquire);
             int32_t index = (int32_t)(uint32_t)state;
             if ((state >> 32) != generation || index >= ranges)
             {
