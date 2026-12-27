@@ -119,6 +119,10 @@ crate has the crate's own weight in it, as before 1.15.0, and not the jelly's.
 An anchored particle is where its body is. What the constraints would
 move it by, they move the body by, as much as its mass and inertia allow
 there, and so does another soft body that touches it or is joined to it.
+One constraint turns a body by a tenth of a radian at most, and the next ones go
+on from there: a ball of a few grams that carries a heavy block by a particle
+far from its middle would whirl round otherwise. How fast a body may spin at all
+is the world's `maximumAngularSpeed`, 800 rad/s unless you set it lower.
 Two particles that are joined do not collide with each other.
 
 Every loop runs in a fixed order, so a soft body is as deterministic as a

@@ -134,6 +134,31 @@ static void TestAHungBlockDoesNotTurn(void)
     m3DestroyWorld(block.world);
 }
 
+// Hung by two particles on a ball of 4 g that nothing holds, 0.4 m off its middle. It
+// takes little to whirl such a ball round.
+static void TestABlockRestsOnALightBall(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    def.gravity = (m3Vec3){0.0f, 0.0f, 0.0f};
+    Block block;
+    MakeBlock(&block, NewWorld(&def), 1.5f, 1.0e-3f, 0);
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.type = m3_dynamicBody;
+    bd.position = (m3Pos3){0.4, 1.7, 0.4};
+    m3BodyId ball = NewBody(block.world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3Sphere round = {{0.0f, 0.0f, 0.0f}, 0.1f};
+    NewSphereShape(block.world, ball, &sd, &round);
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        CHECK(m3SoftBody_AnchorParticle(block.world, block.id, 20 + 4 * i, ball) == m3_success,
+              "the block hangs on the ball");
+    }
+    Run(&block, 600);
+    CHECK(block.speed < 0.02, "a block hung on a light ball comes to rest");
+    m3DestroyWorld(block.world);
+}
+
 // The turn that is a body's own stays: one that a blast at its corner
 // has turned goes on turning.
 static void TestATurnOfItsOwnStays(void)
@@ -209,6 +234,7 @@ int main(void)
 {
     TestAFreeBlockDoesNotTurn();
     TestAHungBlockDoesNotTurn();
+    TestABlockRestsOnALightBall();
     TestATurnOfItsOwnStays();
     TestALimitHoldsAPressedBlock();
     TestABlockRestsOnAFloor();

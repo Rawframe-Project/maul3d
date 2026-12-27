@@ -146,12 +146,19 @@ static int32_t LeadsOf(const m3SoftHolds* holds, const m3SoftRow* row,
     return count;
 }
 
-// How far a push of one meets the row.
+// The most one push of a row turns a body, in radians. The row takes the body to go
+// straight on as it begins to turn, so a push that would whirl a light body round by a
+// particle far from its middle throws that particle somewhere else, and the next push
+// throws it further. What is left of the row is met by those that follow.
+static const float k_mostTurn = 0.1f;
+
+// How far a push of one meets the row, and the most it turns any of the bodies.
 static float GivesBy(const m3World* world, int32_t slot, const m3SoftHolds* holds,
-                     const m3SoftRow* row, const int32_t* leads, int32_t leadCount)
+                     const m3SoftRow* row, const int32_t* leads, int32_t leadCount, float* turns)
 {
     const float* invMass = &world->softBodies.softInvMass[slot * M3_MAX_SOFTBODY_PARTICLES];
     float gives = 0.0f;
+    *turns = 0.0f;
     for (int32_t i = 0; i < row->count; ++i)
     {
         int32_t p = row->particles[i];
@@ -163,8 +170,10 @@ static float GivesBy(const m3World* world, int32_t slot, const m3SoftHolds* hold
         Pull pull;
         if (Gather(holds, row, leads[k], &pull) && pull.lead->moves)
         {
+            m3Vec3 turn = m3MulMV3(pull.lead->invInertia, pull.about);
             gives += world->bodies.invMass[pull.lead->body] * m3Dot3(pull.along, pull.along) +
-                     m3Dot3(pull.about, m3MulMV3(pull.lead->invInertia, pull.about));
+                     m3Dot3(pull.about, turn);
+            *turns = m3MaxF(*turns, m3Length3(turn));
         }
     }
     return gives;
@@ -194,13 +203,16 @@ void m3SolveHeldRow(m3World* world, const m3SoftStep* step, int32_t slot, m3Soft
 {
     int32_t leads[M3_MAX_SOFTBODY_ANCHORS];
     int32_t leadCount = LeadsOf(holds, row, leads);
-    float gives = GivesBy(world, slot, holds, row, leads, leadCount);
+    float turns;
+    float gives = GivesBy(world, slot, holds, row, leads, leadCount, &turns);
     if (!(gives > 1.0e-9f))
     {
         return;
     }
     float given = row->total != NULL ? *row->total : 0.0f;
     float push = (-row->error - row->compliance * given) / (gives + row->compliance);
+    float turn = turns * m3AbsF(push);
+    push = turn > k_mostTurn ? push * (k_mostTurn / turn) : push;
     if (row->total != NULL)
     {
         *row->total += push;
