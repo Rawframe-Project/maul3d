@@ -108,7 +108,7 @@ static void TestWarmStartCarry(void)
     NewSphereShape(world, ball, &sd, &sphere);
 
     m3OldContacts old = {NULL, NULL, 0, NULL};
-    CHECK(m3UpdatePairs(w), "the pairs are found");
+    CHECK(m3UpdatePairs(w, 1.0f / 60.0f), "the pairs are found");
     CHECK(m3UpdateContacts(w, &old, 1.0f / 60.0f) == m3_success, "first contact build");
     CHECK(w->contacts.pairCount == 1 && w->contacts.manifolds[0].pointCount == 1,
           "one plane contact");
@@ -123,7 +123,7 @@ static void TestWarmStartCarry(void)
     old = (m3OldContacts){stashKeys, stashManifolds, stashCount, NULL};
     memcpy(stashKeys, w->contacts.pairKeys, (size_t)stashCount * sizeof(uint64_t));
     memcpy(stashManifolds, w->contacts.manifolds, (size_t)stashCount * sizeof(m3Manifold));
-    CHECK(m3UpdatePairs(w), "the pairs are found");
+    CHECK(m3UpdatePairs(w, 1.0f / 60.0f), "the pairs are found");
     CHECK(m3UpdateContacts(w, &old, 1.0f / 60.0f) == m3_success, "rebuild");
     CHECK(NearF(w->contacts.manifolds[0].points[0].normalImpulse, 3.5f, 1.0e-6f),
           "the warm-start impulse carries by feature id");
@@ -137,7 +137,7 @@ static void TestWarmStartCarry(void)
     old.count = stashCount;
     memcpy(stashKeys, w->contacts.pairKeys, (size_t)stashCount * sizeof(uint64_t));
     memcpy(stashManifolds, w->contacts.manifolds, (size_t)stashCount * sizeof(m3Manifold));
-    CHECK(m3UpdatePairs(w), "the pairs are found");
+    CHECK(m3UpdatePairs(w, 1.0f / 60.0f), "the pairs are found");
     CHECK(m3UpdateContacts(w, &old, 1.0f / 60.0f) == m3_success, "rebuild after separation");
     int32_t contacts = 0;
     for (int32_t i = 0; i < w->contacts.pairCount; ++i)
@@ -404,7 +404,7 @@ static m3Manifold CollideBoxes(const BoxPose* pose)
     m3HullData b;
     m3VoxelBoundsHull(m3Neg3(pose->halfA), pose->halfA, &a);
     m3VoxelBoundsHull(m3Neg3(pose->halfB), pose->halfB, &b);
-    return m3CollideHulls(&a, &b, pose->q, pose->p);
+    return m3CollideHulls(&a, &b, pose->q, pose->p, M3_SPECULATIVE_DISTANCE);
 }
 
 // Boxes that lie flat on a wide one, each turned so that two long edges are
@@ -526,7 +526,8 @@ static void TestAskewBeamsCross(void)
         }
         m3Quat back = {-turns[1].x, -turns[1].y, -turns[1].z, turns[1].w};
         m3Quat q = m3NormalizeQuat(m3MulQuat(m3MulQuat(turns[0], pose->q), back));
-        m3Manifold m = m3CollideHulls(&hulls[0], &hulls[1], q, m3RotateVec3(turns[0], pose->p));
+        m3Manifold m = m3CollideHulls(&hulls[0], &hulls[1], q, m3RotateVec3(turns[0], pose->p),
+                                      M3_SPECULATIVE_DISTANCE);
         float deepest = 0.0f;
         for (int32_t k = 0; k < m.pointCount; ++k)
         {

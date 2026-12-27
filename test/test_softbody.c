@@ -297,14 +297,15 @@ static void TestJellySeesaw(void)
     m3SoftBodyId jelly = NewSoftBody(world, &sb);
     CHECK(m3SoftBody_IsValid(world, jelly), "the jelly creates");
 
+    // How far it tips on the way: once the jelly has slid off, nothing holds the
+    // plank, and where it swings to after that is not the jelly's doing.
+    float tip = 0.0f;
     for (int32_t i = 0; i < 240; ++i)
     {
         (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        tip = fminf(tip, m3Body_GetRotation(world, plank).z);
     }
-    m3Vec3 w = m3Body_GetAngularVelocity(world, plank);
-    m3Quat q = m3Body_GetRotation(world, plank);
-    (void)w;
-    CHECK(q.z < -0.02f, "the plank tips under the jelly");
+    CHECK(tip < -0.3f, "the plank tips under the jelly down to the ground");
     m3Pos3 jp = m3SoftBody_GetParticlePosition(world, jelly, 0);
     CHECK(isfinite(jp.x) && isfinite(jp.y), "the jelly stays finite on the ride");
     m3DestroyWorld(world);

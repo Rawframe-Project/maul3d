@@ -159,9 +159,10 @@ A draw changes nothing in the world.
 - `m3World_GetCounters` gives a census: bodies, shapes, joints,
   contacts, characters, vehicles, soft bodies, voxel chunks, shared
   hulls and meshes, awake bodies, the last step's islands and solver
-  colours, the broad-phase tree's height, the blocks the world took
-  from its allocator and gave back, and the counts of misuse, refused
-  voxel edits, dropped carves, dropped pairs and retaken pushes.
+  colours (a joint that breaks in a step still ties its bodies in that
+  step's islands), the broad-phase tree's height, the blocks the world
+  took from its allocator and gave back, and the counts of misuse,
+  refused voxel edits, dropped carves, dropped pairs and retaken pushes.
 - `m3World_GetMemoryUsage` gives the world's persistent bytes, its
   shared content and its step scratch with the scratch's high-water
   mark.
@@ -172,8 +173,11 @@ A draw changes nothing in the world.
 - `m3Body_GetContactData` and `m3Shape_GetContactData` answer "what
   touches me": each touching contact in a fixed order, with its world
   points, separations and the last step's normal impulses. Shapes up to
-  2 cm apart have one too, with a separation above zero. If they were
-  about to meet in the last step, its normal is the one they meet with.
+  2 cm apart have one too, with a separation above zero, and so do two
+  hulls, or a hull and a plane, up to 25 cm apart when the step began, if
+  they were on the way to meet before it ended. The normal is then the
+  one they meet with. Where a third body turns one of them away in that
+  same step the contact is there all the same, and ends in the next.
   A pair of shapes has one entry. With a mesh, a height field or a voxel
   chunk it can touch in several directions, as a ball in a groove does;
   then the entry is the direction that pushed most.

@@ -16,6 +16,7 @@
 
 #include "contact_kernel.h"
 
+#include "fpenv.h"
 #include "lanes.h"
 #include "simd.h"
 #include "world_internal.h"
@@ -303,47 +304,113 @@ static Drift GatherDrift(const m3ContactPlan* plan, const m3ContactBlock* b)
     return d;
 }
 
-// The normal rows of contact_solver.c. The scalar row picks the target,
-// mass scale and leak by branch; here all are computed and selected.
+// What one normal row of a pass aims at.
+typedef struct Aim
+{
+    m3f8 target;
+    m3f8 scale;
+    m3f8 leak;
+} Aim;
+
+// TakeAim of contact_solver.c. The scalar row picks the target, mass scale and
+// leak by branch; here all are computed and selected.
+static inline Aim TakeAim(const m3World* world, const m3ContactPlan* plan, const m3ContactBlock* b,
+                          const m3LanePoint* pt, Drift d, m3LaneV3 rA, m3LaneV3 rB, m3LaneV3 n,
+                          bool soft)
+{
+    m3f8 zero = m3F8Zero();
+    m3f8 one = m3F8Set1(1.0f);
+    m3LaneV3 turnedA = m3LaneRotate(d.qA, rA);
+    m3LaneV3 turnedB = m3LaneRotate(d.qB, rB);
+    m3f8 s = m3F8Add(m3F8Load(pt->baseSeparation),
+                     m3LaneDot3(m3LaneAdd3(d.drift, m3LaneSub3(turnedB, turnedA)), n));
+    m3f8 apart = m3F8GT(s, zero);
+    m3f8 target = m3F8Mul(s, m3F8Set1(plan->invH));
+    if (!soft)
+    {
+        return (Aim){m3F8Select(apart, target, zero), one, zero};
+    }
+    m3f8 push = m3F8Max(m3F8Mul(m3F8Load(b->biasRate), s), m3F8Set1(-world->contactPushMaxSpeed));
+    return (Aim){m3F8Select(apart, target, push), m3F8Select(apart, one, m3F8Load(b->massScale)),
+                 m3F8Select(apart, zero, m3F8Load(b->impulseScale))};
+}
+
+// PressTogether of contact_solver.c, in the lanes whose contact lands.
+static M3_NOINLINE void PressTogether(const m3World* world, const m3ContactPlan* plan, Pair* p,
+                                      m3ContactBlock* b, const Drift* drift, bool soft)
+{
+    Drift d = *drift;
+    m3f8 zero = m3F8Zero();
+    m3f8 target = zero;
+    m3f8 scale = zero;
+    m3f8 leak = zero;
+    m3f8 least = m3F8Set1(HUGE_VALF);
+    m3f8 presses = m3F8GT(m3F8Load(b->pressMass), zero);
+    m3LaneV3 n = m3LaneLoadV3(b->normal);
+    for (int32_t k = 0; k < b->pointCount; ++k)
+    {
+        const m3LanePoint* pt = &b->points[k];
+        m3f8 active = m3F8Load(pt->active);
+        m3f8 old = m3F8Load(pt->normalImpulse);
+        m3LaneV3 atA = m3LaneLoadV3(pt->rA);
+        m3LaneV3 atB = m3LaneLoadV3(pt->rB);
+        Aim aim = TakeAim(world, plan, b, pt, d, atA, atB, n, soft);
+        target = m3F8Select(active, m3F8Add(target, aim.target), target);
+        scale = m3F8Select(active, m3F8Add(scale, aim.scale), scale);
+        leak = m3F8Select(active, m3F8Add(leak, m3F8Mul(aim.leak, old)), leak);
+        least = m3F8Select(active, m3F8Min(least, old), least);
+        m3f8 vn = m3LaneDot3(RelativeVelocity(p, atA, atB), n);
+        m3f8 closes = m3F8LT(m3F8Add(vn, aim.target), zero);
+        m3f8 joins = m3F8Select(m3F8GT(old, zero), AllLanes(), closes);
+        presses = m3F8Select(active, m3F8And(presses, joins), presses);
+    }
+    m3f8 mass = m3F8Load(b->pressMass);
+    m3f8 share = m3F8Load(b->share);
+    m3LaneV3 rA = m3LaneLoadV3(b->originA);
+    m3LaneV3 rB = m3LaneLoadV3(b->originB);
+    m3f8 closing = m3F8Add(m3LaneDot3(RelativeVelocity(p, rA, rB), n), m3F8Mul(target, share));
+    m3f8 all = m3F8Sub(m3F8Mul(m3F8Mul(m3F8Neg(mass), m3F8Mul(scale, share)), closing), leak);
+    m3f8 each = m3F8Max(m3F8Mul(all, share), m3F8Neg(least));
+    m3f8 sum = zero;
+    for (int32_t k = 0; k < b->pointCount; ++k)
+    {
+        m3LanePoint* pt = &b->points[k];
+        m3f8 pushed = m3F8And(presses, m3F8Load(pt->active));
+        m3f8 old = m3F8Load(pt->normalImpulse);
+        m3F8Store(pt->normalImpulse, m3F8Select(pushed, m3F8Add(old, each), old));
+        sum = m3F8Select(pushed, m3F8Add(sum, each), sum);
+    }
+    Push(p, m3LaneScale3(sum, n), rA, rB, presses);
+}
+
+// The normal rows of contact_solver.c.
 static Budget NormalRows(const m3World* world, const m3ContactPlan* plan, Pair* p,
                          m3ContactBlock* b, bool soft)
 {
-    Budget budget = {m3F8Zero(), m3F8Zero()};
     Drift d = GatherDrift(plan, b);
+    if (b->lands)
+    {
+        // Copies: what a call sees by its address stays out of the registers.
+        Pair pushed = *p;
+        Drift gone = d;
+        PressTogether(world, plan, &pushed, b, &gone, soft);
+        *p = pushed;
+    }
+    Budget budget = {m3F8Zero(), m3F8Zero()};
     m3LaneV3 n = m3LaneLoadV3(b->normal);
     m3f8 zero = m3F8Zero();
-    m3f8 one = m3F8Set1(1.0f);
     for (int32_t k = 0; k < b->pointCount; ++k)
     {
         m3LanePoint* pt = &b->points[k];
         m3f8 active = m3F8Load(pt->active);
         m3LaneV3 rA = m3LaneLoadV3(pt->rA);
         m3LaneV3 rB = m3LaneLoadV3(pt->rB);
-        m3LaneV3 turnedA = m3LaneRotate(d.qA, rA);
-        m3LaneV3 turnedB = m3LaneRotate(d.qB, rB);
-        m3f8 s = m3F8Add(m3F8Load(pt->baseSeparation),
-                         m3LaneDot3(m3LaneAdd3(d.drift, m3LaneSub3(turnedB, turnedA)), n));
-        m3f8 apart = m3F8GT(s, zero);
-        m3f8 target = m3F8Mul(s, m3F8Set1(plan->invH));
-        m3f8 scale = one;
-        m3f8 leak = zero;
-        if (soft)
-        {
-            m3f8 push =
-                m3F8Max(m3F8Mul(m3F8Load(b->biasRate), s), m3F8Set1(-world->contactPushMaxSpeed));
-            target = m3F8Select(apart, target, push);
-            scale = m3F8Select(apart, one, m3F8Load(b->massScale));
-            leak = m3F8Select(apart, zero, m3F8Load(b->impulseScale));
-        }
-        else
-        {
-            target = m3F8Select(apart, target, zero);
-        }
+        Aim aim = TakeAim(world, plan, b, pt, d, rA, rB, n, soft);
         m3f8 vn = m3LaneDot3(RelativeVelocity(p, rA, rB), n);
         m3f8 old = m3F8Load(pt->normalImpulse);
-        m3f8 change =
-            m3F8Sub(m3F8Mul(m3F8Mul(m3F8Neg(m3F8Load(pt->normalMass)), scale), m3F8Add(vn, target)),
-                    m3F8Mul(leak, old));
+        m3f8 change = m3F8Sub(
+            m3F8Mul(m3F8Mul(m3F8Neg(m3F8Load(pt->normalMass)), aim.scale), m3F8Add(vn, aim.target)),
+            m3F8Mul(aim.leak, old));
         m3f8 next = m3F8Select(active, m3F8Max(m3F8Add(old, change), zero), old);
         m3F8Store(pt->normalImpulse, next);
         m3f8 total = m3F8Load(pt->totalNormalImpulse);
@@ -485,6 +552,9 @@ void m3PackContactLane(const m3World* world, m3ContactBlock* block, int32_t lane
     block->frictionImpulse1[lane] = c->frictionImpulse1;
     block->frictionImpulse2[lane] = c->frictionImpulse2;
     block->twistMass[lane] = c->twistMass;
+    block->pressMass[lane] = c->pressMass;
+    block->share[lane] = c->share;
+    block->lands = block->lands || c->pressMass > 0.0f;
     block->twistImpulse[lane] = c->twistImpulse;
     block->tangentVelocity1[lane] = c->tangentVelocity1;
     block->tangentVelocity2[lane] = c->tangentVelocity2;

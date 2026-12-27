@@ -10,12 +10,13 @@ broad_phase: further key_sort pair_search parallel shape_bounds shape_state tree
 character: body broad_phase fpenv journal misuse mover query raycast shape solver_math world_internal
 contact_ahead: contact_constraint contact_surface further manifold narrowphase pair_motion world_internal
 contact_constraint: solver_math world_internal
-contact_kernel: contact_constraint lanes simd world_internal
+contact_kernel: contact_constraint fpenv lanes simd world_internal
+contact_meet: manifold narrowphase pair_motion shape_state world_internal
 contact_prepare: contact_ahead contact_seams contact_solver contact_surface further manifold parallel solver_math world_internal
 contact_seams: contact_constraint contact_surface further manifold narrowphase parallel shape_state world_internal
 contact_surface: raycast world_internal
 contact_solver: contact_constraint contact_kernel further parallel solver_math world_internal
-contact_update: allocator further kept_contact narrowphase parallel world_internal
+contact_update: allocator contact_meet further kept_contact narrowphase parallel world_internal
 continuous: contact_constraint distance further manifold pair_search parallel query raycast shape_state world_internal
 core:
 cpu:

@@ -131,7 +131,7 @@ static m3Vec3 PointVelocity(const m3World* world, int32_t body, m3Vec3 arm)
 
 // The inverse mass a row along dir through the arms meets; zero for a
 // row that cannot move.
-static float RowMass(const m3ContactConstraint* c, m3Vec3 rA, m3Vec3 rB, m3Vec3 dir)
+static inline float RowMass(const m3ContactConstraint* c, m3Vec3 rA, m3Vec3 rB, m3Vec3 dir)
 {
     m3Vec3 turnA = m3Cross3(rA, dir);
     m3Vec3 turnB = m3Cross3(rB, dir);
@@ -189,7 +189,23 @@ static void InvertPair(float k11, float k22, float k12, m3ContactConstraint* c)
     c->frictionK12 = r[2];
 }
 
-// The rows at the manifold's center: the tangent pair, inverted once,
+// Whether a contact of several points lands in this step: none of them pushed
+// in the last one, and all close in. Boxes that stand side by side touch
+// without a push for as long as they stand, and do not.
+M3_NODISCARD static bool Lands(const m3ContactConstraint* c)
+{
+    static const float k_landing = 0.05f; // m/s
+    bool lands = c->pointCount > 1;
+    for (int32_t k = 0; k < c->pointCount; ++k)
+    {
+        const m3ConstraintPoint* cp = &c->points[k];
+        lands = lands && !(cp->normalImpulse > 0.0f) && cp->relativeVelocity < -k_landing;
+    }
+    return lands;
+}
+
+// The rows at the manifold's center: the row that all points of a contact that
+// lands share; the tangent pair, inverted once,
 // whose warm impulse comes from the manifold's world-frame store so a
 // new tangent basis cannot scramble it; the twist row about the normal
 // with each point's lever arm for its budget; and the rolling row.
@@ -205,6 +221,8 @@ static void PrepareCenterRows(m3ContactConstraint* c, const m3Manifold* manifold
     float share = 1.0f / (float)c->pointCount;
     c->originA = m3MulSV3(share, sumA);
     c->originB = m3MulSV3(share, sumB);
+    c->share = share;
+    c->pressMass = Lands(c) ? RowMass(c, c->originA, c->originB, c->normal) : 0.0f;
     for (int32_t k = 0; k < c->pointCount; ++k)
     {
         c->points[k].leverArm = m3Length3(m3Sub3(c->points[k].rA, c->originA));

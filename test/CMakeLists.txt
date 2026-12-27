@@ -115,6 +115,7 @@ maul_add_test(core WHITEBOX)
 maul_add_test(world WHITEBOX)
 maul_add_test(contacts WHITEBOX)
 maul_add_test(hullsat WHITEBOX)
+maul_add_test(landing WHITEBOX)
 maul_add_test(kept_contact WHITEBOX)
 # Its columns stand for a minute, and for five seconds under the sanitizers,
 # where the minute takes some of them.

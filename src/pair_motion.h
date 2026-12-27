@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Sirac Ozmen
 //
 // How the two bodies of a pair go on in the step, and when one of their
-// contacts is met on the way (contact_ahead.c).
+// contacts is met on the way (contact_ahead.c, contact_meet.c).
 
 #ifndef MAUL3D_SRC_PAIR_MOTION_H
 #define MAUL3D_SRC_PAIR_MOTION_H
@@ -51,8 +51,8 @@ static inline m3Vec3 m3GoneAfter(const m3Motion* m, float t)
     return m3Add3(m->gone, m3MulSV3(t - m->since, m->v));
 }
 
-// Puts a body where it is after a time, turned about its center of mass.
-static inline void m3MoveBodyTo(m3World* world, const m3Motion* m, float t)
+// Where a body is after a time, turned about its center of mass.
+static inline m3Transform m3PoseAfter(const m3World* world, const m3Motion* m, float t)
 {
     m3Vec3 center = world->bodies.localCenters[m->body];
     m3Quat q = m3IntegrateRotation(m->start.q, m3MulSV3(t, m->w));
@@ -63,7 +63,12 @@ static inline void m3MoveBodyTo(m3World* world, const m3Motion* m, float t)
                        m->start.p.y + (double)(from.y - to.y) + (double)gone.y,
                        m->start.p.z + (double)(from.z - to.z) + (double)gone.z},
                       q};
-    world->bodies.transforms[m->body] = xf;
+    return xf;
+}
+
+static inline void m3MoveBodyTo(m3World* world, const m3Motion* m, float t)
+{
+    world->bodies.transforms[m->body] = m3PoseAfter(world, m, t);
 }
 
 // How fast a point of a contact goes: B's against A's.

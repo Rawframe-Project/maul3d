@@ -53,6 +53,8 @@ typedef struct m3ContactConstraint
     float frictionImpulse1;
     float frictionImpulse2;
     float twistMass;
+    float pressMass; // of the row its points share while it lands, else zero
+    float share;     // one part in the number of its points
     float twistImpulse;
     float tangentVelocity1; // conveyor target along t1 and t2
     float tangentVelocity2;

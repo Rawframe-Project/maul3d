@@ -11,10 +11,14 @@
 #include "water.h"
 #include "world_internal.h"
 
-// Awake dynamic and kinematic bodies in ascending slot order; kinematic
-// targets become the velocities that land them this step. Returns the
+// Gives each kinematic body with a target the velocities that land it there in
+// this step, and spends the target. Before the contacts are found, which look
+// ahead by the velocities.
+void m3TurnTargets(m3World* world, float dt);
+
+// Awake dynamic and kinematic bodies in ascending slot order. Returns the
 // count.
-int32_t m3BuildMovers(m3World* world, int32_t* movers, float dt);
+int32_t m3BuildMovers(const m3World* world, int32_t* movers);
 
 // The passes over the movers from begin to end. A mover reads and writes only
 // what is its own, so the ranges of a pass run in any order on any thread.

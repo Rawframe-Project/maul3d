@@ -11,6 +11,7 @@
 #include "contact_update.h"
 
 #include "allocator.h"
+#include "contact_meet.h"
 #include "further.h"
 #include "kept_contact.h"
 #include "narrowphase.h"
@@ -147,11 +148,14 @@ static void CarryWays(const Ways* now, const Ways* old)
     }
 }
 
-// A pair's manifolds from its shapes' poses, with what the old ones pushed.
-static m3Manifold Rebuild(m3World* world, int32_t shapeA, int32_t shapeB, const Ways* old,
+// A pair's manifolds from its shapes' poses and what they meet within the step,
+// with what the old ones pushed.
+static m3Manifold Rebuild(m3World* world, int32_t shapeA, int32_t shapeB, const Ways* old, float dt,
                           m3FurtherList* further)
 {
-    m3Manifold fresh = m3CollidePair(world, shapeA, shapeB, further);
+    m3Manifold fresh = m3MayComeFar(world, shapeA, shapeB, dt)
+                           ? m3CollideOnTheWay(world, shapeA, shapeB, dt, further)
+                           : m3CollidePair(world, shapeA, shapeB, further);
     if (fresh.pointCount > 0)
     {
         Ways now;
@@ -171,7 +175,7 @@ static m3Manifold Rebuild(m3World* world, int32_t shapeA, int32_t shapeB, const 
 // but not its normal takes the normal of a new test, as long as that has the
 // same face. The test it now goes on from is written to test, which holds the
 // last one.
-static m3Manifold Renew(m3World* world, int32_t shapeA, int32_t shapeB, const Ways* old,
+static m3Manifold Renew(m3World* world, int32_t shapeA, int32_t shapeB, const Ways* old, float dt,
                         m3FullTest* test)
 {
     m3Manifold kept;
@@ -180,7 +184,7 @@ static m3Manifold Renew(m3World* world, int32_t shapeA, int32_t shapeB, const Wa
     {
         return kept;
     }
-    m3Manifold fresh = Rebuild(world, shapeA, shapeB, old, NULL);
+    m3Manifold fresh = Rebuild(world, shapeA, shapeB, old, dt, NULL);
     if (goesOn && m3HasArea(&fresh) && m3Dot3(fresh.normal, old->way[0]->normal) > k_sameWay)
     {
         m3Manifold last = *old->way[0];
@@ -267,7 +271,7 @@ M3_NODISCARD static bool SameBytes(const void* a, const void* b, size_t size)
 M3_NODISCARD static bool KeptAsRenewed(m3World* world, int32_t shapeA, int32_t shapeB,
                                        const Ways* kept, m3FullTest test)
 {
-    m3Manifold renewed = Renew(world, shapeA, shapeB, kept, &test);
+    m3Manifold renewed = Renew(world, shapeA, shapeB, kept, 0.0f, &test);
     return SameBytes(&renewed, kept->way[0], sizeof(renewed));
 }
 
@@ -277,7 +281,7 @@ M3_NODISCARD static bool KeptAsRebuilt(m3World* world, int32_t shapeA, int32_t s
     m3Manifold room[M3_MAX_FURTHER];
     // Both are at rest, so the reach has nothing of the step in it.
     m3FurtherList further = {room, 0, M3_FURTHER_REACH};
-    m3Manifold rebuilt = Rebuild(world, shapeA, shapeB, kept, &further);
+    m3Manifold rebuilt = Rebuild(world, shapeA, shapeB, kept, 0.0f, &further);
     bool same =
         SameBytes(&rebuilt, kept->way[0], sizeof(rebuilt)) && further.count == kept->count - 1;
     for (int32_t w = 1; w < kept->count && same; ++w)
@@ -329,7 +333,7 @@ static void UpdateOnly(const PairPass* pass, int32_t pair, uint64_t key, int32_t
         last = *previous.way[0];
         previous.way[0] = &last;
     }
-    world->contacts.manifolds[pair] = Renew(world, shapeA, shapeB, &previous, test);
+    world->contacts.manifolds[pair] = Renew(world, shapeA, shapeB, &previous, pass->dt, test);
 }
 
 // One pair in a world with ground in many pieces. A sensor only asks whether
@@ -373,7 +377,8 @@ static void UpdatePair(const PairPass* pass, int32_t pair, uint64_t key, int32_t
             last = *previous.way[0];
             previous.way[0] = &last;
         }
-        world->contacts.manifolds[pair] = Rebuild(world, shapeA, shapeB, &previous, &further);
+        world->contacts.manifolds[pair] =
+            Rebuild(world, shapeA, shapeB, &previous, pass->dt, &further);
     }
     pass->foundCounts[pair] = (uint8_t)further.count;
 }

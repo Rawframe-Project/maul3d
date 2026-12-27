@@ -186,13 +186,25 @@ bool m3KeepContact(const m3World* world, int32_t shapeA, int32_t shapeB, const m
     return true;
 }
 
+// Whether a contact holds a pair that only meets on its way (contact_meet.c):
+// it moves too far to keep that.
+M3_NODISCARD static bool MeetsFurtherOff(const m3Manifold* found)
+{
+    float furthest = 0.0f;
+    for (int32_t k = 0; k < found->pointCount; ++k)
+    {
+        furthest = m3MaxF(furthest, found->points[k].separation);
+    }
+    return furthest > M3_SPECULATIVE_DISTANCE;
+}
+
 m3FullTest m3RecordFullTest(const m3World* world, int32_t shapeA, int32_t shapeB,
                             const m3Manifold* found)
 {
     m3FullTest test;
     memset(&test, 0, sizeof(test));
     if (!m3MayKeep(world->shapes.shapeType, world->shapes.shapeSensor, shapeA, shapeB) ||
-        !m3HasArea(found))
+        !m3HasArea(found) || MeetsFurtherOff(found))
     {
         return test;
     }

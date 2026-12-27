@@ -90,7 +90,7 @@ static m3Manifold CollideBounds(const VoxelOther* other, m3Vec3 lo, m3Vec3 hi)
     {
         return m3CollideSegmentHull(&hull, other->s1, other->s2, other->radius);
     }
-    return m3CollideHulls(&hull, other->hull, other->q, other->p);
+    return m3CollideHulls(&hull, other->hull, other->q, other->p, M3_SPECULATIVE_DISTANCE);
 }
 
 // The faces of a chunk where the chunk welded to it does not hold a shape

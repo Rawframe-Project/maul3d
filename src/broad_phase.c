@@ -645,7 +645,7 @@ bool m3StandingLeavesHold(const m3World* world)
     return hold;
 }
 
-bool m3UpdatePairs(m3World* world)
+bool m3UpdatePairs(m3World* world, float dt)
 {
     // Once a step, not after every move: a full walk per insert would
     // make large debug scenes quadratic.
@@ -676,7 +676,7 @@ bool m3UpdatePairs(m3World* world)
     world->contacts.pairCount = 0;
     world->contacts.pairsHeaped = 0;
     m3PairScan scan;
-    if (spare == NULL || !m3BeginPairScan(world, &scan))
+    if (spare == NULL || !m3BeginPairScan(world, dt, &scan))
     {
         return false;
     }

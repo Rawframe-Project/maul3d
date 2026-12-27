@@ -179,8 +179,8 @@ static float LeastHeight(const PosedHull* ref, int32_t face, const PosedHull* ot
 }
 
 // The face of ref whose plane the other hull lies farthest above. A face the
-// other hull clears by the speculative distance settles the test.
-static FaceAxis BestFace(const PosedHull* ref, const PosedHull* other)
+// other hull clears by the reach settles the test.
+static FaceAxis BestFace(const PosedHull* ref, const PosedHull* other, float reach)
 {
     FaceAxis best = {-FLT_MAX, 0};
     for (int32_t f = 0; f < ref->hull->faceCount; ++f)
@@ -189,7 +189,7 @@ static FaceAxis BestFace(const PosedHull* ref, const PosedHull* other)
         if (least > best.separation)
         {
             best = (FaceAxis){least, f};
-            if (least > M3_SPECULATIVE_DISTANCE)
+            if (least > reach)
             {
                 break;
             }
@@ -336,10 +336,9 @@ static int32_t EdgesOver(const EdgeColumns* a, int32_t k, const Edge4* b, m3f4 m
 }
 
 // Takes up the axis of two edges whose arcs cross, if it beats the best.
-// Returns whether it is taken and settles the test, clearing the speculative
-// distance.
+// Returns whether it is taken and settles the test, clearing the reach.
 M3_NODISCARD static bool TryEdges(const PosedHull* a, const PosedHull* b, int32_t ia, int32_t ib,
-                                  EdgeAxis* best)
+                                  float reach, EdgeAxis* best)
 {
     Edge edgeA = EdgeOf(a, ia);
     Edge edgeB = EdgeOf(b, ib);
@@ -366,15 +365,16 @@ M3_NODISCARD static bool TryEdges(const PosedHull* a, const PosedHull* b, int32_
         return false;
     }
     *best = (EdgeAxis){separation, ia, ib, axis};
-    return separation > M3_SPECULATIVE_DISTANCE;
+    return separation > reach;
 }
 
 // The deepest separation over the edge pairs that form faces of the
 // Minkowski difference A - B, whose arcs are A's (u, v) and B's negated
 // (-u, -v), among those over the least one that counts. Each axis is the
-// edges' cross product, turned outward. One that clears the speculative
-// distance settles the test.
-static M3_NOINLINE EdgeAxis BestEdges(const PosedHull* a, const PosedHull* b, float least)
+// edges' cross product, turned outward. One that clears the reach
+// settles the test.
+static M3_NOINLINE EdgeAxis BestEdges(const PosedHull* a, const PosedHull* b, float least,
+                                      float reach)
 {
     EdgeAxis best = {least, -1, -1, {0.0f, 1.0f, 0.0f}};
     EdgeColumns edges;
@@ -389,7 +389,7 @@ static M3_NOINLINE EdgeAxis BestEdges(const PosedHull* a, const PosedHull* b, fl
             int32_t over = EdgesOver(&edges, k, &edge4, m3F4Set1(best.separation));
             for (int32_t i = 0; over != 0 && i < 4 && k + i < edges.count; ++i)
             {
-                if ((over >> i & 1) != 0 && TryEdges(a, b, 2 * (k + i), ib, &best))
+                if ((over >> i & 1) != 0 && TryEdges(a, b, 2 * (k + i), ib, reach, &best))
                 {
                     return best;
                 }
@@ -509,10 +509,10 @@ static int32_t MostOpposed(const PosedHull* h, m3Vec3 normal)
     return face;
 }
 
-// The points of a clipped polygon within the speculative distance, spread to
+// The points of a clipped polygon within the reach, spread to
 // four, laid on both surfaces.
 static M3_NOINLINE m3Manifold ContactOfPolygon(const ClipPoint* poly, int32_t count, m3Vec3 refN,
-                                               float offset, bool refIsA)
+                                               float offset, bool refIsA, float reach)
 {
     m3Vec3 points[M3_HULL_MAX_FACE_INDICES];
     float depth[M3_HULL_MAX_FACE_INDICES];
@@ -521,7 +521,7 @@ static M3_NOINLINE m3Manifold ContactOfPolygon(const ClipPoint* poly, int32_t co
     for (int32_t k = 0; k < count; ++k)
     {
         float sep = m3Dot3(refN, poly[k].p) - offset;
-        if (sep < M3_SPECULATIVE_DISTANCE)
+        if (sep < reach)
         {
             points[n] = poly[k].p;
             depth[n] = sep;
@@ -549,7 +549,7 @@ static M3_NOINLINE m3Manifold ContactOfPolygon(const ClipPoint* poly, int32_t co
 // A face contact: the other hull's face most opposed to the reference normal,
 // clipped to the reference face.
 static M3_NOINLINE m3Manifold FaceContact(const PosedHull* a, const PosedHull* b, bool refIsA,
-                                          int32_t refFace)
+                                          int32_t refFace, float reach)
 {
     const PosedHull* ref = refIsA ? a : b;
     const PosedHull* inc = refIsA ? b : a;
@@ -557,10 +557,11 @@ static M3_NOINLINE m3Manifold FaceContact(const PosedHull* a, const PosedHull* b
     ClipPoint poly[M3_HULL_MAX_FACE_INDICES];
     int32_t count =
         ClipIncident(ref, refFace, inc, MostOpposed(inc, refN), refIsA ? 0u : M3_ID_REF_B, poly);
-    return ContactOfPolygon(poly, count, refN, ref->offsets[refFace], refIsA);
+    return ContactOfPolygon(poly, count, refN, ref->offsets[refFace], refIsA, reach);
 }
 
-m3Manifold m3CollideHulls(const m3HullData* hullA, const m3HullData* hullB, m3Quat q, m3Vec3 p)
+m3Manifold m3CollideHulls(const m3HullData* hullA, const m3HullData* hullB, m3Quat q, m3Vec3 p,
+                          float reach)
 {
     m3Manifold empty;
     memset(&empty, 0, sizeof(empty));
@@ -568,13 +569,13 @@ m3Manifold m3CollideHulls(const m3HullData* hullA, const m3HullData* hullB, m3Qu
     PosedHull b;
     PoseHull(&a, hullA, (m3Quat){0.0f, 0.0f, 0.0f, 1.0f}, (m3Vec3){0.0f, 0.0f, 0.0f});
     PoseHull(&b, hullB, q, p);
-    FaceAxis faceA = BestFace(&a, &b);
-    if (faceA.separation > M3_SPECULATIVE_DISTANCE)
+    FaceAxis faceA = BestFace(&a, &b, reach);
+    if (faceA.separation > reach)
     {
         return empty;
     }
-    FaceAxis faceB = BestFace(&b, &a);
-    if (faceB.separation > M3_SPECULATIVE_DISTANCE)
+    FaceAxis faceB = BestFace(&b, &a, reach);
+    if (faceB.separation > reach)
     {
         return empty;
     }
@@ -583,11 +584,11 @@ m3Manifold m3CollideHulls(const m3HullData* hullA, const m3HullData* hullB, m3Qu
     // features from step to step.
     const float tolerance = 0.1f * 0.005f;
     float faceBest = m3MaxF(faceA.separation, faceB.separation);
-    EdgeAxis edge = BestEdges(&a, &b, faceBest + tolerance);
+    EdgeAxis edge = BestEdges(&a, &b, faceBest + tolerance, reach);
     if (edge.edgeA >= 0)
     {
-        return edge.separation > M3_SPECULATIVE_DISTANCE ? empty : EdgeContact(&a, &b, &edge);
+        return edge.separation > reach ? empty : EdgeContact(&a, &b, &edge);
     }
     bool refIsA = faceB.separation <= faceA.separation + tolerance;
-    return FaceContact(&a, &b, refIsA, refIsA ? faceA.face : faceB.face);
+    return FaceContact(&a, &b, refIsA, refIsA ? faceA.face : faceB.face, reach);
 }

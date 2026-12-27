@@ -359,7 +359,7 @@ M3_NODISCARD static bool PrepareSolve(m3World* world, m3StepScratch* s, float dt
     {
         return false;
     }
-    s->moverCount = m3BuildMovers(world, s->movers, dt);
+    s->moverCount = m3BuildMovers(world, s->movers);
     m3PrepareBuoyancy(world, s->movers, s->moverCount, &s->buoy);
     return true;
 }
@@ -556,7 +556,7 @@ static void FinishMoves(m3World* world, const m3StepScratch* s, m3Profile* prof)
 M3_NODISCARD static bool FindContacts(m3World* world, m3OldContacts* old, float dt, m3Profile* prof)
 {
     double t0 = m3NowMs();
-    if (!m3UpdatePairs(world)) // a full table keeps the lowest keys
+    if (!m3UpdatePairs(world, dt)) // a full table keeps the lowest keys
     {
         return false;
     }
@@ -578,6 +578,8 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
 
     m3StackReset(&world->scratch);
     m3OldContacts old = StashPairs(world);
+
+    m3TurnTargets(world, dt);
 
     // Vehicle suspension impulses land first, so the narrow phase and the
     // solver see the sprung chassis the way they see gravity.

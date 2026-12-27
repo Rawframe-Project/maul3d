@@ -51,7 +51,7 @@ static inline int32_t m3CellFromF(float f, float nanPark)
 // integration order, constants). It is part of the snapshot config hash,
 // so a snapshot from another behavior revision is refused instead of
 // silently diverging.
-#define M3_SOLVER_REV 50
+#define M3_SOLVER_REV 51
 
 // Def cookies: a def that did not come from its m3Default*Def factory
 // is rejected loudly (the Maul2D pattern).
@@ -63,6 +63,11 @@ static inline int32_t m3CellFromF(float f, float nanPark)
 // Fat AABB margin: pairs exist slightly before touch so speculative
 // contacts have something to work with.
 #define M3_AABB_MARGIN (4.0f * 0.005f)
+
+// How far apart two bodies may be that a contact holds because they meet
+// within the step (contact_meet.c). The broadphase reaches as far along the
+// way of a moving hull.
+#define M3_MEET_REACH 0.25f
 
 // Hard ceiling on substeps per step, enforced at the public wall
 // and the replay wall alike: far above any legitimate use,

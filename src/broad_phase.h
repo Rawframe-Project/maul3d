@@ -13,7 +13,7 @@
 // scan in 2b behind this same contract. A table too small for every
 // pair keeps the lowest keys and counts the rest in pairsDropped.
 // False on a short scratch, which the world's sizing rules out.
-M3_NODISCARD bool m3UpdatePairs(m3World* world);
+M3_NODISCARD bool m3UpdatePairs(m3World* world, float dt);
 // The step scratch the pair update takes for a world of shapeCapacity
 // shapes.
 int64_t m3PairUpdateScratchBytes(int32_t shapeCapacity, int32_t pairCapacity);

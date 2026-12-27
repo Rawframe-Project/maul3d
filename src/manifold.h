@@ -56,8 +56,9 @@ m3DistanceProxy m3MakeShapeProxy(const m3World* world, int32_t shape, m3Vec3 scr
 // the edge pairs that form Minkowski faces, then face clipping or the
 // edge closest-point contact. B is given in A's frame; the manifold is
 // in A's frame with the A-to-B normal, at most four points spread over
-// the patch.
-m3Manifold m3CollideHulls(const m3HullData* hullA, const m3HullData* hullB, m3Quat q, m3Vec3 p);
+// the patch, none further apart than the reach.
+m3Manifold m3CollideHulls(const m3HullData* hullA, const m3HullData* hullB, m3Quat q, m3Vec3 p,
+                          float reach);
 
 // Pure collide kernels (world-independent, tested in isolation).
 // Normals point from A to B. d is the center offset B minus A in

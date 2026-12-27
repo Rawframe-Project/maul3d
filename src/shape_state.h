@@ -15,10 +15,8 @@ int32_t m3ShapeSlot(const m3World* world, m3ShapeId shapeId);
 // in the world. Bodies still move; shapes may ride at an offset.
 // Identity short-circuits through the flag so default scenes pay a
 // branch and nothing else.
-static inline m3Transform m3ShapeWorldTransform(const m3World* world, int32_t shape)
+static inline m3Transform m3ShapeOnBody(const m3World* world, int32_t shape, m3Transform xf)
 {
-    int32_t body = world->shapes.shapeBody[shape];
-    m3Transform xf = world->bodies.transforms[body];
     if (world->shapes.shapeHasOffset[shape] != 0)
     {
         m3Vec3 r = m3RotateVec3(xf.q, world->shapes.shapeLocalPos[shape]);
@@ -28,6 +26,11 @@ static inline m3Transform m3ShapeWorldTransform(const m3World* world, int32_t sh
         xf.q = m3MulQuat(xf.q, world->shapes.shapeLocalRot[shape]);
     }
     return xf;
+}
+
+static inline m3Transform m3ShapeWorldTransform(const m3World* world, int32_t shape)
+{
+    return m3ShapeOnBody(world, shape, world->bodies.transforms[world->shapes.shapeBody[shape]]);
 }
 
 // A plane's normal and offset in world space. A plane is stored in its
