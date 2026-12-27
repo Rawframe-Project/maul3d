@@ -825,7 +825,7 @@ bool m3JointTargetValid(uint8_t type, float scalar, m3Quat q)
     {
         return identity && m3FiniteF(scalar);
     }
-    if (type != (uint8_t)m3_sphericalJoint || scalar != 0.0f || !m3FiniteQuat(q))
+    if (type != (uint8_t)m3_sphericalJoint || !m3UnusedF(scalar) || !m3FiniteQuat(q))
     {
         return false;
     }
