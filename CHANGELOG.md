@@ -7,6 +7,27 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.15.0](https://github.com/Rawframe-Project/maul3d/compare/v1.14.3...v1.15.0) (2026-12-27)
+
+
+### Added
+
+* **solver:** what falls lands whole ([#668](https://github.com/Rawframe-Project/maul3d/issues/668)) ([eaebd77](https://github.com/Rawframe-Project/maul3d/commit/eaebd77a237f5f6b31541b99eae6ddb3b2bedc56))
+
+
+### Fixed
+
+* **softbody:** a body under pressure no longer spins up ([#666](https://github.com/Rawframe-Project/maul3d/issues/666)) ([#672](https://github.com/Rawframe-Project/maul3d/issues/672)) ([df82f49](https://github.com/Rawframe-Project/maul3d/commit/df82f4912fc534e3f96136fee8636db6760e3fa4))
+* **softbody:** a soft body and a light body share their push ([#680](https://github.com/Rawframe-Project/maul3d/issues/680)) ([cb0898a](https://github.com/Rawframe-Project/maul3d/commit/cb0898ac0de0ff7be34e7213855b640e5fc6d748))
+* **softbody:** cloth and jelly lie still instead of crumpling ([#665](https://github.com/Rawframe-Project/maul3d/issues/665)) ([#671](https://github.com/Rawframe-Project/maul3d/issues/671)) ([045a240](https://github.com/Rawframe-Project/maul3d/commit/045a240a10fa0abf64b2f8c188743c23b7e0de5b))
+* **vehicle:** a wheel in the air does not pull the car ([#678](https://github.com/Rawframe-Project/maul3d/issues/678)) ([56cff34](https://github.com/Rawframe-Project/maul3d/commit/56cff34a3dd6ba1ba6a8c4da3336381266fbd00a))
+* **world:** a create writes all of its slot ([#674](https://github.com/Rawframe-Project/maul3d/issues/674)) ([13722c4](https://github.com/Rawframe-Project/maul3d/commit/13722c4b9cca51fe037bcb56632c05241cb528ae))
+
+
+### Changed
+
+* **collision:** only hulls are asked how fast they meet ([#681](https://github.com/Rawframe-Project/maul3d/issues/681)) ([f01c0ee](https://github.com/Rawframe-Project/maul3d/commit/f01c0eefdeb9473e83b8160fb4a29f5ba33002e9))
+
 ## [1.14.3](https://github.com/Rawframe-Project/maul3d/compare/v1.14.2...v1.14.3) (2026-12-26)
 
 A world in which most bodies sleep steps in about half the time. 10,000 boxes that fall
