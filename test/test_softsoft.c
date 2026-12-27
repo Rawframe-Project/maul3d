@@ -275,6 +275,32 @@ static void TestSoftAnchorTableLimit(void)
     m3DestroyWorld(world);
 }
 
+// Three particles in a row. The second overlaps the first and pushes it on, and
+// only there it reaches the third, which it has to push in the same substep.
+static void TestAPushReachesTheThird(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    def.gravity = (m3Vec3){0.0f, 0.0f, 0.0f};
+    def.softBodyCapacity = 3;
+    m3World* world = NewWorld(&def);
+    m3SoftBodyDef sd = m3DefaultSoftBodyDef();
+    sd.countX = 1;
+    sd.countY = 1;
+    sd.countZ = 1;
+    sd.radius = 0.05f;
+    static const double at[3] = {0.0, -0.02, 0.12};
+    m3SoftBodyId bodies[3];
+    for (int32_t i = 0; i < 3; ++i)
+    {
+        sd.position = (m3Pos3){at[i], 0.0, 0.0};
+        bodies[i] = NewSoftBody(world, &sd);
+    }
+    (void)m3World_Step(world, 1.0f / 60.0f, 1);
+    double third = m3SoftBody_GetParticlePosition(world, bodies[2], 0).x;
+    CHECK(third > at[2] + 0.005, "the third is pushed in the same substep");
+    m3DestroyWorld(world);
+}
+
 int main(void)
 {
     TestJelliesRefuseToMerge();
@@ -282,6 +308,7 @@ int main(void)
     TestRopeBridge();
     TestSoftAnchorTableLimit();
     TestSoftAnchorPastParticles();
+    TestAPushReachesTheThird();
     if (s_failures == 0)
     {
         printf("test_softsoft: all green\n");

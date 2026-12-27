@@ -19,22 +19,23 @@ static m3Vec3 PosDelta(const m3Pos3* a, const m3Pos3* b)
     return (m3Vec3){(float)(a->x - b->x), (float)(a->y - b->y), (float)(a->z - b->z)};
 }
 
+// The box around a soft body.
+typedef struct Box
+{
+    double lo[3];
+    double hi[3];
+} Box;
+
 // The bounds of a lattice's predicted positions.
-static void LatticeBounds(const m3World* world, int32_t slot, double lo[3], double hi[3])
+static Box LatticeBounds(const m3World* world, int32_t slot)
 {
     int32_t base = slot * M3_MAX_SOFTBODY_PARTICLES;
-    lo[0] = lo[1] = lo[2] = 1.0e30;
-    hi[0] = hi[1] = hi[2] = -1.0e30;
+    Box box = {{1.0e30, 1.0e30, 1.0e30}, {-1.0e30, -1.0e30, -1.0e30}};
     for (int32_t i = 0; i < world->softBodies.softParticleCount[slot]; ++i)
     {
-        const m3Pos3* p = &world->softBodies.softPos[base + i];
-        lo[0] = p->x < lo[0] ? p->x : lo[0];
-        lo[1] = p->y < lo[1] ? p->y : lo[1];
-        lo[2] = p->z < lo[2] ? p->z : lo[2];
-        hi[0] = p->x > hi[0] ? p->x : hi[0];
-        hi[1] = p->y > hi[1] ? p->y : hi[1];
-        hi[2] = p->z > hi[2] ? p->z : hi[2];
+        m3SoftGrowBox(box.lo, box.hi, world->softBodies.softPos[base + i]);
     }
+    return box;
 }
 
 // Particle i of one soft body and j of another.
@@ -140,15 +141,15 @@ void m3SoftPairAgain(m3World* world, const m3SoftStep* step, int32_t ka, int32_t
 }
 
 // Whether a particle is too far from a box to touch what lies in it.
-M3_NODISCARD static bool IsClear(const m3Pos3* p, const double lo[3], const double hi[3],
-                                 double reach)
+M3_NODISCARD static bool IsClear(const m3Pos3* p, const Box* box, double reach)
 {
-    return p->x > hi[0] + reach || p->x < lo[0] - reach || p->y > hi[1] + reach ||
-           p->y < lo[1] - reach || p->z > hi[2] + reach || p->z < lo[2] - reach;
+    return p->x > box->hi[0] + reach || p->x < box->lo[0] - reach || p->y > box->hi[1] + reach ||
+           p->y < box->lo[1] - reach || p->z > box->hi[2] + reach || p->z < box->lo[2] - reach;
 }
 
-// All particles of one soft body against all of another, which lies in [lo, hi].
-static void CollidePair(const PairOf* pair, double lo[3], double hi[3])
+// All particles of one soft body against all of another. Their boxes grow with
+// what is pushed out of them, so that the next one finds it there.
+static void CollidePair(const PairOf* pair, Box* a, Box* b)
 {
     const m3SoftBodies* sb = &pair->world->softBodies;
     const m3Pos3* atA = &sb->softPos[pair->slots[0] * M3_MAX_SOFTBODY_PARTICLES];
@@ -157,7 +158,7 @@ static void CollidePair(const PairOf* pair, double lo[3], double hi[3])
     const float target = pair->target;
     for (int32_t i = 0; i < sb->softParticleCount[pair->slots[0]]; ++i)
     {
-        if (sb->softCullOff == 0 && IsClear(&atA[i], lo, hi, (double)target))
+        if (sb->softCullOff == 0 && IsClear(&atA[i], b, (double)target))
         {
             continue;
         }
@@ -167,10 +168,21 @@ static void CollidePair(const PairOf* pair, double lo[3], double hi[3])
             if (m3Dot3(d, d) < target * target)
             {
                 ProjectParticlePair(pair, i, j);
-                m3SoftGrowBox(lo, hi, atB[j]);
+                m3SoftGrowBox(a->lo, a->hi, atA[i]);
+                m3SoftGrowBox(b->lo, b->hi, atB[j]);
             }
         }
     }
+}
+
+M3_NODISCARD static bool AreApart(const Box* a, const Box* b, double reach)
+{
+    bool apart = false;
+    for (int32_t k = 0; k < 3 && !apart; ++k)
+    {
+        apart = a->lo[k] > b->hi[k] + reach || b->lo[k] > a->hi[k] + reach;
+    }
+    return apart;
 }
 
 // Particle pairs between different lattices. Self-collision stays out
@@ -186,9 +198,7 @@ void m3SoftSoftContacts(m3World* world, const m3SoftStep* step)
         {
             continue;
         }
-        double loA[3];
-        double hiA[3];
-        LatticeBounds(world, a, loA, hiA);
+        Box boxA = LatticeBounds(world, a);
         for (int32_t b = a + 1; b < sb->softPool.maxIndex; ++b)
         {
             if (sb->softPool.alive[b] == 0)
@@ -196,17 +206,13 @@ void m3SoftSoftContacts(m3World* world, const m3SoftStep* step)
                 continue;
             }
             float target = sb->softRadius[a] + sb->softRadius[b];
-            double reach = (double)target;
-            double loB[3];
-            double hiB[3];
-            LatticeBounds(world, b, loB, hiB);
-            if (loA[0] > hiB[0] + reach || loB[0] > hiA[0] + reach || loA[1] > hiB[1] + reach ||
-                loB[1] > hiA[1] + reach || loA[2] > hiB[2] + reach || loB[2] > hiA[2] + reach)
+            Box boxB = LatticeBounds(world, b);
+            if (AreApart(&boxA, &boxB, (double)target))
             {
-                continue; // lattices out of reach
+                continue;
             }
             const PairOf pair = {world, step, {a, b}, target, false};
-            CollidePair(&pair, loB, hiB);
+            CollidePair(&pair, &boxA, &boxB);
         }
     }
 }
