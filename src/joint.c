@@ -252,19 +252,9 @@ M3_NODISCARD static bool DistanceDefValid(const m3JointDef* def)
            m3DistanceRestLengthFits(def->length);
 }
 
-M3_NODISCARD static bool ZeroV3(m3Vec3 v)
-{
-    return v.x == 0.0f && v.y == 0.0f && v.z == 0.0f;
-}
-
-M3_NODISCARD static bool ZeroPos(m3Pos3 p)
-{
-    return p.x == 0.0 && p.y == 0.0 && p.z == 0.0;
-}
-
 M3_NODISCARD static bool UnitZ(m3Vec3 v)
 {
-    return v.x == 0.0f && v.y == 0.0f && v.z == 1.0f;
+    return m3UnusedF(v.x) && m3UnusedF(v.y) && v.z == 1.0f;
 }
 
 // Generic joint modes pack two bits per axis: linear in bits 0..5,
@@ -308,9 +298,9 @@ M3_NODISCARD static bool GenericFieldsDefault(const m3JointDef* def)
     }
     for (int32_t a = 0; a < 6; ++a)
     {
-        if (def->genericSpringHertz[a] != 0.0f || def->genericSpringDampingRatio[a] != 0.0f ||
-            def->genericTarget[a] != 0.0f || def->genericLimitHertz[a] != 0.0f ||
-            def->genericLimitDampingRatio[a] != 0.0f)
+        if (!m3UnusedF(def->genericSpringHertz[a]) ||
+            !m3UnusedF(def->genericSpringDampingRatio[a]) || !m3UnusedF(def->genericTarget[a]) ||
+            !m3UnusedF(def->genericLimitHertz[a]) || !m3UnusedF(def->genericLimitDampingRatio[a]))
         {
             return false;
         }
@@ -318,8 +308,8 @@ M3_NODISCARD static bool GenericFieldsDefault(const m3JointDef* def)
     for (int32_t k = 0; k < 3; ++k)
     {
         if (def->genericLinear[k] != m3_axisLocked || def->genericAngular[k] != m3_axisLocked ||
-            def->genericLinearLower[k] != 0.0f || def->genericLinearUpper[k] != 0.0f ||
-            def->genericAngularLower[k] != 0.0f || def->genericAngularUpper[k] != 0.0f)
+            !m3UnusedF(def->genericLinearLower[k]) || !m3UnusedF(def->genericLinearUpper[k]) ||
+            !m3UnusedF(def->genericAngularLower[k]) || !m3UnusedF(def->genericAngularUpper[k]))
         {
             return false;
         }
@@ -341,21 +331,22 @@ M3_NODISCARD static bool JointDefFieldsFit(const m3JointDef* def)
                 t == m3_genericJoint || t == m3_wheelJoint || t == m3_parallelJoint ||
                 t == m3_gearJoint;
     bool ratio = t == m3_gearJoint || t == m3_pulleyJoint;
-    return (anchors || (ZeroV3(def->localAnchorA) && ZeroV3(def->localAnchorB))) &&
+    return (anchors || (m3UnusedV3(def->localAnchorA) && m3UnusedV3(def->localAnchorB))) &&
            (axes || (UnitZ(def->localAxisA) && UnitZ(def->localAxisB))) &&
            (m3JointHasLimits(type) ||
-            (!def->enableLimit && def->lowerLimit == 0.0f && def->upperLimit == 0.0f)) &&
+            (!def->enableLimit && m3UnusedF(def->lowerLimit) && m3UnusedF(def->upperLimit))) &&
            (m3JointHasMotor(type) ||
-            (!def->enableMotor && def->motorSpeed == 0.0f && def->maxMotorEffort == 0.0f)) &&
-           (m3JointHasSpring(type) ||
-            (!def->enableSpring && def->springHertz == 0.0f && def->springDampingRatio == 0.0f)) &&
-           (t == m3_sphericalJoint || (!def->enableCone && def->coneAngle == 0.0f)) &&
+            (!def->enableMotor && m3UnusedF(def->motorSpeed) && m3UnusedF(def->maxMotorEffort))) &&
+           (m3JointHasSpring(type) || (!def->enableSpring && m3UnusedF(def->springHertz) &&
+                                       m3UnusedF(def->springDampingRatio))) &&
+           (t == m3_sphericalJoint || (!def->enableCone && m3UnusedF(def->coneAngle))) &&
            (t != m3_filterJoint || !def->enableConnectedCollision) &&
            (t == m3_genericJoint || GenericFieldsDefault(def)) && (ratio || def->ratio == 1.0f) &&
-           (t == m3_pulleyJoint || (ZeroPos(def->groundAnchorA) && ZeroPos(def->groundAnchorB))) &&
-           (t == m3_motorJoint || (def->maxForce == 0.0f && def->maxTorque == 0.0f)) &&
+           (t == m3_pulleyJoint ||
+            (m3UnusedPos3(def->groundAnchorA) && m3UnusedPos3(def->groundAnchorB))) &&
+           (t == m3_motorJoint || (m3UnusedF(def->maxForce) && m3UnusedF(def->maxTorque))) &&
            (t == m3_distanceJoint ||
-            (def->minLength == 0.0f && def->maxLength == 0.0f && def->length == 0.0f));
+            (m3UnusedF(def->minLength) && m3UnusedF(def->maxLength) && m3UnusedF(def->length)));
 }
 
 // The whole def contract in one place: known type, real axes where the

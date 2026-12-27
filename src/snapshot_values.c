@@ -186,7 +186,7 @@ M3_NODISCARD static bool TargetRotationValid(uint8_t type, const uint8_t* block,
     }
     m3Quat q;
     memcpy(&q, block + sizeof(m3Quat) * (size_t)j, sizeof(q));
-    return q.x == 0.0f && q.y == 0.0f && q.z == 0.0f && q.w == 1.0f;
+    return m3UnusedF(q.x) && m3UnusedF(q.y) && m3UnusedF(q.z) && q.w == 1.0f;
 }
 
 // Every live body's pose and, when it has one, its target; every live

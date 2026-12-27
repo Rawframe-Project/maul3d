@@ -69,4 +69,15 @@ m3Manifold m3CollideSpheres(m3Vec3 d, float radiusA, float radiusB);
 // sphere center above the plane, computed in double by the caller.
 m3Manifold m3CollidePlaneSphere(m3Vec3 planeNormal, float dist, float radius);
 
+// Whether a manifold holds nothing past its points, whose count is in range: no
+// point, and without any point no friction. Its normal may be left from before.
+M3_NODISCARD static inline bool m3PastPointsClear(const m3Manifold* m)
+{
+    static const m3ManifoldPoint none[M3_MANIFOLD_MAX_POINTS];
+    int32_t past = M3_MANIFOLD_MAX_POINTS - m->pointCount;
+    return memcmp(&m->points[m->pointCount], none, (size_t)past * sizeof(none[0])) == 0 &&
+           (m->pointCount > 0 || (m3UnusedV3(m->frictionImpulse) && m3UnusedF(m->twistImpulse) &&
+                                  m3UnusedV3(m->rollingImpulse)));
+}
+
 #endif // MAUL3D_SRC_MANIFOLD_H

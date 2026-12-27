@@ -12,6 +12,7 @@
 #include "maul3d/core_math.h"
 
 #include <float.h>
+#include <string.h>
 
 // The library's own math helpers, kept out of the public core_math.h:
 // pinned scalar minimum, maximum, clamp and absolute value, the zero
@@ -106,6 +107,32 @@ M3_NODISCARD static inline bool m3FiniteF(float x)
 M3_NODISCARD static inline bool m3FiniteD(double x)
 {
     return x - x == 0.0; // NOLINT(misc-redundant-expression): the finite test
+}
+
+// Whether a value is a positive zero, as every field a type does not use is. A
+// negative one compares equal to it and would still give the world another hash.
+M3_NODISCARD static inline bool m3UnusedF(float x)
+{
+    uint32_t bits;
+    memcpy(&bits, &x, sizeof(bits));
+    return bits == 0u;
+}
+
+M3_NODISCARD static inline bool m3UnusedD(double x)
+{
+    uint64_t bits;
+    memcpy(&bits, &x, sizeof(bits));
+    return bits == 0u;
+}
+
+M3_NODISCARD static inline bool m3UnusedV3(m3Vec3 v)
+{
+    return m3UnusedF(v.x) && m3UnusedF(v.y) && m3UnusedF(v.z);
+}
+
+M3_NODISCARD static inline bool m3UnusedPos3(m3Pos3 p)
+{
+    return m3UnusedD(p.x) && m3UnusedD(p.y) && m3UnusedD(p.z);
 }
 
 M3_NODISCARD static inline bool m3IsNanF(float x)

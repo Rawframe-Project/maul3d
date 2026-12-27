@@ -134,7 +134,7 @@ M3_NODISCARD static bool TouchingValid(const m3Manifold* m)
     bool ok = m->pointCount > 0 && m->pointCount <= M3_MANIFOLD_MAX_POINTS &&
               m3FiniteV3(m->normal) && length2 > 0.99f && length2 < 1.01f &&
               m3FiniteV3(m->frictionImpulse) && m3FiniteF(m->twistImpulse) &&
-              m3FiniteV3(m->rollingImpulse);
+              m3FiniteV3(m->rollingImpulse) && m3PastPointsClear(m);
     for (int32_t k = 0; ok && k < M3_MANIFOLD_MAX_POINTS; ++k)
     {
         const m3ManifoldPoint* p = &m->points[k];

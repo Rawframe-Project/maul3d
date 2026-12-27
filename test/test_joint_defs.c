@@ -49,6 +49,8 @@ static const FieldCase s_cases[] = {
     {"a motor speed on a weld", kind_weld, offsetof(m3JointDef, motorSpeed), 4, 1.0f},
     {"a limit range on a weld", kind_weld, offsetof(m3JointDef, upperLimit), 4, 1.0f},
     {"a cone angle on a hinge", kind_hinge, offsetof(m3JointDef, coneAngle), 4, 0.5f},
+    {"a cone angle of negative zero on a hinge", kind_hinge, offsetof(m3JointDef, coneAngle), 4,
+     -0.0f},
     {"a spring on a weld", kind_weld, offsetof(m3JointDef, springHertz), 4, 2.0f},
     {"a ratio on a hinge", kind_hinge, offsetof(m3JointDef, ratio), 4, 2.0f},
     {"a servo budget on a hinge", kind_hinge, offsetof(m3JointDef, maxForce), 4, 1.0f},

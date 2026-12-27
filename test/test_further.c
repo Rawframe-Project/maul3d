@@ -207,6 +207,7 @@ typedef enum Forgery
     FORGE_NO_POINT,
     FORGE_FIVE_POINTS,
     FORGE_NOT_FINITE,
+    FORGE_PAST_POINTS,
     FORGE_NO_PAIR,
     FORGE_UNTOUCHED_PAIR,
     FORGE_COUNT_OVER_ROOM,
@@ -250,6 +251,9 @@ static void Forge(m3World* world, Forgery forgery)
         break;
     case FORGE_NOT_FINITE:
         put[1].points[3].normalImpulse = strtof("nan", NULL);
+        break;
+    case FORGE_PAST_POINTS:
+        put[1].pointCount = 1; // of four
         break;
     case FORGE_NO_PAIR:
         contacts->furtherKeys[1] += 1;
