@@ -1002,6 +1002,34 @@ static void TestBodyMassLimit(void)
     m3DestroyWorld(world);
 }
 
+// A sphere uses neither the second point nor the last float of its geometry.
+// A negative zero there compares equal to the zero its create writes, but it
+// would give the world another hash.
+static void TestUnusedGeometry(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3Sphere sphere = {{0.0f, 0.0f, 0.0f}, 1.0f};
+    m3ShapeId ball = NewSphereShape(world, NewBody(world, &bd), &sd, &sphere);
+    uint64_t hash = m3World_Hash(world);
+    int64_t size = SnapshotBytes(world);
+    uint8_t* snap = (uint8_t*)malloc((size_t)size);
+    CHECK(snap != NULL && Snapshot(world, snap, size) == size, "snapshot taken");
+    if (snap != NULL)
+    {
+        PutF32(snap + HEADER_BYTES + m3StateFieldAt(world, F(shapes.shapeGeom)) +
+                   sizeof(m3ShapeGeom) * (size_t)(ball.index1 - 1) + offsetof(m3ShapeGeom, s2),
+               -0.0f);
+        CHECK(m3World_Restore(world, snap, size) == m3_errorFormat,
+              "a negative zero in an unused field is refused");
+        CHECK(m3World_Hash(world) == hash, "and the world is left as it was");
+    }
+    free(snap);
+    m3DestroyWorld(world);
+}
+
 // Reverse needs a reverse ratio: SetGear refuses -1 while the ratio is 0,
 // and no other call selects reverse. A snapshot with the gear byte set to
 // -1 restores only while the drivetrain has a reverse ratio.
@@ -1067,6 +1095,7 @@ int main(void)
     TestHoldRoundsWithin();
     TestTargetReach();
     TestBodyMassLimit();
+    TestUnusedGeometry();
     TestTypeChangeMass();
     TestReverseNeedsARatio();
     TestGearDriftWrapsAnyAngle();
