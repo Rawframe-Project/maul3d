@@ -139,7 +139,40 @@ typedef struct SoftTouch
     float radius;
     float mu;
     bool again; // they have met before in this substep
+    // A ball in the world that holds all a particle can be pushed out of, its middle
+    // and the square of how far from it one is safe. It goes with xf. No limit for
+    // the kinds without a bound.
+    m3Pos3 middle;
+    double safe;
+    bool pushed; // the particle has been moved since this was cleared
 } SoftTouch;
+
+// Where the shape is by now, and the ball around it.
+static void TakePlace(SoftTouch* t)
+{
+    t->xf = m3ShapeWorldTransform(t->world, t->shape);
+    m3Vec3 center;
+    float bound =
+        m3SoftShapeBound(t->world, t->shape, t->world->shapes.shapeType[t->shape], &center);
+    t->safe = HUGE_VAL;
+    if (bound >= 0.0f && t->world->softBodies.softCullOff == 0)
+    {
+        t->safe = m3SoftSafeSquare(center, bound, t->radius);
+        m3Vec3 to = m3RotateVec3(t->xf.q, center);
+        t->middle =
+            (m3Pos3){t->xf.p.x + (double)to.x, t->xf.p.y + (double)to.y, t->xf.p.z + (double)to.z};
+    }
+}
+
+// Whether the particle is so far off that no test can find it pushed.
+M3_NODISCARD static bool IsSafe(const SoftTouch* t)
+{
+    m3Pos3 p = t->world->softBodies.softPos[t->particle];
+    double x = p.x - t->middle.x;
+    double y = p.y - t->middle.y;
+    double z = p.z - t->middle.z;
+    return x * x + y * y + z * z > t->safe;
+}
 
 // The particle in the shape's frame.
 static m3Vec3 PlaceIn(const SoftTouch* t)
@@ -169,7 +202,7 @@ static float PushApart(SoftTouch* t, m3Vec3 n, float depth)
     float push = depth / (wp + m3InvMassAt(world, t->body, arm, n));
     m3SoftPush pushes = {.body = t->body, .arm = arm, .push = m3MulSV3(-push, n)};
     m3PushBody(world, t->step, &pushes, 1);
-    t->xf = m3ShapeWorldTransform(world, t->shape);
+    TakePlace(t);
     return wp * push;
 }
 
@@ -181,6 +214,7 @@ static void SoftProject(SoftTouch* t, m3Vec3 n, float depth)
     m3World* world = t->world;
     int32_t k = t->particle;
     float way = PushApart(t, n, depth);
+    t->pushed = true;
     world->softBodies.softPos[k].x += (double)(way * n.x);
     world->softBodies.softPos[k].y += (double)(way * n.y);
     world->softBodies.softPos[k].z += (double)(way * n.z);
@@ -269,7 +303,9 @@ static void TouchHull(SoftTouch* t, m3Vec3 lp)
     const m3HullData* hull = m3ShapeHull(t->world, t->shape);
     float best = -3.4e38f;
     int32_t bestFace = -1;
-    for (int32_t f = 0; f < hull->faceCount; ++f)
+    // One face with the particle out of reach is enough.
+    float round = t->world->shapes.shapeGeom[t->shape].s;
+    for (int32_t f = 0; f < hull->faceCount && best - round - t->radius < 0.0f; ++f)
     {
         float sd = m3Dot3(hull->faceNormals[f], lp) - hull->faceOffsets[f];
         if (sd > best)
@@ -278,7 +314,7 @@ static void TouchHull(SoftTouch* t, m3Vec3 lp)
             bestFace = f;
         }
     }
-    float gap = best - t->world->shapes.shapeGeom[t->shape].s - t->radius;
+    float gap = best - round - t->radius;
     if (bestFace >= 0 && gap < 0.0f)
     {
         SoftProject(t, m3RotateVec3(t->xf.q, hull->faceNormals[bestFace]), -gap);
@@ -430,8 +466,8 @@ static void CollideShape(m3World* world, const m3SoftStep* step, const m3SoftHol
     int32_t base = slot * M3_MAX_SOFTBODY_PARTICLES;
     SoftTouch touch = {
         .world = world, .step = step, .shape = shape, .body = world->shapes.shapeBody[shape]};
-    touch.xf = m3ShapeWorldTransform(world, shape);
     touch.radius = world->softBodies.softRadius[slot];
+    TakePlace(&touch);
     touch.mu = world->shapes.shapeFriction[shape];
     if (world->softBodies.softCullOff == 0 &&
         m3SoftMisses(world, shape, &touch.xf, touch.radius, lo, hi))
@@ -446,8 +482,16 @@ static void CollideShape(m3World* world, const m3SoftStep* step, const m3SoftHol
             continue; // one that hangs on a body goes where that goes
         }
         touch.particle = k;
+        if (IsSafe(&touch))
+        {
+            continue;
+        }
+        touch.pushed = false;
         TouchShape(&touch);
-        m3SoftGrowBox(lo, hi, world->softBodies.softPos[k]);
+        if (touch.pushed)
+        {
+            m3SoftGrowBox(lo, hi, world->softBodies.softPos[k]);
+        }
     }
 }
 
@@ -496,8 +540,8 @@ void m3SoftMeetAgain(m3World* world, const m3SoftStep* step)
                            .shape = meet->shape,
                            .body = world->shapes.shapeBody[meet->shape],
                            .again = true};
-        touch.xf = m3ShapeWorldTransform(world, meet->shape);
         touch.radius = world->softBodies.softRadius[meet->particle / M3_MAX_SOFTBODY_PARTICLES];
+        TakePlace(&touch);
         touch.mu = world->shapes.shapeFriction[meet->shape];
         TouchShape(&touch);
     }

@@ -17,6 +17,10 @@
 // of to be projected; -1 for the kinds without one (planes and hulls).
 float m3SoftShapeBound(const m3World* world, int32_t shape, uint8_t stype, m3Vec3* center);
 
+// The square of how far from the center of such a sphere a particle is out of reach,
+// with the rounding of the tests kept in hand.
+double m3SoftSafeSquare(m3Vec3 center, float bound, float radius);
+
 // Whether no particle inside [lo, hi] can reach a shape with that bound
 // on a body at xf.
 M3_NODISCARD bool m3SoftShapeOutOfReach(const m3Transform* xf, m3Vec3 center, float bound,

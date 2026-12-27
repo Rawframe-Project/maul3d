@@ -8,6 +8,7 @@
 // anchored particle stands for its body, which takes the push.
 
 #include "softbody.h"
+#include "softbody_cull.h"
 #include "softbody_hold.h"
 #include "world_internal.h"
 
@@ -138,6 +139,40 @@ void m3SoftPairAgain(m3World* world, const m3SoftStep* step, int32_t ka, int32_t
     ProjectParticlePair(&pair, ka % M3_MAX_SOFTBODY_PARTICLES, kb % M3_MAX_SOFTBODY_PARTICLES);
 }
 
+// Whether a particle is too far from a box to touch what lies in it.
+M3_NODISCARD static bool IsClear(const m3Pos3* p, const double lo[3], const double hi[3],
+                                 double reach)
+{
+    return p->x > hi[0] + reach || p->x < lo[0] - reach || p->y > hi[1] + reach ||
+           p->y < lo[1] - reach || p->z > hi[2] + reach || p->z < lo[2] - reach;
+}
+
+// All particles of one soft body against all of another, which lies in [lo, hi].
+static void CollidePair(const PairOf* pair, double lo[3], double hi[3])
+{
+    const m3SoftBodies* sb = &pair->world->softBodies;
+    const m3Pos3* atA = &sb->softPos[pair->slots[0] * M3_MAX_SOFTBODY_PARTICLES];
+    const m3Pos3* atB = &sb->softPos[pair->slots[1] * M3_MAX_SOFTBODY_PARTICLES];
+    const int32_t count = sb->softParticleCount[pair->slots[1]];
+    const float target = pair->target;
+    for (int32_t i = 0; i < sb->softParticleCount[pair->slots[0]]; ++i)
+    {
+        if (sb->softCullOff == 0 && IsClear(&atA[i], lo, hi, (double)target))
+        {
+            continue;
+        }
+        for (int32_t j = 0; j < count; ++j)
+        {
+            m3Vec3 d = PosDelta(&atA[i], &atB[j]);
+            if (m3Dot3(d, d) < target * target)
+            {
+                ProjectParticlePair(pair, i, j);
+                m3SoftGrowBox(lo, hi, atB[j]);
+            }
+        }
+    }
+}
+
 // Particle pairs between different lattices. Self-collision stays out
 // on purpose: a box lattice's structure rods hold it apart at these
 // scales.
@@ -171,19 +206,7 @@ void m3SoftSoftContacts(m3World* world, const m3SoftStep* step)
                 continue; // lattices out of reach
             }
             const PairOf pair = {world, step, {a, b}, target, false};
-            const m3Pos3* atA = &sb->softPos[a * M3_MAX_SOFTBODY_PARTICLES];
-            const m3Pos3* atB = &sb->softPos[b * M3_MAX_SOFTBODY_PARTICLES];
-            for (int32_t i = 0; i < sb->softParticleCount[a]; ++i)
-            {
-                for (int32_t j = 0; j < sb->softParticleCount[b]; ++j)
-                {
-                    m3Vec3 d = PosDelta(&atA[i], &atB[j]);
-                    if (m3Dot3(d, d) < target * target)
-                    {
-                        ProjectParticlePair(&pair, i, j);
-                    }
-                }
-            }
+            CollidePair(&pair, loB, hiB);
         }
     }
 }
