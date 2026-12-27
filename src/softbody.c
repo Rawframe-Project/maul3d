@@ -255,7 +255,8 @@ static void AddBendTethers(m3World* world, int32_t slot, int32_t nx, int32_t ny,
 // Sorts the edges from one to another into layers, so that no two of a layer share a
 // particle and any two that share one keep their order. A sweep over them gives the
 // same bits as in the order they came in, but an edge no longer waits for the one
-// before it: a jelly takes a third less time.
+// before it: a jelly takes a third less time. Only edges at two particles that are
+// anchored to bodies which can be pushed do not commute: their bodies end up elsewhere.
 static void LayEdges(m3World* world, int32_t slot, int32_t from, int32_t to)
 {
     uint16_t* endA = &world->softBodies.softEdgeA[slot * M3_MAX_SOFTBODY_EDGES + from];
