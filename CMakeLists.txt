@@ -161,8 +161,12 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/snapshot_values.c
     src/snapshot_walk.c
     src/softbody.c
+    src/softbody_answer.c
+    src/softbody_contact.c
     src/softbody_cull.c
+    src/softbody_hold.c
     src/softbody_pairs.c
+    src/softbody_push.c
     src/softbody_solver.c
     src/softbody_spin.c
     src/solver.c

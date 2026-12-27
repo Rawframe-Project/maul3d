@@ -9,6 +9,9 @@
 #include "contact_update.h"
 #include "joint_order.h"
 #include "joint_solver.h"
+#include "softbody_answer.h"
+#include "softbody_cull.h"
+#include "softbody_push.h"
 
 int64_t m3StepScratchBytes(const m3World* world)
 {
@@ -25,7 +28,13 @@ int64_t m3StepScratchBytes(const m3World* world)
         m3StackBytes(bodies, (int64_t)sizeof(m3Pos3)) +  // sweep start centers
         m3StackBytes(bodies, (int64_t)sizeof(m3Quat)) +  // and rotations
         m3StackBytes(bodies, (int64_t)sizeof(int32_t)) + // island parents
-        2 * m3StackBytes(bodies, 1) +                    // wake and sleep flags
+        3 * m3StackBytes(bodies, 1) +                    // wake and sleep flags, soft marks
+        m3AnswerScratchBytes(bodies, pairs, world->joints.jointCapacity) +
+        m3StackBytes(bodies, (int64_t)sizeof(m3SoftStand)) + // where those pushed stood
+        m3StackBytes(world->shapes.shapeCapacity, 1) +       // shapes near a soft body
+        m3StackBytes(world->softBodies.softBodyCapacity, (int64_t)sizeof(m3SoftBox)) +
+        m3StackBytes(2 * M3_MAX_SOFTBODY_PARTICLES * (int64_t)world->softBodies.softBodyCapacity,
+                     (int64_t)sizeof(m3SoftMeet)) +
         m3StackBytes(pairs, (int64_t)sizeof(m3ContactConstraint)) +
         m3SeamScratchBytes(world->shapes.shapeCapacity, pairs) + // contacts by round shape
         m3StackBytes(bodies, (int64_t)sizeof(m3Vec3)) +          // position deltas

@@ -190,6 +190,7 @@ static void PressTogether(Pair* p, m3ContactConstraint* c, const Aim* aims)
 static Budget NormalRows(const m3World* world, const m3ContactPlan* plan, Pair* p,
                          m3ContactConstraint* c, bool soft)
 {
+    const int32_t points = c->pointCount;
     Aim aims[M3_MANIFOLD_MAX_POINTS];
     TakeAim(world, plan, c, soft, aims);
     if (c->pressMass > 0.0f)
@@ -197,7 +198,7 @@ static Budget NormalRows(const m3World* world, const m3ContactPlan* plan, Pair* 
         PressTogether(p, c, aims);
     }
     Budget budget = {0.0f, 0.0f};
-    for (int32_t k = 0; k < c->pointCount; ++k)
+    for (int32_t k = 0; k < points; ++k)
     {
         m3ConstraintPoint* cp = &c->points[k];
         float vn = m3Dot3(RelativeVelocity(p, cp->rA, cp->rB), c->normal);
@@ -586,6 +587,98 @@ static void ColorRange(int32_t begin, int32_t end, void* context)
     {
         SolveConstraint(task->world, plan, &plan->constraints[list[k]], task->stage);
     }
+}
+
+// The lane block of a group and its size, or no block where the rows are scalar.
+static m3ContactBlock* GroupOf(const m3ContactPlan* plan, int32_t first, int32_t* size)
+{
+    const m3SolverColoring* coloring = &plan->coloring;
+    int32_t color = coloring->colors[coloring->lists[first]];
+    int32_t left = coloring->starts[color + 1] - first;
+    int32_t most = color < M3_GRAPH_COLORS ? M3_LANES : 1;
+    *size = left < most ? left : most;
+    if (plan->blocks == NULL || color == M3_GRAPH_COLORS)
+    {
+        return NULL;
+    }
+    return &plan->blocks[plan->blockStarts[color] + (first - coloring->starts[color]) / M3_LANES];
+}
+
+void m3RunContactGroup(m3World* world, const m3ContactPlan* plan, int32_t first,
+                       m3ContactStage stage)
+{
+    int32_t size;
+    m3ContactBlock* block = GroupOf(plan, first, &size);
+    if (block != NULL)
+    {
+        m3RunContactBlock(world, plan, block, stage);
+        return;
+    }
+    for (int32_t i = 0; i < size; ++i)
+    {
+        SolveConstraint(world, plan, &plan->constraints[plan->coloring.lists[first + i]], stage);
+    }
+}
+
+int32_t m3ReadContactGroup(const m3ContactPlan* plan, int32_t first, m3ContactPush* out)
+{
+    int32_t size;
+    const m3ContactBlock* block = GroupOf(plan, first, &size);
+    for (int32_t i = 0; i < size; ++i)
+    {
+        const m3ContactConstraint* c = &plan->constraints[plan->coloring.lists[first + i]];
+        m3ContactPush push = {
+            {0}, c->frictionImpulse1, c->frictionImpulse2, c->twistImpulse, c->rollingImpulse};
+        for (int32_t p = 0; p < M3_MANIFOLD_MAX_POINTS; ++p)
+        {
+            push.normal[p] =
+                block != NULL ? block->points[p].normalImpulse[i] : c->points[p].normalImpulse;
+        }
+        if (block != NULL)
+        {
+            push.friction1 = block->frictionImpulse1[i];
+            push.friction2 = block->frictionImpulse2[i];
+            push.twist = block->twistImpulse[i];
+            push.rolling = (m3Vec3){block->rollingImpulse[0][i], block->rollingImpulse[1][i],
+                                    block->rollingImpulse[2][i]};
+        }
+        out[i] = push;
+    }
+    return size;
+}
+
+int32_t m3SetContactGroup(const m3ContactPlan* plan, int32_t first, const m3ContactPush* pushes)
+{
+    int32_t size;
+    m3ContactBlock* block = GroupOf(plan, first, &size);
+    for (int32_t i = 0; i < size; ++i)
+    {
+        const m3ContactPush* push = &pushes[i];
+        if (block != NULL)
+        {
+            for (int32_t p = 0; p < M3_MANIFOLD_MAX_POINTS; ++p)
+            {
+                block->points[p].normalImpulse[i] = push->normal[p];
+            }
+            block->frictionImpulse1[i] = push->friction1;
+            block->frictionImpulse2[i] = push->friction2;
+            block->twistImpulse[i] = push->twist;
+            block->rollingImpulse[0][i] = push->rolling.x;
+            block->rollingImpulse[1][i] = push->rolling.y;
+            block->rollingImpulse[2][i] = push->rolling.z;
+            continue;
+        }
+        m3ContactConstraint* c = &plan->constraints[plan->coloring.lists[first + i]];
+        for (int32_t p = 0; p < M3_MANIFOLD_MAX_POINTS; ++p)
+        {
+            c->points[p].normalImpulse = push->normal[p];
+        }
+        c->frictionImpulse1 = push->friction1;
+        c->frictionImpulse2 = push->friction2;
+        c->twistImpulse = push->twist;
+        c->rollingImpulse = push->rolling;
+    }
+    return size;
 }
 
 void m3DescribeContactColor(m3ContactColorTask* task, m3Stage* out)

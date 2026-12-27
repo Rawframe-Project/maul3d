@@ -34,4 +34,9 @@ void m3CapMoverSpeeds(m3World* world, const int32_t* movers, int32_t begin, int3
 void m3IntegratePositions(m3World* world, const int32_t* movers, int32_t begin, int32_t end,
                           m3Vec3* deltaPos, m3Quat* deltaRot, float h);
 
+// Moves one body in the middle of a substep, its drifts with it: its center of
+// mass by way and itself by turn, but for the axes its locks hold.
+void m3NudgeBody(m3World* world, int32_t i, m3Vec3 way, m3Vec3 turn, m3Vec3* deltaPos,
+                 m3Quat* deltaRot);
+
 #endif // MAUL3D_SRC_INTEGRATE_H

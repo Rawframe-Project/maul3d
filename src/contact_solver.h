@@ -39,6 +39,26 @@ typedef struct m3ContactColorTask
     m3ContactStage stage;
 } m3ContactColorTask;
 
+// The eight contacts of a color that begin at a place in the lists by color, or the
+// one of the overflow there.
+void m3RunContactGroup(m3World* world, const m3ContactPlan* plan, int32_t first,
+                       m3ContactStage stage);
+
+// What a contact pushes by.
+typedef struct m3ContactPush
+{
+    float normal[M3_MANIFOLD_MAX_POINTS];
+    float friction1;
+    float friction2;
+    float twist;
+    m3Vec3 rolling;
+} m3ContactPush;
+
+// Reads what the contacts of such a group push by, or sets it. How many it has: eight
+// at most.
+int32_t m3ReadContactGroup(const m3ContactPlan* plan, int32_t first, m3ContactPush* out);
+int32_t m3SetContactGroup(const m3ContactPlan* plan, int32_t first, const m3ContactPush* pushes);
+
 void m3DescribeContactColor(m3ContactColorTask* task, m3Stage* out);
 
 #endif // MAUL3D_SRC_CONTACT_SOLVER_H
