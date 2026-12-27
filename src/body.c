@@ -99,7 +99,10 @@ int32_t m3CreateBodyInternal(m3World* world, const m3BodyDef* def)
     world->bodies.bodyCanSleep[index] = def->enableSleep ? 1 : 0;
     world->bodies.bodyHasTarget[index] = 0;
     world->bodies.bodyTarget[index] = (m3Transform){{0.0, 0.0, 0.0}, {0.0f, 0.0f, 0.0f, 1.0f}};
+    world->bodies.bodyForce[index] = (m3Vec3){0.0f, 0.0f, 0.0f};
+    world->bodies.bodyTorque[index] = (m3Vec3){0.0f, 0.0f, 0.0f};
     world->bodies.bodyShapeHead[index] = -1;
+    world->joints.bodyJointHead[index] = -1;
     return index;
 }
 

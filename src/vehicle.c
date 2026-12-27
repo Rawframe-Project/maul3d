@@ -159,6 +159,7 @@ static void InitWheel(m3World* world, int32_t k, const m3WheelDef* wd)
     v->vehWheelCompression[k] = 0.0f;
     v->vehWheelContact[k] = 0;
     v->vehWheelSpin[k] = 0.0f;
+    v->vehWheelLon[k] = 0.0f;
 }
 
 int32_t m3CreateVehicleInternal(m3World* world, const m3VehicleDef* def)
@@ -231,6 +232,7 @@ void m3DestroyVehicleInternal(m3World* world, int32_t slot)
         world->vehicles.vehWheelCompression[k] = 0.0f;
         world->vehicles.vehWheelContact[k] = 0;
         world->vehicles.vehWheelSpin[k] = 0.0f;
+        world->vehicles.vehWheelLon[k] = 0.0f;
     }
     ResetDrivetrain(world, slot);
     m3IdPoolFree(&world->vehicles.vehPool, slot);
