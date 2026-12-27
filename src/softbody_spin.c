@@ -10,6 +10,15 @@
 
 #include "softbody_spin.h"
 
+// How often the turn back is reckoned. One small turn leaves an error of the second
+// order, and it has the same sign in every substep: a block with rigid edges under
+// a pressure of 2.5 began to turn by itself and flew about at 63 m/s after 20 s.
+// Each round squares what is left.
+enum
+{
+    SPIN_ROUNDS = 3
+};
+
 // How a body may turn: about any axis through its pivot, or about one alone.
 typedef struct Hinge
 {
@@ -162,6 +171,21 @@ static m3Pos3 TurnFor(const Moments* s, const Hinge* hinge, m3Pos3 lacks)
     return (m3Pos3){Dot(yz, lacks) / det, Dot(zx, lacks) / det, Dot(xy, lacks) / det};
 }
 
+// Turns every particle that nothing holds about the pivot by a small turn.
+static void TurnFree(m3SoftBodies* soft, int32_t base, int32_t count, const m3SoftHolds* holds,
+                     m3Pos3 pivot, m3Pos3 turn)
+{
+    for (int32_t i = 0; i < count; ++i)
+    {
+        if (!IsHeld(soft, base, holds, i))
+        {
+            m3Pos3* p = &soft->softPos[base + i];
+            m3Pos3 way = Cross(turn, Between(pivot, *p));
+            *p = (m3Pos3){p->x + way.x, p->y + way.y, p->z + way.z};
+        }
+    }
+}
+
 m3Pos3 m3SoftSpinOf(const m3World* world, int32_t slot, const m3SoftHolds* holds)
 {
     const m3SoftBodies* soft = &world->softBodies;
@@ -182,19 +206,13 @@ void m3KeepSoftSpin(m3World* world, int32_t slot, const m3SoftHolds* holds, m3Po
     {
         return;
     }
-    Moments s = MomentsOf(soft, base, count, holds, hinge.pivot);
     // A body it hangs on turns it as well, and that turn is its own.
     m3Pos3 aside = Cross(Between(holds->origin, hinge.pivot), holds->pull);
     m3Pos3 due = {before.x + holds->twist.x - aside.x, before.y + holds->twist.y - aside.y,
                   before.z + holds->twist.z - aside.z};
-    m3Pos3 turn = TurnFor(&s, &hinge, Between(s.spin, due));
-    for (int32_t i = 0; i < count; ++i)
+    for (int32_t round = 0; round < SPIN_ROUNDS; ++round)
     {
-        if (!IsHeld(soft, base, holds, i))
-        {
-            m3Pos3* p = &soft->softPos[base + i];
-            m3Pos3 way = Cross(turn, Between(hinge.pivot, *p));
-            *p = (m3Pos3){p->x + way.x, p->y + way.y, p->z + way.z};
-        }
+        Moments s = MomentsOf(soft, base, count, holds, hinge.pivot);
+        TurnFree(soft, base, count, holds, hinge.pivot, TurnFor(&s, &hinge, Between(s.spin, due)));
     }
 }

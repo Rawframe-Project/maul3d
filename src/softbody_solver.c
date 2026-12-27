@@ -471,6 +471,11 @@ static void KeepVolumes(m3World* world, const m3SoftStep* step, int32_t slot, m3
 // fixed particle order. Gradients are of 6V, so the projection solves
 // C6 = 6 (V - target) against them directly: the sixes cancel and no
 // epsilon-sensitive division sneaks in.
+//
+// Rigid edges and a volume of three times theirs cannot both be had. The edges take
+// back in every substep what the pressure gave, and past about twice the volume the
+// block folds over and over instead of coming to rest. So one substep at most doubles
+// the volume, or the rest volume if a body is crushed below it.
 static void PressOut(m3World* world, const m3SoftStep* step, int32_t slot, m3SoftHolds* holds)
 {
     const m3SoftBodies* soft = &world->softBodies;
@@ -483,8 +488,10 @@ static void PressOut(m3World* world, const m3SoftStep* step, int32_t slot, m3Sof
     }
     m3PlaceAllHeld(world, slot, holds);
     m3Pos3 origin = soft->softPos[slot * M3_MAX_SOFTBODY_PARTICLES];
-    row.error = SoftSurfaceVolume6(world, slot, grads, origin) -
-                6.0f * soft->softRestVolume[slot] * soft->softPressure[slot];
+    float volume6 = SoftSurfaceVolume6(world, slot, grads, origin);
+    float rest6 = 6.0f * soft->softRestVolume[slot];
+    float target6 = m3MinF(rest6 * soft->softPressure[slot], 2.0f * m3MaxF(volume6, rest6));
+    row.error = volume6 - target6;
     if (holds->count > 0)
     {
         m3SolveHeldRow(world, step, slot, holds, &row);

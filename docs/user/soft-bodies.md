@@ -41,7 +41,7 @@ The defaults are a 4 by 4 by 4 lattice at 0.25 m spacing, particles of
 | `radius` | Each particle's collision radius. |
 | `gravityScale` | The share of world gravity the particles feel. |
 | `bendCompliance` | Above 0, adds a tether between every particle and its second neighbour along each axis, which resists folding; smaller is stiffer. 0 adds none. |
-| `pressure` | Above 0, holds the lattice's volume at this multiple of its volume at creation: 1 keeps it, 2 inflates it toward double, at most 100. Every count must be at least 2. |
+| `pressure` | Above 0, holds the lattice's volume at this multiple of its volume at creation: 1 keeps it, 2 inflates it toward double, at most 100. Edges that do not give hold against it: with a `compliance` of 0 a lattice of 5 x 5 x 5 ends at 2.8 times its volume under any pressure of 3 or more. Every count must be at least 2. |
 | `maxDeviation` | Above 0, keeps every particle within this distance of where it was created. |
 | `userData` | The host's own value. |
 

@@ -98,7 +98,9 @@ static void Run(Block* block, int32_t steps)
 
 static void TestAFreeBlockDoesNotTurn(void)
 {
-    static const float cases[][2] = {{1.05f, 0.0f}, {1.5f, 0.0f}, {1.5f, 1.0e-3f}, {2.0f, 1.0e-3f}};
+    // The last asks for more than its edges allow, so it rests between the two.
+    static const float cases[][2] = {{1.05f, 0.0f},   {1.5f, 0.0f}, {1.5f, 1.0e-3f},
+                                     {2.0f, 1.0e-3f}, {2.5f, 0.0f}, {3.0f, 0.0f}};
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
     {
         m3WorldDef def = m3DefaultWorldDef();
