@@ -12,6 +12,7 @@
 #include "shape_state.h"
 #include "softbody.h"
 #include "softbody_cull.h"
+#include "softbody_spin.h"
 #include "solver_math.h"
 #include "voxel.h"
 #include "world_internal.h"
@@ -643,6 +644,36 @@ static void SweepEdges(m3World* world, int32_t slot, float invH)
     }
 }
 
+// Every particle that is not pinned within the body's maxDeviation, if it has
+// one, of where it was created.
+static void HoldNearBind(m3World* world, int32_t slot)
+{
+    m3SoftBodies* soft = &world->softBodies;
+    float maxDev = soft->softMaxDeviation[slot];
+    if (maxDev <= 0.0f)
+    {
+        return;
+    }
+    int32_t base = slot * M3_MAX_SOFTBODY_PARTICLES;
+    for (int32_t k = base; k < base + soft->softParticleCount[slot]; ++k)
+    {
+        if (soft->softInvMass[k] == 0.0f)
+        {
+            continue;
+        }
+        m3Pos3 bind = soft->softBindPos[k];
+        m3Pos3* p = &soft->softPos[k];
+        m3Vec3 off = {(float)(p->x - bind.x), (float)(p->y - bind.y), (float)(p->z - bind.z)};
+        float len2 = m3Dot3(off, off);
+        if (len2 > maxDev * maxDev)
+        {
+            float scale = maxDev / sqrtf(len2);
+            *p = (m3Pos3){bind.x + (double)(off.x * scale), bind.y + (double)(off.y * scale),
+                          bind.z + (double)(off.z * scale)};
+        }
+    }
+}
+
 void m3SoftBodyPass(m3World* world, float dt, int32_t substeps)
 {
     if (world->softBodies.softPool.maxIndex == 0)
@@ -767,40 +798,20 @@ void m3SoftBodyPass(m3World* world, float dt, int32_t substeps)
                 world->softBodies.softPos[k].z += (double)(v.z * h);
             }
 
+            bool pressed = world->softBodies.softPressure[slot] > 0.0f;
+            m3Pos3 spin = {0.0, 0.0, 0.0};
+            if (pressed)
+            {
+                spin = m3SoftSpinOf(world, slot, anchored);
+            }
             SweepEdges(world, slot, invH);
 
-            // The bind tether: a hard clamp to the create
-            // pose radius, BEFORE the volume rows so a crushed tet
-            // still restores its volume (the tether is a bound,
-            // the volumes are promises; documented order).
-            if (world->softBodies.softMaxDeviation[slot] > 0.0f)
+            // The limit comes before the volume rows, so a crushed tet still
+            // restores its volume. Under pressure it comes last, as neither
+            // the pressure nor the turn back may take a particle past it.
+            if (!pressed)
             {
-                float maxDev = world->softBodies.softMaxDeviation[slot];
-                for (int32_t i = 0; i < count; ++i)
-                {
-                    int32_t k2 = base + i;
-                    if (world->softBodies.softInvMass[k2] == 0.0f)
-                    {
-                        continue;
-                    }
-                    m3Vec3 off = {(float)(world->softBodies.softPos[k2].x -
-                                          world->softBodies.softBindPos[k2].x),
-                                  (float)(world->softBodies.softPos[k2].y -
-                                          world->softBodies.softBindPos[k2].y),
-                                  (float)(world->softBodies.softPos[k2].z -
-                                          world->softBodies.softBindPos[k2].z)};
-                    float len2 = m3Dot3(off, off);
-                    if (len2 > maxDev * maxDev)
-                    {
-                        float scale = maxDev / sqrtf(len2);
-                        world->softBodies.softPos[k2].x =
-                            world->softBodies.softBindPos[k2].x + (double)(off.x * scale);
-                        world->softBodies.softPos[k2].y =
-                            world->softBodies.softBindPos[k2].y + (double)(off.y * scale);
-                        world->softBodies.softPos[k2].z =
-                            world->softBodies.softBindPos[k2].z + (double)(off.z * scale);
-                    }
-                }
+                HoldNearBind(world, slot);
             }
             // Tet volume rows: one rigid row per tet in
             // fixed order (6V against the rest, the pressure
@@ -921,6 +932,12 @@ void m3SoftBodyPass(m3World* world, float dt, int32_t substeps)
                         }
                     }
                 }
+            }
+
+            if (pressed)
+            {
+                m3KeepSoftSpin(world, slot, anchored, spin);
+                HoldNearBind(world, slot);
             }
 
             // Anchors: snap each anchored particle to its

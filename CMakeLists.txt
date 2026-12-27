@@ -164,6 +164,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/softbody_cull.c
     src/softbody_pairs.c
     src/softbody_solver.c
+    src/softbody_spin.c
     src/solver.c
     src/solver_math.c
     src/spherical_joint_params.c
