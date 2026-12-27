@@ -162,6 +162,11 @@ blows toward, gust included, for foliage, cloth and particles to follow.
   less the more substeps the step takes. The most stretched edge of one
   of 16 by 16 particles that hangs from two corners is 36 % longer at 2
   substeps, 11 % at 4 and 3 % at 8.
+- A solid stretches too where it hangs from a few points or sticks out
+  from one held end. At 2, 4 and 8 substeps the worst edge of a plate of
+  16 by 16 by 2 that hangs from its corners is off its length by 22, 6
+  and 1.6 %, and that of a beam of 40 by 3 by 3 held at one end by 84, 63
+  and 9 %.
 - Soft bodies take time: about 0.1 ms a step for a ragdoll with a cape of 96
   particles, on one thread of a Ryzen 9 9950X, and more threads do not help
   them.

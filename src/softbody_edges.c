@@ -50,22 +50,38 @@ static void Layer(const Laid* l, uint16_t group[M3_MAX_SOFTBODY_EDGES])
     }
 }
 
-// The edges by their length, those alike in the order they came in.
-static void SortByLength(const Laid* l, uint16_t order[M3_MAX_SOFTBODY_EDGES + 1])
+// The edges by their length, those alike in the order they came in: by one byte of
+// the length after the other, the lowest first. Lengths are not negative, so their
+// bits stand in the order of their values.
+static void SortByLength(const Laid* l, uint16_t order[M3_MAX_SOFTBODY_EDGES])
 {
+    uint32_t bits[M3_MAX_SOFTBODY_EDGES];
+    memcpy(bits, l->rest, (size_t)l->count * sizeof(bits[0]));
+    uint16_t other[M3_MAX_SOFTBODY_EDGES];
+    uint16_t* from = order;
+    uint16_t* to = other;
     for (int32_t e = 0; e < l->count; ++e)
     {
-        int32_t lo = 0;
-        int32_t hi = e;
-        while (lo < hi)
+        order[e] = (uint16_t)e;
+    }
+    for (uint32_t shift = 0; shift < 32; shift += 8) // four times, so it ends in order
+    {
+        uint16_t starts[257] = {0};
+        for (int32_t e = 0; e < l->count; ++e)
         {
-            int32_t mid = (lo + hi) / 2;
-            bool after = l->rest[order[mid]] <= l->rest[e];
-            lo = after ? mid + 1 : lo;
-            hi = after ? hi : mid;
+            starts[((bits[e] >> shift) & 255u) + 1] += 1;
         }
-        memmove(&order[lo + 1], &order[lo], (size_t)(e - lo) * sizeof(order[0]));
-        order[lo] = (uint16_t)e;
+        for (int32_t b = 0; b < 256; ++b)
+        {
+            starts[b + 1] = (uint16_t)(starts[b + 1] + starts[b]);
+        }
+        for (int32_t i = 0; i < l->count; ++i)
+        {
+            to[starts[(bits[from[i]] >> shift) & 255u]++] = from[i];
+        }
+        uint16_t* last = from;
+        from = to;
+        to = last;
     }
 }
 
@@ -74,18 +90,14 @@ static void SortByLength(const Laid* l, uint16_t order[M3_MAX_SOFTBODY_EDGES + 1
 // one before it, and only 18 colors. It holds its lengths as well as in layers.
 static void Color(const Laid* l, uint16_t group[M3_MAX_SOFTBODY_EDGES])
 {
-    uint16_t order[M3_MAX_SOFTBODY_EDGES + 1];
+    uint16_t order[M3_MAX_SOFTBODY_EDGES];
     SortByLength(l, order);
     uint64_t taken[M3_MAX_SOFTBODY_PARTICLES] = {0}; // the colors at a particle
     for (int32_t i = 0; i < l->count; ++i)
     {
         int32_t e = order[i];
         uint64_t both = taken[l->endA[e]] | taken[l->endB[e]];
-        uint16_t color = 0;
-        while (color < LAST_COLOR && ((both >> color) & 1u) != 0u)
-        {
-            color += 1;
-        }
+        uint16_t color = (uint16_t)__builtin_ctzll(~both | (uint64_t)1 << LAST_COLOR);
         taken[l->endA[e]] |= (uint64_t)1 << color;
         taken[l->endB[e]] |= (uint64_t)1 << color;
         group[e] = color;
@@ -98,46 +110,37 @@ void m3LaySoftEdges(m3World* world, int32_t slot, int32_t from, int32_t to, bool
     int32_t first = slot * M3_MAX_SOFTBODY_EDGES + from;
     const Laid l = {&soft->softEdgeA[first], &soft->softEdgeB[first], &soft->softEdgeRest[first],
                     to - from};
-    uint16_t place[M3_MAX_SOFTBODY_EDGES]; // an edge's group, then where it goes
+    uint16_t group[M3_MAX_SOFTBODY_EDGES];
     if (solid)
     {
-        Color(&l, place);
+        Color(&l, group);
     }
     else
     {
-        Layer(&l, place);
+        Layer(&l, group);
     }
     uint16_t starts[M3_MAX_SOFTBODY_EDGES + LAST_COLOR + 1] = {0}; // where a group's next goes
     int32_t groups = l.count > LAST_COLOR ? l.count : LAST_COLOR + 1;
     for (int32_t e = 0; e < l.count; ++e)
     {
-        starts[place[e] + 1] += 1;
+        starts[group[e] + 1] += 1;
     }
     for (int32_t g = 0; g + 1 < groups; ++g)
     {
         starts[g + 1] = (uint16_t)(starts[g + 1] + starts[g]);
     }
+    uint16_t endA[M3_MAX_SOFTBODY_EDGES];
+    uint16_t endB[M3_MAX_SOFTBODY_EDGES];
+    float rest[M3_MAX_SOFTBODY_EDGES];
+    memcpy(endA, l.endA, (size_t)l.count * sizeof(endA[0]));
+    memcpy(endB, l.endB, (size_t)l.count * sizeof(endB[0]));
+    memcpy(rest, l.rest, (size_t)l.count * sizeof(rest[0]));
     for (int32_t e = 0; e < l.count; ++e)
     {
-        place[e] = starts[place[e]]++;
-    }
-    for (int32_t e = 0; e < l.count; ++e)
-    {
-        while (place[e] != e)
-        {
-            int32_t at = place[e];
-            uint16_t a = l.endA[at];
-            uint16_t b = l.endB[at];
-            float length = l.rest[at];
-            l.endA[at] = l.endA[e];
-            l.endB[at] = l.endB[e];
-            l.rest[at] = l.rest[e];
-            l.endA[e] = a;
-            l.endB[e] = b;
-            l.rest[e] = length;
-            place[e] = place[at];
-            place[at] = (uint16_t)at;
-        }
+        int32_t at = starts[group[e]]++;
+        l.endA[at] = endA[e];
+        l.endB[at] = endB[e];
+        l.rest[at] = rest[e];
     }
 }
 
