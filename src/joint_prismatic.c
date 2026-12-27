@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // The prismatic joint: a slider along the frame z axis with the rotation
 // locked, an optional motor, limits and drive spring. The slide axes are
@@ -10,6 +11,11 @@
 // motor (perpImpulse.z) and the limits (limitImpulse.x and .y); the rows
 // across the slide along the frame x and y axes (perpImpulse.x and .y);
 // the rotation lock (angularImpulse).
+//
+// Altered from Box3D's prismatic_joint.c.
+// Theirs: which rows the joint has, their order and their arms.
+// Ours: the block of the slide and what is kept.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "joint_solver.h"
 #include "world_internal.h"

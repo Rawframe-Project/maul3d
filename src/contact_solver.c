@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // The contact rows and stages. A pass over one constraint loads both
 // bodies' velocities, works through its rows and stores the dynamic
@@ -8,6 +9,11 @@
 // against it would fight it. The relax pass runs the normal rows rigid,
 // then twist, rolling and friction, each budgeted by the normal
 // impulses of that same pass.
+//
+// Altered from Box3D's contact_solver.c.
+// Theirs: the rows, their order and their limits, in both passes, and the bounce.
+// Ours: the code around them, and what lands (PressTogether).
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "contact_solver.h"
 

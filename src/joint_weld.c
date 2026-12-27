@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // The weld joint: a shared point and a locked relative rotation, both
 // held at the pose the joint was created in.
 //
 // Slots: the rotation lock (angularImpulse) and the point block
 // (impulse).
+//
+// Altered from Box3D's weld_joint.c.
+// Theirs: which rows the joint has.
+// Ours: the block of the two.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "joint_solver.h"
 #include "world_internal.h"

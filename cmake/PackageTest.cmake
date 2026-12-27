@@ -17,6 +17,15 @@ function(run)
 endfunction()
 
 run(${CMAKE_COMMAND} --install ${BINARY_DIR} --prefix ${root}/prefix)
+# The package carries every license text the repository has.
+file(GLOB texts ${SOURCE_DIR}/LICENSE ${SOURCE_DIR}/LICENSES/*.txt)
+foreach(text IN LISTS texts)
+    get_filename_component(name ${text} NAME)
+    file(GLOB_RECURSE installed ${root}/prefix/*/licenses/maul3d/${name})
+    if(NOT installed)
+        message(FATAL_ERROR "the package has no ${name}")
+    endif()
+endforeach()
 run(${CMAKE_COMMAND} -S ${SOURCE_DIR}/samples/minimal -B ${root}/build -G ${GENERATOR}
     -DCMAKE_C_COMPILER=${C_COMPILER} -DCMAKE_PREFIX_PATH=${root}/prefix)
 run(${CMAKE_COMMAND} --build ${root}/build)

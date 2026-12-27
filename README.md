@@ -128,4 +128,6 @@ Bug reports and questions are welcome. Pull requests are accepted for issues a m
 
 ## License
 
-[MIT](LICENSE). The library uses no outside code; its algorithms follow published work, listed in [references](docs/internals/references.md). The testbed is built on [raylib](https://github.com/raysan5/raylib).
+Maul3D is under the [MIT license](LICENSE). Its rigid body solver, contacts, joints and continuous collision began as a port of Erin Catto's [Box2D](https://github.com/erincatto/box2d) and [Box3D](https://github.com/erincatto/box3d) and still follow them, under the MIT license too ([Box3D's](LICENSES/MIT-box3d.txt), [Box2D's](LICENSES/MIT-box2d.txt)). Each such file says at its top what is theirs and what is ours, and [the overview](docs/internals/overview.md#where-the-code-comes-from) lists them. The rest is our own, much of it after [published work](docs/internals/references.md).
+
+If you pass the library on, as source or inside a program, pass on `LICENSE` and both texts in [LICENSES/](LICENSES) with it. An installed package has all three in `share/licenses/maul3d/`. The testbed is built on [raylib](https://github.com/raysan5/raylib).

@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // Contact kernels for the convex shapes: sphere-sphere, plane-sphere,
 // capsule segment versus hull (two hulls: hull_sat.c), and the shape
 // proxies and anchor helpers the narrow phase shares (narrowphase.c).
 // Every kernel is a pure function of its inputs.
+//
+// Altered from Box3D's convex_manifold.c.
+// Theirs: two balls, and how a contact is cut down to four points.
+// Ours: which point comes first, a capsule beside a hull and the helpers.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "manifold.h"
 

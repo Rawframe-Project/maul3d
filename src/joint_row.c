@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // Joint rows: building, measuring, applying and solving them.
+//
+// Altered from Box3D's joint files.
+// Theirs: the spring, motor, limit and point rows, their softness and their order.
+// Ours: the row as a type, the blocks solved as one, and the forms in double.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "joint_row.h"
 

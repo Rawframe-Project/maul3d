@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // The motor joint: a servo that pulls body B toward a pose relative to
 // body A through its spring, within force and torque budgets. The
@@ -8,6 +9,11 @@
 //
 // Slots: the rotation block (angularImpulse) and the point block
 // (impulse).
+//
+// Altered from Box3D's motor_joint.c.
+// Theirs: which rows the joint has, and their budgets.
+// Ours: the code.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "joint_solver.h"
 #include "world_internal.h"

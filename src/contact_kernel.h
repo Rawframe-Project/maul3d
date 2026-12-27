@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // The contact kernel: lane blocks of contact constraints and the one
 // kernel that runs the warm start, solve and relax stages on them.
+//
+// Altered from Box3D's contact_solver.c.
+// Theirs: what a block of constraints and its points hold.
+// Ours: the lanes, and what lands.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #ifndef MAUL3D_SRC_CONTACT_KERNEL_H
 #define MAUL3D_SRC_CONTACT_KERNEL_H

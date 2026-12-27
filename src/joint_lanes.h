@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // Eight ball joints or eight hinges solved at once, with the bits that
 // joint_spherical.c and joint_revolute.c give them one by one. The eight share
 // no dynamic body, and have the same kind and the same flags.
+//
+// Altered from Box3D's joint files.
+// Theirs: what a joint holds, as in joint_solver.h here.
+// Ours: the lanes.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #ifndef MAUL3D_SRC_JOINT_LANES_H
 #define MAUL3D_SRC_JOINT_LANES_H

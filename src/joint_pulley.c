@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2019 Erin Catto (Box2D)
 //
 // The pulley joint: two ropes from fixed ground points to the anchors,
 // length A + ratio * length B held at the rope total (ratio in the
 // motor z slot, the total in the cone slot).
 //
 // Slots: the rope row (perpImpulse.z).
+//
+// Altered from Box2D 2.4's b2_pulley_joint.cpp.
+// Theirs: the rope row: the two ropes, their lengths and directions, and the ratio.
+// Ours: the soft row, the pose brought up to the substep, and a rope that has no length.
+// Their license is in LICENSES/MIT-box2d.txt.
 
 #include "joint_solver.h"
 #include "world_internal.h"

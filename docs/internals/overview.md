@@ -67,3 +67,23 @@ The world calls host code in four places: the task hooks during a step, the pre-
 ## Assertions
 
 `M3_ASSERT` (`src/core.h`) checks internal invariants only: it traps in builds without `NDEBUG` and compiles out of Release. Caller input is validated and refused with a status in every build.
+
+## Where the code comes from
+
+The first Maul3D, of July 2026, was a port of Box3D, with a solver from Maul2D's port of Box2D. In September 2026 most of it was written anew, with other data structures and in places other algorithms, but these files still take the same steps and are altered versions of theirs. Each opens with all copyright lines, with the years of the file it follows, and with what is theirs and what is ours.
+
+| Part | Files in `src/` | What follows Box3D |
+|---|---|---|
+| Solver | `solver.c`, `solver_math.c`, `solver_math.h`, `integrate.c` | the order of a substep and the soft constraint (Box2D too), and how forces and damping go in |
+| Contacts | `contact_constraint.h`, `contact_prepare.c`, `contact_solver.c`, `contact_kernel.c`, `contact_kernel.h`, and the manifold in `world_internal.h` | the rows, their order and their limits, and what a manifold holds |
+| Settings | `world.h` | the values a world starts with |
+| Joints | `joint_solver.c`, `joint_row.c` and `joint_lanes.c` with their headers, `joint_spherical.c`, `joint_revolute.c`, `joint_prismatic.c`, `joint_weld.c`, `joint_wheel.c`, `joint_distance.c`, `joint_motor.c`, `joint_parallel.c`, `joint_pulley.c` | which rows a joint has, and how a spring, a motor and a limit work; the pulley's rope row is Box2D 2.4's |
+| Collision | `manifold.c`, `hull_sat.c`, `triangle_contact.c`, `triangle_contact.h`, `manifold_mesh.c`, `mesh_weld.c`, `mesh_dense.c`, `kept_contact.c`, and the half edges in `hull.c` | the order of the tests, which contact wins, and which contacts of a mesh count, and keeping a contact over steps |
+| Distance, sweeps and rays | `distance.c`, `distance.h`, `continuous.c`, `raycast.c`, and a body's extents in `shape_mass.c` | what the queries take and return, which bodies sweep, and rays at spheres and hulls |
+| Others | `dynamic_tree.c`, `dynamic_tree.h`, `island.c`, `destruction.c` | where a new leaf goes, when a body rests, the push of a blast |
+
+The definitions and the names of the public interface also follow Box2D's and Box3D's. Both are under the MIT license: `LICENSES/MIT-box3d.txt` and `LICENSES/MIT-box2d.txt`.
+
+The rest is this library's own code, much of it written from [published work](references.md): the hull builder, GJK, the time of impact, the free rotation, vehicles, characters, soft bodies, voxels, water, rays at the other shapes, shape casts, and all of recording, rollback and replay. `softbody_contact.c` has one function printed in a book, which it names. Each function was compared with those of Jolt Physics 5.7.0, Bullet, PhysX, ReactPhysics3D, qhull, libccd, qu3e, Rapier and Parry, and nothing of theirs was found.
+
+Whoever passes the library on, as source or inside a program, passes on `LICENSE` and both texts with it. `cmake --install` puts all three in `share/licenses/maul3d/`, and the package test checks that they are there.

@@ -297,6 +297,9 @@ if(MAUL3D_DIFFERENTIAL)
 endif()
 if(MAUL3D_INSTALL)
     include(cmake/Install.cmake)
+    # The texts whoever passes the library on passes on with it.
+    install(FILES LICENSE LICENSES/MIT-box2d.txt LICENSES/MIT-box3d.txt
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/${PROJECT_NAME})
 endif()
 if(MAUL3D_TEST_PACKAGE AND MAUL3D_INSTALL AND MAUL3D_BUILD_TESTS)
     add_test(NAME package

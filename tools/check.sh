@@ -89,7 +89,7 @@ preset() {
 # whole engine.
 labels_for() {
     case "$1" in
-    *.md | LICENSE | .github/* | docs/* | bindings/* | tools/*.py | tools/*.txt | tools/check.sh) ;;
+    *.md | LICENSE | LICENSES/* | .github/* | docs/* | bindings/* | tools/*.py | tools/*.txt | tools/check.sh) ;;
     test/fuzz_*) ;; # the fuzz targets run beside the tests: see reaches_fuzz
     bench/* | test/test_bench.c) ;; # the bench scenes run in Release only: tools/check.sh full
     test/test_golden.c) echo "golden golden_hostile" ;;

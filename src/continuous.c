@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // Continuous collision. A dynamic body that moved further in a step than
 // half its thinnest extent sweeps every shape against what it passed:
@@ -12,6 +13,13 @@
 // is past a static face all the same is put back in front of it
 // (HoldInFront). Bullets never sweep against bullets. Bodies go in
 // ascending index order, so later bodies see earlier pull-backs.
+//
+// Altered from Box3D's solver.c.
+// Theirs: which bodies sweep and against what, and that the first impact pulls the body
+// back.
+// Ours: faces a shape goes along, voxels, meshes, planes and what holds a body in front of
+// the ground.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "continuous.h"
 

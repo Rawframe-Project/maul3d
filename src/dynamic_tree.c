@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // The broadphase tree: a bounding volume hierarchy over fat leaf boxes
 // in double precision, kept height balanced as an AVL tree so a query
@@ -19,6 +20,12 @@
 //
 // Every decision is a comparison of double sums and products, so the
 // tree shape is a pure function of the operation history.
+//
+// Altered from Box3D's dynamic_tree.c.
+// Theirs: a new leaf looks for its place along one way down, with the cost its ancestors
+// take on.
+// Ours: the balance, moves, rebuilds, masks and the boxes in double.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "dynamic_tree.h"
 

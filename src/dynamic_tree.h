@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // The broadphase tree over fat leaf boxes, AVL balanced, in double
 // bounds because world positions are double and a float tree degrades
 // far from the origin. The tree is snapshot state: its shape is a pure
 // function of the operation history, and restoring it byte for byte
 // keeps rollback exact.
+//
+// Altered from Box3D's types.h and dynamic_tree.c.
+// Theirs: what a node holds.
+// Ours: boxes in double, the mask of a subtree and the wear.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #ifndef MAUL3D_SRC_DYNAMIC_TREE_H
 #define MAUL3D_SRC_DYNAMIC_TREE_H

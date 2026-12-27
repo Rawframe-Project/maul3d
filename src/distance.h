@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // GJK distance and time of impact: internal declarations.
+//
+// Altered from Box3D's types.h.
+// Theirs: what the queries take and return, the sweep and the states of a time of impact.
+// Ours: the ray cast and the bound on the turn.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #ifndef MAUL3D_SRC_DISTANCE_H
 #define MAUL3D_SRC_DISTANCE_H

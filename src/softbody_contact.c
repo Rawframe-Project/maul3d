@@ -55,8 +55,9 @@ static m3Vec3 ClosestOnEdges(m3Vec3 p, m3Vec3 a, m3Vec3 b, m3Vec3 c, float* len2
     return best;
 }
 
-// Closest point on a triangle to a point (barycentric clamp, the
-// textbook regions walk). The walk's sign tests and its interior
+// Closest point on a triangle to a point. The walk over the regions is the one
+// printed in C. Ericson, Real-Time Collision Detection, section 5.1.5; what
+// comes after it is ours. The walk's sign tests and its interior
 // barycentrics cancel catastrophically on a thin triangle: the region
 // can come out wrong and the interior point land far from the closest
 // one, or outside the triangle. So the interior answer is kept only when

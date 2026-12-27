@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2026 Erin Catto (Box3D)
+// Dirk Gregorius contributed portions of Box3D's code
 //
 // Convex distance and time of impact. Every convex shape is a point set
 // plus a radius, so one distance kernel serves spheres, capsules, hulls
@@ -17,6 +19,12 @@
 // the cores shrinks no faster than the relative speed of the centers
 // along the normal plus each body's angular speed times its reach, so
 // advancing by the gap over that bound never passes the first contact.
+//
+// Altered from Box3D's distance.c.
+// Theirs: what the queries take and return, how a sweep moves, and the distance a time of
+// impact stops at.
+// Ours: the algorithms: the simplex, the advance and the ray cast.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "distance.h"
 

@@ -1,11 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2026 Erin Catto (Box3D)
+// Dirk Gregorius contributed portions of Box3D's code
 //
 // Hull infrastructure: the analytic box builder and the interned,
 // refcounted, immutable hull pool (lifetime 3 in the memory model).
 // The QuickHull point-cloud builder and the general mass integrator
 // arrive together in a later slice (fracture fragments need them);
 // boxes need neither, their mass properties are closed form.
+//
+// Altered from Box3D's hull.c.
+// Theirs: half edges in pairs, a twin beside its twin.
+// Ours: how they are found, the box, the mass, the checks and the shared slots.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "hull.h"
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // The joint solver's stages. Prepare fills what every joint shares and
 // hands the rest to its kind. Each pass then loads the two bodies,
@@ -14,6 +15,12 @@
 //   d(q.w)/dt = -(1/2) u . v,   d(q.v)/dt = (1/2) (w u + u x v),
 // where q = (v, w). Every angle and alignment row below takes its
 // gradient from this.
+//
+// Altered from Box3D's joint.c.
+// Theirs: the stages of a joint, and its error from what the bodies moved since the step
+// began.
+// Ours: the waves, what a joint keeps, and the limits.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "joint_solver.h"
 
