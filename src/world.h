@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // World lifecycle, tuning knobs and events: internal declarations.
+//
+// Altered from Box3D's types.c.
+// Theirs: the values a world starts with, but for the highest spin.
+// Ours: all else.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #ifndef MAUL3D_SRC_WORLD_H
 #define MAUL3D_SRC_WORLD_H

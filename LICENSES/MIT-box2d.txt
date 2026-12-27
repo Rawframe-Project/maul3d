@@ -1,5 +1,6 @@
 Box2D, https://github.com/erincatto/box2d
-Its LICENSE follows.
+Its LICENSE follows. src/joint_pulley.c follows version 2.4.1, whose LICENSE has the
+line "Copyright (c) 2019 Erin Catto" and is otherwise the same.
 
 MIT License
 

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2026 Erin Catto (Box3D)
+// Dirk Gregorius contributed portions of Box3D's code
 //
 // Closest-hit ray casting. The world cast localizes the
 // double origin per shape (the hybrid precision pattern), runs an
@@ -9,6 +11,13 @@
 // plane and nothing-else passes; a descending ray traversal is a
 // performance refinement that joins the BVH work when profiles ask.
 // Front faces only, everywhere: winding is a contract.
+//
+// Altered from Box3D's sphere.c and hull.c.
+// Theirs: the steps against a sphere, by the closest approach, and against a hull, face by
+// face.
+// Ours: capsules, voxels, triangles and height fields, rays that are long or start far
+// away, and front faces only.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "raycast.h"
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2025 Erin Catto (Box3D)
 //
 // Two hulls that lie on each other, or one on a plane, keep their contact for
 // as long as they hardly move: the normal and the arms stay in the world as
@@ -10,8 +11,7 @@
 // itself. It is the arms that hold it up. The normal is kept with them since
 // it is the full test that costs the time.
 //
-// The method is Box3D's contact recycling (Erin Catto,
-// https://github.com/erincatto/box3d); the rules and the code are our own.
+// The method is Box3D's contact recycling (https://github.com/erincatto/box3d).
 //
 // A contact is tested anew when
 //   - a corner can have moved by k_move against the other hull,
@@ -30,6 +30,15 @@
 //
 // The bound is a length and does not go with the size of the hulls: what moves
 // a column is its sag, and gravity and the contact's frequency set that.
+//
+// Altered from the contact recycling in Box3D's physics_world.c, whose comment asks to be
+// cited.
+// Theirs: keeping a contact while the bodies have moved and turned little, by the way and
+// the turn together, with its arms as they were and its separation brought up along the
+// old normal.
+// Ours: what is measured and against which limits, when the normal is made anew, and which
+// contacts are never kept.
+// Their license is in LICENSES/MIT-box3d.txt.
 
 #include "kept_contact.h"
 
