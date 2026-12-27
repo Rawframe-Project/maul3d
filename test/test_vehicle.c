@@ -660,6 +660,87 @@ static void TestVehicleContracts(void)
     m3DestroyWorld(world);
 }
 
+// A car on six driven wheels, without throttle.
+static m3BodyId SixWheeler(m3World* world, m3Pos3 at, m3Vec3 velocity, m3DifferentialMode mode)
+{
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.type = m3_dynamicBody;
+    bd.position = at;
+    bd.linearVelocity = velocity;
+    m3BodyId chassis = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    NewBoxShape(world, chassis, &sd, (m3Vec3){1.0f, 0.2f, 0.4f});
+    m3VehicleDef vd = m3DefaultVehicleDef();
+    vd.chassisId = chassis;
+    vd.wheelCount = 6;
+    static const float along[3] = {-0.8f, 0.4f, 0.9f};
+    for (int32_t w = 0; w < 6; ++w)
+    {
+        vd.wheels[w].anchor = (m3Vec3){along[w / 2], -0.2f, (w & 1) != 0 ? 0.4f : -0.4f};
+        vd.wheels[w].driven = true;
+    }
+    m3DrivetrainDef drive = m3DefaultDrivetrainDef();
+    drive.differentialMode = mode;
+    drive.differentialCoupling = 200.0f;
+    m3Vehicle_SetDrivetrain(world, NewVehicle(world, &vd), &drive);
+    return chassis;
+}
+
+// How fast a car gets that has gone at 20 m/s and comes to a stop with its last
+// two wheels past an edge.
+static float FastestAtTheEdge(m3DifferentialMode mode)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.position = (m3Pos3){-20.0, -0.5, 0.0};
+    m3ShapeDef sd = m3DefaultShapeDef();
+    NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){20.0f, 0.5f, 4.0f});
+    m3Vec3 still = {0.0f, 0.0f, 0.0f};
+    m3BodyId chassis = SixWheeler(world, (m3Pos3){-20.0, 0.8, 0.0}, still, mode);
+    for (int32_t t = 0; t < 60; ++t)
+    {
+        CHECK(m3World_Step(world, 1.0f / 60.0f, 4) == m3_success, "the car settles");
+    }
+    m3Body_SetLinearVelocity(world, chassis, (m3Vec3){20.0f, 0.0f, 0.0f});
+    CHECK(m3World_Step(world, 1.0f / 60.0f, 4) == m3_success, "the car goes");
+    m3Pos3 over = m3Body_GetPosition(world, chassis);
+    over.x = -0.65;
+    m3Body_SetTransform(world, chassis, over, m3Body_GetRotation(world, chassis));
+    m3Body_SetLinearVelocity(world, chassis, still);
+    m3Body_SetAngularVelocity(world, chassis, still);
+    float most = 0.0f;
+    for (int32_t t = 0; t < 30; ++t)
+    {
+        CHECK(m3World_Step(world, 1.0f / 60.0f, 4) == m3_success, "the car stands");
+        most = fmaxf(most, fabsf(m3Body_GetLinearVelocity(world, chassis).x));
+    }
+    m3DestroyWorld(world);
+    return most;
+}
+
+// A wheel in the air keeps no speed that the differential could hold the others
+// to: without throttle a locked one leaves the car as an open one does, on an
+// edge and in the step in which it lands.
+static void TestAWheelInTheAirDoesNotPull(void)
+{
+    float open = FastestAtTheEdge(m3_differentialOpen);
+    float locked = FastestAtTheEdge(m3_differentialLocked);
+    CHECK(locked < open + 0.2f, "a car without throttle is not pulled by its wheels in the air");
+
+    float after[2];
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        m3World* world = PlaneWorld();
+        m3BodyId chassis = SixWheeler(world, (m3Pos3){0.0, 0.8, 0.0}, (m3Vec3){20.0f, 0.0f, 0.0f},
+                                      i == 0 ? m3_differentialOpen : m3_differentialLocked);
+        CHECK(m3World_Step(world, 1.0f / 60.0f, 4) == m3_success, "the car lands");
+        after[i] = m3Body_GetLinearVelocity(world, chassis).x;
+        m3DestroyWorld(world);
+    }
+    CHECK(fabsf(after[0] - after[1]) < 1.0e-3f, "a car that lands at speed is not braked by it");
+}
+
 int main(void)
 {
     TestSuspensionSettle();
@@ -675,6 +756,7 @@ int main(void)
     TestDriveOnFragment();
     TestPoolAndCascade();
     TestVehicleContracts();
+    TestAWheelInTheAirDoesNotPull();
     if (s_failures == 0)
     {
         printf("test_vehicle: all green\n");

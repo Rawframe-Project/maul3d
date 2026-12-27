@@ -123,10 +123,12 @@ engine and a gearbox:
 - **Clutch.** Each shift cuts the drive for `clutchSteps` steps, and
   the automatic gearbox does not shift again until it closes.
 - **Differential.** Open shares the drive equally. Limited slip and
-  locked pull each driven wheel's speed toward the driven wheels' mean
-  speed of the previous step, with `differentialCoupling` newtons per
-  m/s of difference; limited slip holds that pull within the
-  engine's own force per wheel.
+  locked pull each driven wheel's speed toward the mean speed that the
+  driven wheels on the ground had in the previous step, with
+  `differentialCoupling` newtons per m/s of difference; limited slip
+  holds that pull within the engine's own force per wheel. A wheel in
+  the air does not count, and none is pulled in the step after one in
+  which no driven wheel touched the ground.
 
 The default drivetrain is a small car's: a curve from 120 N m at
 1000 rpm to 200 N m at 3000 rpm, five gears from 3.5 to 0.9, a 3.2
