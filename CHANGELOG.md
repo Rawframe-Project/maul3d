@@ -21,9 +21,9 @@ with those of another minor version.
 
 **Check the stack of your threads.** Give the thread that calls the library at least
 128 KiB, and those that run its tasks at least 64. A step takes up to 61 KiB on x86-64,
-about as before. The guide promised less for the tasks than they could take in an optimized build:
-under 48 KiB, where it is under 56. Emscripten gives a program 64 KiB unless
-`-sSTACK_SIZE` says otherwise, which is too little.
+about as before. A task takes up to 56, where the guide promised 48 for an optimized
+build. Emscripten gives a program 64 KiB unless `-sSTACK_SIZE` says otherwise, which is
+too little.
 ([threads and stacks](https://github.com/Rawframe-Project/maul3d/blob/v1.16.0/docs/user/determinism.md))
 
 A step in microseconds, 1.15.1 and 1.16.0, 4 substeps, on a Ryzen 9 9950X and on a Mac
@@ -56,11 +56,13 @@ hangs, 3 to 5 for cloth and capes that a body holds. They are next.
   [how far solids stretch](https://github.com/Rawframe-Project/maul3d/blob/v1.16.0/docs/user/soft-bodies.md))
 - **The worst edge of a thin body of tetrahedra that hangs from its corners is further
   off** at every number of substeps: 14.0, 4.0 and 1.2 % at 2, 4 and 8, where it was 9.1,
-  2.5 and 0.6. ([#707](https://github.com/Rawframe-Project/maul3d/pull/707))
+  2.5 and 0.6, while the average stays.
+  ([#707](https://github.com/Rawframe-Project/maul3d/pull/707))
 - **Stiff blocks under `pressure` end at another size.** At a pressure of 2 and a
   `compliance` of 0 they are some 3 % larger. At 2.5 and more they stop at 2.4 times their
   volume, and with a `compliance` of 1e-4 a pressure of 5 gives 2.6 times at 2 substeps and
-  3.4 at 4. More substeps or a larger `compliance` bring them closer to what you ask for.
+  3.4 at 4. A larger `compliance` brings them closer to what you ask for, and so do more
+  substeps, unless it is 0.
   ([#703](https://github.com/Rawframe-Project/maul3d/pull/703),
   [#707](https://github.com/Rawframe-Project/maul3d/pull/707))
 
@@ -83,8 +85,8 @@ hangs, 3 to 5 for cloth and capes that a body holds. They are next.
   ([#709](https://github.com/Rawframe-Project/maul3d/pull/709),
   [#708](https://github.com/Rawframe-Project/maul3d/issues/708))
 - **A stiff soft body under a high `pressure` comes to rest.** A block under a
-  pressure of 3 tore about at 29 m/s, alone in an empty world, and turned faster and faster. A turn
-  you give it stays.
+  pressure of 3 tore about at 29 m/s, alone in an empty world, and turned faster and
+  faster. A turn you give it stays.
   ([#703](https://github.com/Rawframe-Project/maul3d/pull/703),
   [#698](https://github.com/Rawframe-Project/maul3d/issues/698))
 - **A soft body that is pushed into a third one meets it in the same substep** if the
