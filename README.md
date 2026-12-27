@@ -15,7 +15,7 @@ Written in C. No dependencies. MIT.</p>
 
 <p align="center"><a href="docs/user/getting-started.md">Get started</a> · <a href="docs/user/samples.md">Samples</a> · <a href="https://rawframe-project.github.io/maul3d/">Documentation</a> · <a href="https://rawframe-project.github.io/maul3d/api.html">API reference</a></p>
 
-A 38 ton steel ball, a concrete frame, 3,200 pieces of concrete and brick. Maul3D computed every movement and saved a snapshot at every tick, then ran time backward by restoring them. The program decides which columns crack, and when, and puts the pieces in their place. STATE is a hash of the world, and every restored one matches the original. The clips on this page are such runs, rendered in Blender, which adds the dust and the steel bars.
+A 38 ton steel ball, a concrete frame, 3,200 pieces of concrete and brick. Maul3D computed every movement and saved a snapshot at every tick, then ran time backward by restoring them. The program decides which columns crack, and when, and puts the pieces in their place. STATE is a hash of the world, and every restored one matches the original. The clips on this page are such runs, made with 1.14.3 and rendered in Blender, which adds the dust and the steel bars.
 
 ## What one millimeter does
 
@@ -100,7 +100,7 @@ The [performance page](docs/internals/performance.md) measures the engine beside
 | Choose Maul3D if you need | Choose Jolt if you need |
 |---|---|
 | Exact snapshots, rollback and replays as the core of the design | An engine proven in shipped games |
-| Voxel destruction inside the same rollback | Tracked vehicles and motorcycles, or a build for iOS and Android |
+| Voxel destruction inside the same rollback | A fuller vehicle model, with wheel inertia and tire slip curves, or a build for iOS and Android |
 | A plain C API that any language can call | A C++ API with a large community |
 
 ## What is inside
