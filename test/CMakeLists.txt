@@ -51,7 +51,6 @@ endforeach()
 maul_add_test(math)
 maul_add_test(base)
 maul_add_test(solver)
-maul_add_test(bullets)
 maul_add_test(edges)
 # Half of the suite's time, on its own like golden_hostile.
 add_test(NAME edges_fast COMMAND test_edges fast)

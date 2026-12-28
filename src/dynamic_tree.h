@@ -70,10 +70,6 @@ void m3TreeRemove(m3Tree* tree, int32_t nodeId);
 /// never needs a free node.
 void m3TreeMove(m3Tree* tree, int32_t nodeId, const double lo[3], const double hi[3]);
 
-// Grows a leaf's box to hold another one too, and nothing else of the tree but
-// the boxes above it. m3TreeMove gives the leaf a box of its own again.
-void m3TreeGrow(m3Tree* tree, int32_t nodeId, const double lo[3], const double hi[3]);
-
 /// Changes a leaf's kind bits.
 void m3TreeSetMask(m3Tree* tree, int32_t nodeId, uint32_t mask);
 
