@@ -700,7 +700,9 @@ static m3Pos3 ShapeMiddle(const m3World* world, int32_t shape, m3Pos3 p, m3Quat 
 }
 
 // Moves a body by distance along the unit normal n and stops its velocity
-// into it, along the axes it may move on. One locked against that stays.
+// into it, along the axes it may move on. One locked against that stays. The speed left on
+// a locked axis is not counted: divided by a small share, it would come back many times over
+// along the free ones.
 static void PushAlong(m3World* world, int32_t body, m3Vec3 n, float distance)
 {
     uint8_t locks = world->bodies.bodyLocks[body];
@@ -716,7 +718,8 @@ static void PushAlong(m3World* world, int32_t body, m3Vec3 n, float distance)
     xf->p.y += (double)(distance / share * way.y);
     xf->p.z += (double)(distance / share * way.z);
     m3Vec3* v = &world->bodies.linearVelocities[body];
-    *v = m3Sub3(*v, m3MulSV3(m3MinF(m3Dot3(*v, n), 0.0f) / share, way));
+    m3Vec3 stopped = m3Sub3(*v, m3MulSV3(m3MinF(m3Dot3(*v, way), 0.0f) / share, way));
+    *v = m3CapSpeed(stopped, M3_SPEED_LIMIT);
 }
 
 // Casts one shape's middle from its place at the start to its place now.

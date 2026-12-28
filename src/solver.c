@@ -595,6 +595,23 @@ static void SolveSubsteps(m3World* world, m3StepScratch* s, int32_t substeps, m3
     prof->softBodies = (float)run.softMs;
 }
 
+// A joint still pushes on an end that is disabled, which is no mover. Its speed is held
+// like a mover's, or a snapshot would carry one that a restore refuses.
+static void CapDisabledEnds(m3World* world, const m3JointConstraint* joints, int32_t count)
+{
+    for (int32_t j = 0; j < count; ++j)
+    {
+        const int32_t ends[2] = {joints[j].bodyA, joints[j].bodyB};
+        for (int32_t k = 0; k < 2; ++k)
+        {
+            if (world->bodies.bodyEnabled[ends[k]] == 0)
+            {
+                m3CapMoverSpeeds(world, ends, k, k + 1);
+            }
+        }
+    }
+}
+
 // After the substeps: host forces are consumed (a force lives for one
 // step, and only movers can carry one), restitution runs and the speed
 // limit holds its result, impulses are
@@ -608,6 +625,7 @@ static void FinishSolve(m3World* world, const m3StepScratch* s)
     }
     m3RunContactStage(world, &s->contacts, m3_contactRestitution);
     m3CapMoverSpeeds(world, s->movers, 0, s->moverCount);
+    CapDisabledEnds(world, s->joints, s->jointCount);
     m3RunContactStage(world, &s->contacts, m3_contactStore);
     m3FinishJointOrder(&s->jointOrder, s->joints);
     m3StoreJointImpulses(world, s->joints, s->jointCount);

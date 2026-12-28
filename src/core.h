@@ -264,6 +264,17 @@ static inline m3Pos3 m3HoldPosition(m3Pos3 p)
     return p;
 }
 
+// v times scale, with each component held within cap: the product can round just past
+// it, and a restore refuses a speed that does.
+static inline m3Vec3 m3ScaleToCap(m3Vec3 v, float scale, float cap)
+{
+    m3Vec3 u = m3MulSV3(scale, v);
+    u.x = m3MaxF(m3MinF(u.x, cap), -cap);
+    u.y = m3MaxF(m3MinF(u.y, cap), -cap);
+    u.z = m3MaxF(m3MinF(u.z, cap), -cap);
+    return u;
+}
+
 // v scaled down to length cap when it is longer. A vector within the cap
 // comes back unchanged, and one whose squared length overflows is scaled
 // by its largest component first, so the result is finite either way. v
@@ -278,7 +289,7 @@ static inline m3Vec3 m3CapSpeed(m3Vec3 v, float cap)
     }
     if (v2 <= FLT_MAX)
     {
-        return m3MulSV3(cap / sqrtf(v2), v);
+        return m3ScaleToCap(v, cap / sqrtf(v2), cap);
     }
     float big = m3MaxF(m3AbsF(v.x), m3MaxF(m3AbsF(v.y), m3AbsF(v.z)));
     m3Vec3 u;
@@ -293,7 +304,7 @@ static inline m3Vec3 m3CapSpeed(m3Vec3 v, float cap)
         u.y = m3AbsF(v.y) > FLT_MAX ? (v.y > 0.0f ? 1.0f : -1.0f) : 0.0f;
         u.z = m3AbsF(v.z) > FLT_MAX ? (v.z > 0.0f ? 1.0f : -1.0f) : 0.0f;
     }
-    return m3MulSV3(cap / sqrtf(m3Dot3(u, u)), u);
+    return m3ScaleToCap(u, cap / sqrtf(m3Dot3(u, u)), cap);
 }
 
 // What a stored contact or joint impulse may change, per component, in a

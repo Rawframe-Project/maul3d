@@ -724,10 +724,12 @@ void m3VehicleApplySuspension(m3World* world, float dt)
             }
             hubDrop /= (float)world->vehicles.vehWheelCount[slot];
             m3Vec3 side = m3RotateVec3(xf->q, (m3Vec3){0.0f, 0.0f, 1.0f});
-            world->bodies.angularVelocities[chassis] =
-                m3Add3(world->bodies.angularVelocities[chassis], m3MulSV3(drr, fwd));
-            world->bodies.linearVelocities[chassis] =
+            // Held here, since the solver holds no chassis that is disabled.
+            m3Vec3 spin = m3Add3(world->bodies.angularVelocities[chassis], m3MulSV3(drr, fwd));
+            m3Vec3 speed =
                 m3Add3(world->bodies.linearVelocities[chassis], m3MulSV3(drr * hubDrop, side));
+            world->bodies.angularVelocities[chassis] = m3CapSpeed(spin, M3_SPEED_LIMIT);
+            world->bodies.linearVelocities[chassis] = m3CapSpeed(speed, M3_SPEED_LIMIT);
         }
     }
 }
