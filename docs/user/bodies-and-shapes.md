@@ -332,19 +332,30 @@ other's way, so that they still touch when the next step looks for their
 contact, which changes their velocities. With a kinematic body the bullet
 goes all the way. With a dynamic one they go as far as its momentum takes
 both: a truck carries a pebble along, and a pebble that hits a truck waits
-at it. What stands in the way stops them: a static shape, a kinematic body
-at rest or a body that sleeps. A bullet that lies on something is not
-pushed into it.
+at it. What holds the bullet holds it on that way too:
 
-Some things still get past a bullet:
+| What holds it | What the bullet does |
+|---|---|
+| Something in the way, at rest or moving | Stops at it, and a dynamic body it goes with stops too. |
+| A contact with the ground, a crate, a lift or another bullet | Goes along it, not into it, and does not turn. A lift takes it along. |
+| A joint, or an anchor of a soft body | Stays. A dynamic body waits at it, a kinematic one goes on without it. |
+| A lock against an axis | Moves only along the free ones. |
+| A sensor, a filtered pair, a joint that only filters | Goes on: these hold nothing. |
 
-- Another bullet. Two of them do not sweep against each other.
-- Anything, while the bullet sleeps.
-- A kinematic body that goes on through a wall or a floor that holds the
-  bullet.
-- A body that turns more than about 20 degrees in a step.
-- A body that a wall stops in the same step. It is taken to go evenly over
-  the whole step.
+A dynamic body on a joint of its own takes along a bullet no heavier than
+itself, and goes on past a heavier one.
+
+Some things still get past a bullet: another bullet, a kinematic body that
+goes on through a wall that holds the bullet, a body that turns more than
+about 20 degrees in a step, one that a wall stops in the same step, and
+anything while the bullet sleeps. And some still go into each other:
+
+- What closely follows a body that waits at a bullet, for that step.
+- A bullet that two bodies press from both sides.
+- A bullet on a joint that is fast itself. It stops at what it meets as at
+  a wall, and its joint pulls it on in the next step.
+- A pair that the pre-solve callback refuses. It is asked once the two
+  touch, so for the rest of that step the bullet goes along.
 
 `m3World_EnableContinuous` turns the whole pass off or on; it is on by
 default.
