@@ -424,7 +424,7 @@ enum
 {
     k_jointStages = M3_JOINT_WAVES + 1,
     k_colorStages = M3_GRAPH_COLORS + 1,
-    k_substepStages = k_passes * (1 + k_jointStages + k_colorStages) + 2
+    k_substepStages = k_passes * (2 + k_jointStages + k_colorStages) + 2
 };
 
 typedef struct SubstepRun SubstepRun;
@@ -485,6 +485,15 @@ static void JointRange(int32_t begin, int32_t end, void* context)
     m3JointPass pass = {task->pass == k_pushPass, s->h, s->invH};
     m3SolveJoints(world, s->joints, &s->jointOrder, from + begin, from + end, s->deltaPos,
                   s->deltaRot, &pass);
+}
+
+// The rows through light bodies, one after the other.
+static void SqueezeStage(int32_t begin, int32_t end, void* context)
+{
+    (void)begin;
+    (void)end;
+    const PassTask* task = (const PassTask*)context;
+    m3RunSqueezes(task->run->world, &task->run->s->contacts, task->pass == k_pushPass);
 }
 
 // All soft bodies: they pin and push each other and the bodies, one after the
@@ -554,6 +563,11 @@ static void AddPass(SubstepRun* run, int32_t pass)
         run->joints[pass][w] = (PassTask){run, pass, w};
     }
     AddStage(run, MoverRange, &run->joints[pass][0], run->s->moverCount, 32, false);
+    if (pass != k_warmPass)
+    {
+        AddStage(run, SqueezeStage, &run->joints[pass][0],
+                 run->s->contacts.squeezeCount > 0 ? 1 : 0, 1, true);
+    }
     for (int32_t w = 0; w < k_jointStages; ++w)
     {
         AddStage(run, JointRange, &run->joints[pass][w], starts[w + 1] - starts[w], 2,

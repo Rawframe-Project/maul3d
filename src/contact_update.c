@@ -82,6 +82,20 @@ static Ways OldWays(const PairPass* pass, uint64_t key, int32_t old)
     return ways;
 }
 
+// Takes back the pushes that stopped a blow: the next step starts without them.
+static void ForgetSpent(const Ways* ways)
+{
+    for (int32_t w = 0; w < ways->count; ++w)
+    {
+        m3ManifoldPoint* first = &ways->way[w]->points[0];
+        if ((first->flags & M3_PUSH_SPENT) != 0u)
+        {
+            m3ForgetImpulses(ways->way[w]);
+            first->flags = (uint16_t)(first->flags & ~M3_PUSH_SPENT);
+        }
+    }
+}
+
 // The manifold that pushes most nearly as another one does, the earlier of
 // equals.
 static int32_t NearestWay(const Ways* ways, m3Vec3 normal)
@@ -320,6 +334,7 @@ static void UpdateOnly(const PairPass* pass, int32_t pair, uint64_t key, int32_t
     Ways previous;
     previous.count = old >= 0 ? 1 : 0;
     previous.way[0] = old >= 0 ? (m3Manifold*)&pass->old->manifolds[old] : NULL;
+    ForgetSpent(&previous);
     m3FullTest* test = &world->contacts.tests[pair];
     if (old < 0)
     {
@@ -366,6 +381,7 @@ static void UpdatePair(const PairPass* pass, int32_t pair, uint64_t key, int32_t
     }
     memset(&world->contacts.tests[pair], 0, sizeof(m3FullTest));
     Ways previous = OldWays(pass, key, old);
+    ForgetSpent(&previous);
     m3FurtherList further = {pass->found + (size_t)pair * M3_MAX_FURTHER, 0,
                              m3FurtherReach(world, shapeA, shapeB, pass->dt)};
     if (PairStill(world, shapeA, shapeB, &previous))

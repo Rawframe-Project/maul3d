@@ -25,6 +25,10 @@ int32_t m3PrepareContacts(m3World* world, m3ContactConstraint* constraints, cons
 // Colors the prepared constraints. Returns false on a scratch stall.
 M3_NODISCARD bool m3ColorContacts(m3World* world, m3ContactPlan* plan);
 
+// Runs the rows through light bodies one after the other (squeeze.h), soft as the solve
+// stage or hard as the relax stage. Before the contacts of that stage.
+void m3RunSqueezes(m3World* world, const m3ContactPlan* plan, bool soft);
+
 void m3RunContactStage(m3World* world, const m3ContactPlan* plan, m3ContactStage stage);
 
 // One color of a warm start, solve or relax stage, as a stage of a staged

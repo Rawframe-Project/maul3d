@@ -13,6 +13,7 @@
 #include "softbody_cull.h"
 #include "softbody_edges.h"
 #include "softbody_push.h"
+#include "squeeze.h"
 
 int64_t m3StepScratchBytes(const m3World* world)
 {
@@ -38,13 +39,13 @@ int64_t m3StepScratchBytes(const m3World* world)
                      (int64_t)sizeof(m3SoftMeet)) +
         m3StackBytes(world->softBodies.softBodyCapacity > 0 ? 1 : 0, (int64_t)sizeof(m3SoftSweep)) +
         m3StackBytes(pairs, (int64_t)sizeof(m3ContactConstraint)) +
-        m3SeamScratchBytes(world->shapes.shapeCapacity, pairs) + // contacts by round shape
-        m3StackBytes(bodies, (int64_t)sizeof(m3Vec3)) +          // position deltas
-        m3StackBytes(bodies, (int64_t)sizeof(m3Quat)) +          // rotation deltas
-        m3StackBytes(bodies, (int64_t)sizeof(m3Mat3)) +          // world inertia
-        m3StackBytes(pairs, 1) +                                 // contact colors
-        m3StackBytes(bodies, (int64_t)sizeof(uint32_t)) +        // colors used per body
-        m3StackBytes(pairs, (int64_t)sizeof(int32_t)) +          // contacts by color
+        m3SeamScratchBytes(world->shapes.shapeCapacity, pairs) +        // contacts by round shape
+        m3StackBytes(bodies, (int64_t)sizeof(m3Vec3)) +                 // position deltas
+        m3StackBytes(bodies, (int64_t)sizeof(m3Quat)) +                 // rotation deltas
+        m3StackBytes(bodies, (int64_t)sizeof(m3Mat3)) +                 // world inertia
+        m3SqueezeScratchBytes(bodies, pairs) + m3StackBytes(pairs, 1) + // contact colors
+        m3StackBytes(bodies, (int64_t)sizeof(uint32_t)) +               // colors used per body
+        m3StackBytes(pairs, (int64_t)sizeof(int32_t)) +                 // contacts by color
         m3StackBytes(blocks, (int64_t)sizeof(m3ContactBlock)) +
         m3StackBytes(world->joints.jointCapacity, (int64_t)sizeof(m3JointConstraint)) +
         m3JointOrderScratchBytes(bodies, world->joints.jointCapacity) +

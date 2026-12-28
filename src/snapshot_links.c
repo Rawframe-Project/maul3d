@@ -20,6 +20,7 @@
 
 #include "allocator.h"
 #include "broad_phase.h"
+#include "further.h"
 #include "kept_contact.h"
 #include "manifold.h"
 #include "snapshot_bounds.h"
@@ -553,9 +554,10 @@ M3_NODISCARD static bool FullTestValid(const uint8_t* at, const uint8_t* manifol
                  m3InUnitQuat(at, sizeof(test), offsetof(m3FullTest, rotationB), 0);
     for (int32_t k = 0; k < M3_MANIFOLD_MAX_POINTS && valid; ++k)
     {
-        valid = k < points ? test.separations[k] <= M3_SPECULATIVE_DISTANCE &&
-                                 (manifold.points[k].flags & ~1u) == 0u
-                           : test.separations[k] == 0.0f;
+        valid = k < points
+                    ? test.separations[k] <= M3_SPECULATIVE_DISTANCE &&
+                          (manifold.points[k].flags & ~(k == 0 ? 1u | M3_PUSH_SPENT : 1u)) == 0u
+                    : test.separations[k] == 0.0f;
     }
     return valid;
 }

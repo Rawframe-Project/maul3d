@@ -173,6 +173,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/solver.c
     src/solver_math.c
     src/spherical_joint_params.c
+    src/squeeze.c
     src/state_check.c
     src/state_prefix.c
     src/state_table.c
