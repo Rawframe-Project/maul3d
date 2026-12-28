@@ -114,12 +114,14 @@ and the null id, counts no misuse, and the world keeps stepping.
 The broadphase pair table is fixed too: `pairCapacity` pairs, 8 per
 shape of `shapeCapacity` when it is left 0. A dense pile can find
 more pairs than that. The step then keeps the pairs of the lowest
-shape indexes, so twins, replays and threaded runs keep the same
-ones, and drops the rest for that step: the two shapes of a dropped
-pair get no contact and pass through each other. The step still
-runs whole for every other body. `m3Counters.pairsDropped` counts
-the drops, so check it while a game is in development and raise
-`pairCapacity` until it stays at zero:
+shape indexes, so twins, replays, threaded runs and restored worlds
+keep the same ones, and drops the rest for that step: the two shapes
+of a dropped pair get no contact and pass through each other. The step
+still runs whole for every other body. `m3Counters.pairsDropped` counts
+the drops of every step, those between sleeping bodies too, so check it
+while a game is in development and raise `pairCapacity` until it stays
+at zero. A step without room for the pairs of sleeping bodies searches
+for all of them again, which costs time as well:
 
 ```c
 uint64_t dropped = m3World_GetCounters(world).pairsDropped;

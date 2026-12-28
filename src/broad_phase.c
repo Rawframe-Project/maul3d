@@ -117,53 +117,43 @@ static void SortFrozenKeys(m3World* world, uint64_t* spare)
     contacts->frozenDirty = 0;
 }
 
-// Files a key in the frozen buffer. A full buffer keeps the lowest keys,
-// as the pair table does: it drops its dead keys and its duplicates
-// first, then a key below its highest takes that one's place. Which keys
-// it keeps then depends on the keys alone, not on the order a discovery
-// meets them in, which follows the tree's shape.
-static void FileFrozenKey(m3World* world, uint64_t key)
+// Files a key in the frozen buffer, which keeps the lowest ones as the pair table does. A
+// body that falls asleep only adds to it. When that finds no room, the next step files the
+// pairs of all sleeping bodies anew, and so does every step after it until all have room.
+// So what the buffer holds follows from where the bodies are now, and a world that was
+// restored holds the same.
+static void FileFrozenKey(m3World* world, uint64_t key, bool anew)
 {
     m3Contacts* contacts = &world->contacts;
-    if (contacts->sleepingPairCount == contacts->pairCapacity)
+    uint64_t* keys = contacts->sleepingPairKeys;
+    int32_t room = contacts->pairCapacity;
+    if (contacts->sleepingPairCount < room)
     {
-        DropDeadFrozenKeys(world);
-        SortFrozenKeys(world, NULL);
-    }
-    int32_t count = contacts->sleepingPairCount;
-    if (count < contacts->pairCapacity)
-    {
-        contacts->sleepingPairKeys[contacts->sleepingPairCount++] = key;
-        contacts->frozenDirty = 1;
+        keys[contacts->sleepingPairCount++] = key;
+        if (anew && contacts->sleepingPairCount == room)
+        {
+            m3HeapKeys(keys, room);
+        }
         return;
     }
-    // Full and sorted: find where the key belongs.
-    uint64_t* keys = contacts->sleepingPairKeys;
-    int32_t lo = 0;
-    int32_t hi = count;
-    while (lo < hi)
+    contacts->pairsFullQuery = 1;
+    if (!anew)
     {
-        int32_t mid = lo + (hi - lo) / 2;
-        if (keys[mid] < key)
-        {
-            lo = mid + 1;
-        }
-        else
-        {
-            hi = mid;
-        }
+        return;
     }
-    if (lo < count && keys[lo] == key)
+    contacts->pairsDropped += 1;
+    if (room > 0 && key < keys[0])
     {
-        return; // already filed
+        keys[0] = key;
+        m3SiftDownKey(keys, room, 0);
     }
-    contacts->pairsDropped += 1; // not carried while frozen
-    if (lo == count || count == 0)
-    {
-        return; // above every kept key
-    }
-    memmove(keys + lo + 1, keys + lo, (size_t)(count - 1 - lo) * sizeof(uint64_t));
-    keys[lo] = key; // the highest key falls off the end
+}
+
+// Whether a body files its own cold pairs when all are filed anew.
+M3_NODISCARD static bool Sleeps(const m3World* world, int32_t body)
+{
+    return world->bodies.bodyPool.alive[body] != 0 &&
+           world->bodies.types[body] != (uint8_t)m3_staticBody && world->bodies.awake[body] == 0;
 }
 
 typedef struct m3FreezeCtx
@@ -171,12 +161,16 @@ typedef struct m3FreezeCtx
     m3World* world;
     m3Aabb3d selfBounds;
     int32_t self;
+    bool anew; // all sleeping bodies file theirs, so of two the lower shape does
 } m3FreezeCtx;
 
 M3_NODISCARD static bool FreezeHit(int32_t other, void* context)
 {
     m3FreezeCtx* ctx = (m3FreezeCtx*)context;
-    if (other == ctx->self || !m3PairAllowed(ctx->world, ctx->self, other))
+    // A pair with a body that is awake is hot, and the step's own search finds it.
+    if (other == ctx->self || !m3PairAllowed(ctx->world, ctx->self, other) ||
+        m3PairHot(ctx->world, ctx->self, other) ||
+        (ctx->anew && other < ctx->self && Sleeps(ctx->world, ctx->world->shapes.shapeBody[other])))
     {
         return true;
     }
@@ -188,7 +182,7 @@ M3_NODISCARD static bool FreezeHit(int32_t other, void* context)
     int32_t i = ctx->self;
     uint64_t key = i < other ? (((uint64_t)i << 32) | (uint64_t)other)
                              : (((uint64_t)other << 32) | (uint64_t)i);
-    FileFrozenKey(ctx->world, key);
+    FileFrozenKey(ctx->world, key, ctx->anew);
     return true;
 }
 
@@ -199,13 +193,14 @@ M3_NODISCARD static bool FreezeHit(int32_t other, void* context)
 // set; the harvest dedupes. Without it the replay scrubber's seeks
 // diverged: a restored world's full query saw pairs the linear run
 // had never discovered.
-static void DiscoverShapePairs(m3World* world, int32_t sh)
+static void DiscoverShapePairs(m3World* world, int32_t sh, bool anew)
 {
     if (world->broadphase.proxyIds[sh] != M3_TREE_NULL)
     {
         m3FreezeCtx ctx;
         ctx.world = world;
         ctx.self = sh;
+        ctx.anew = anew;
         ctx.selfBounds = m3ShapeBounds(world, sh);
         m3TreeQuery(&world->broadphase.tree, ctx.selfBounds.lo, ctx.selfBounds.hi, FreezeHit, &ctx);
     }
@@ -220,21 +215,32 @@ static void DiscoverShapePairs(m3World* world, int32_t sh)
         }
         uint64_t key =
             p2 < sh ? (((uint64_t)p2 << 32) | (uint64_t)sh) : (((uint64_t)sh << 32) | (uint64_t)p2);
-        FileFrozenKey(world, key);
+        FileFrozenKey(world, key, anew);
+    }
+    world->contacts.frozenDirty = 1;
+}
+
+static void DiscoverBodyPairs(m3World* world, int32_t body, bool anew)
+{
+    for (int32_t sh = world->bodies.bodyShapeHead[body]; sh >= 0; sh = world->shapes.shapeNext[sh])
+    {
+        if (world->shapes.shapePool.alive[sh] != 0)
+        {
+            DiscoverShapePairs(world, sh, anew);
+        }
     }
     world->contacts.frozenDirty = 1;
 }
 
 void m3FreezeDiscoverPairs(m3World* world, int32_t body)
 {
-    for (int32_t sh = world->bodies.bodyShapeHead[body]; sh >= 0; sh = world->shapes.shapeNext[sh])
+    // The pairs of an earlier sleep go. It may have moved since, with no pair update in
+    // between to drop them: a host moves it, or a long step wakes it and sends it to sleep.
+    for (int32_t s = world->bodies.bodyShapeHead[body]; s >= 0; s = world->shapes.shapeNext[s])
     {
-        if (world->shapes.shapePool.alive[sh] != 0)
-        {
-            DiscoverShapePairs(world, sh);
-        }
+        m3ForgetFrozenPairs(world, s);
     }
-    world->contacts.frozenDirty = 1;
+    DiscoverBodyPairs(world, body, false);
 }
 
 void m3ShapeJoinsColdPairs(m3World* world, int32_t shape)
@@ -246,7 +252,7 @@ void m3ShapeJoinsColdPairs(m3World* world, int32_t shape)
     }
     else if (world->bodies.awake[body] == 0)
     {
-        DiscoverShapePairs(world, shape);
+        DiscoverShapePairs(world, shape, false);
     }
 }
 
@@ -653,20 +659,20 @@ bool m3UpdatePairs(m3World* world, float dt)
     DropDeadFrozenKeys(world);
     if (world->contacts.pairsFullQuery != 0)
     {
-        // A restore invalidated the buffer: rebuild it as the pure
-        // function it is of the CURRENT sleeping state, by running
-        // the same discovery every freeze runs. Equality with the
-        // linear run is by construction, not by bookkeeping.
+        // A restore invalidated the buffer, or a pair found no room in
+        // it: rebuild it as the pure function it is of the CURRENT
+        // sleeping state, by running the same discovery every freeze
+        // runs. Equality with the linear run is by construction, not by
+        // bookkeeping.
         world->contacts.sleepingPairCount = 0;
+        world->contacts.pairsFullQuery = 0;
         for (int32_t b = 0; b < world->bodies.bodyPool.maxIndex; ++b)
         {
-            if (world->bodies.bodyPool.alive[b] != 0 &&
-                world->bodies.types[b] != (uint8_t)m3_staticBody && world->bodies.awake[b] == 0)
+            if (Sleeps(world, b))
             {
-                m3FreezeDiscoverPairs(world, b);
+                DiscoverBodyPairs(world, b, true);
             }
         }
-        world->contacts.pairsFullQuery = 0;
     }
     // Both key buffers sort through one spare, which
     // m3PairUpdateScratchBytes counts.
