@@ -533,8 +533,8 @@ static void AddShots(m3World* world)
         m3Body_SetLinearVelocity(world, target, (m3Vec3){40.0f, 0.0f, 0.0f});
         m3Body_SetAngularVelocity(world, target, (m3Vec3){0.0f, i == 2 ? 10.0f : 0.0f, 0.0f});
         m3BodyId bullet = AddBody(world, m3_dynamicBody, x, 9.0, -8.4);
-        m3Sphere small = {{0.0f, 0.0f, 0.0f}, 0.05f};
-        NewSphereShape(world, bullet, &sd, &small);
+        m3Sphere shot = {{0.0f, 0.0f, 0.0f}, 0.05f};
+        NewSphereShape(world, bullet, &sd, &shot);
         m3Body_SetLinearVelocity(world, bullet, (m3Vec3){0.0f, 0.0f, 200.0f});
         m3Body_EnableBullet(world, bullet, true);
     }

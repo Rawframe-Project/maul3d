@@ -31,12 +31,12 @@ static float ExtentOf(const m3World* world, int32_t body)
         if (world->broadphase.proxyIds[s] != M3_TREE_NULL)
         {
             m3Aabb3d box = m3ShapeBounds(world, s);
-            float far[3];
+            float most[3];
             for (int32_t k = 0; k < 3; ++k)
             {
-                far[k] = m3MaxF((float)(center[k] - box.lo[k]), (float)(box.hi[k] - center[k]));
+                most[k] = m3MaxF((float)(center[k] - box.lo[k]), (float)(box.hi[k] - center[k]));
             }
-            extent = m3MaxF(extent, m3Length3((m3Vec3){far[0], far[1], far[2]}));
+            extent = m3MaxF(extent, m3Length3((m3Vec3){most[0], most[1], most[2]}));
         }
     }
     return extent;
