@@ -4,7 +4,7 @@
 // What holds a body holds a bullet that something takes along. One table: every
 // holder there is, times what comes at the bullet, from every side. The world is run
 // twice, with the flag and without, and after one step no holder may be broken by
-// more than 2 mm more with it.
+// more than 2 mm more with it. And what a bullet stops stays above ground that moves.
 
 #include "helpers.h"
 #include "test_harness.h"
@@ -822,8 +822,100 @@ static void TestJointedBulletStopsAtWhatItMeets(void)
     m3DestroyWorld(world);
 }
 
+// A lift may be faster than a dynamic body can, and does not make the bullet on it so.
+static void TestNoLiftMakesABulletTooFast(void)
+{
+    const float speed = 1.0e7f;
+    m3World* world = MakeWorld(1, false);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    const m3Vec3 up = {0.0f, speed, 0.0f};
+    m3BodyId lift = Body(world, m3_kinematicBody, (m3Vec3){0.0f, -0.5f, 0.0f}, up);
+    NewBoxShape(world, lift, &sd, (m3Vec3){2.0f, 0.5f, 2.0f});
+    m3BodyId bullet =
+        Body(world, m3_dynamicBody, (m3Vec3){0.0f, s_half, 0.0f}, (m3Vec3){0.0f, 0.0f, 0.0f});
+    m3Body_EnableBullet(world, bullet, true);
+    NewBoxShape(world, bullet, &sd, (m3Vec3){s_half, s_half, s_half});
+    (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    CHECK(m3Length3(m3Body_GetLinearVelocity(world, bullet)) <= 1.0001f * M3_SPEED_LIMIT,
+          "no bullet is faster than a body can be");
+    m3DestroyWorld(world);
+}
+
+// A small body lies on ground that moves, and a heavy ball comes down on it. One of the two
+// is a bullet, so the ball stops at the small body, and presses it from the next step on. It
+// must not go through the ground.
+static void TestNothingIsPressedThroughMovingGround(void)
+{
+    static const struct
+    {
+        const char* what;
+        m3Vec3 speed;   // of the ground
+        float thick;    // half of that
+        bool dynamic;   // a crate, and not kinematic
+        bool ballIsOne; // the ball is the bullet
+        float times;    // the ball's mass over the small body's
+        float comes;    // how fast the ball does
+    } rows[] = {{"a plate that slides", {10.0f, 0.0f, 0.0f}, 0.02f, false, false, 10.0f, 20.0f},
+                {"a plate that sinks", {0.0f, -5.0f, 0.0f}, 0.02f, false, false, 1000.0f, 20.0f},
+                {"a plate that rises", {0.0f, 5.0f, 0.0f}, 0.02f, false, false, 100.0f, 60.0f},
+                {"a slow ball", {0.0f, 5.0f, 0.0f}, 0.02f, false, false, 100.0f, 5.0f},
+                {"a crate that sinks", {0.0f, -5.0f, 0.0f}, 0.5f, true, false, 1000.0f, 20.0f},
+                {"a bullet from above", {0.0f, -5.0f, 0.0f}, 0.02f, false, true, 100.0f, 20.0f},
+                {"that on a crate", {0.0f, -5.0f, 0.0f}, 0.5f, true, true, 100.0f, 20.0f}};
+    enum
+    {
+        ROWS = sizeof(rows) / sizeof(rows[0]),
+        PHASES = 8
+    };
+    const m3Vec3 still = {0.0f, 0.0f, 0.0f};
+    m3WorldDef def = m3DefaultWorldDef();
+    def.gravity = still;
+    def.bodyCapacity = 3 * ROWS * PHASES;
+    def.shapeCapacity = 3 * ROWS * PHASES;
+    m3World* world = NewWorld(&def);
+    m3BodyId small[ROWS * PHASES];
+    m3BodyId ground[ROWS * PHASES];
+    for (int32_t i = 0; i < ROWS * PHASES; ++i)
+    {
+        const m3Vec3 at = {0.0f, 0.0f, 24.0f * (float)i};
+        const m3Vec3 speed = rows[i / PHASES].speed;
+        float thick = rows[i / PHASES].thick;
+        ground[i] = Body(world, rows[i / PHASES].dynamic ? m3_dynamicBody : m3_kinematicBody,
+                         m3Add3(at, (m3Vec3){0.0f, -thick, 0.0f}), speed);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        sd.density = 1000.0f;
+        NewBoxShape(world, ground[i], &sd, (m3Vec3){9.0f, thick, 9.0f});
+        small[i] = Body(world, m3_dynamicBody, m3Add3(at, (m3Vec3){0.0f, s_half, 0.0f}), speed);
+        m3Body_EnableBullet(world, small[i], !rows[i / PHASES].ballIsOne);
+        NewBoxShape(world, small[i], &sd, (m3Vec3){s_half, s_half, s_half});
+        const float radius = 0.3f;
+        float comes = rows[i / PHASES].comes;
+        float gap = comes / 60.0f * ((float)(i % PHASES) + 0.5f) / (float)PHASES;
+        const m3Vec3 above = {0.004f, 2.0f * s_half + radius + gap, 0.003f};
+        m3BodyId ball = Body(world, m3_dynamicBody, m3Add3(at, above),
+                             m3Add3(speed, (m3Vec3){0.0f, -comes, 0.0f}));
+        m3Body_EnableBullet(world, ball, rows[i / PHASES].ballIsOne);
+        sd.density = rows[i / PHASES].times * m3Body_GetMass(world, small[i]) /
+                     (4.18879f * radius * radius * radius);
+        const m3Sphere sphere = {{0.0f, 0.0f, 0.0f}, radius};
+        NewSphereShape(world, ball, &sd, &sphere);
+    }
+    for (int32_t step = 0; step < 6; ++step)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    }
+    for (int32_t i = 0; i < ROWS * PHASES; ++i)
+    {
+        double top = m3Body_GetPosition(world, ground[i]).y + (double)rows[i / PHASES].thick;
+        CHECK(m3Body_GetPosition(world, small[i]).y > top, rows[i / PHASES].what);
+    }
+    m3DestroyWorld(world);
+}
+
 int main(void)
 {
+    TestNoLiftMakesABulletTooFast();
+    TestNothingIsPressedThroughMovingGround();
     TestLiftDoesNotThrowALockedBullet();
     TestCarriedBulletStaysInFrontOfAMesh();
     TestJointedBulletStopsAtWhatItMeets();

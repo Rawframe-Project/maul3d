@@ -21,6 +21,8 @@
 
 #include "continuous.h"
 #include "fast_bodies.h"
+#include "ground_hold.h"
+#include "sweeper.h"
 
 M3_NODISCARD static bool IsAwakeBullet(const m3Bodies* bodies, int32_t body)
 {
@@ -77,10 +79,15 @@ static float ShareOf(const m3World* world, int32_t body, int32_t bullet)
 static void Decide(const m3World* world, int32_t bullet, m3BulletHit* hit)
 {
     bool kinematic = world->bodies.types[hit->met] == (uint8_t)m3_kinematicBody;
-    float share = kinematic ? 1.0f : ShareOf(world, hit->met, bullet);
     hit->alone = kinematic || IsTied(world, hit->met);
-    hit->goes = !hit->alone || share >= 0.5f;
-    hit->part = (hit->alone ? 1.0f : share) * (1.0f - hit->fraction);
+    hit->goes = !hit->alone || kinematic || ShareOf(world, hit->met, bullet) >= 0.5f;
+}
+
+// The part of the step that a bullet would go on with what it met.
+static float PartOf(const m3World* world, int32_t bullet, const m3BulletHit* hit)
+{
+    float share = hit->alone ? 1.0f : ShareOf(world, hit->met, bullet);
+    return share * (1.0f - hit->fraction);
 }
 
 // How far a bullet may be pressed into what it lies on. With 5 mm the next step takes
@@ -155,6 +162,19 @@ static m3Vec3 Wish(const Flight* f, int32_t body, float place, m3Quat* turn)
     return WithoutLocks(f->world, body, way);
 }
 
+// Notes what stopped a bullet on a way, in what of its hit is spent when it is moved: met
+// is the dynamic body that did, or -1 for what stands, and way the unit way there.
+static void NoteStopper(const Flight* f, int32_t body, const m3Sweeper* sw, m3Vec3 way)
+{
+    m3BulletHit* hit = &f->hits[body];
+    int32_t met =
+        sw->met >= 0 && f->world->bodies.types[sw->met] == (uint8_t)m3_dynamicBody ? sw->met : -1;
+    bool goesOn = sw->carrier < 0 && sw->met >= 0; // with that, which does not stop it
+    bool stops = sw->fraction < 1.0f && !goesOn;
+    hit->met = met;
+    hit->way = stops ? m3Normalize3(way) : (m3Vec3){0.0f, 0.0f, 0.0f};
+}
+
 // Moves a bullet to its impact and from there on, as far as that is free until a time
 // of the step, and returns how much of the way that is. Without keep it is only asked.
 static float GoOn(const Flight* f, int32_t body, float until, m3Vec3 way, m3Quat turn, bool keep)
@@ -167,6 +187,10 @@ static float GoOn(const Flight* f, int32_t body, float until, m3Vec3 way, m3Quat
     if (keep && (first.fraction < 1.0f || (f->marks[body] & (m3_markFast | m3_markDeep)) != 0))
     {
         m3HoldInFront(&first);
+    }
+    if (keep)
+    {
+        NoteStopper(f, body, &first, m3Sub3(first.sweep.c2, first.sweep.c1));
     }
     float got = 1.0f;
     if (m3Dot3(way, way) > 0.0f || turn.w != 1.0f)
@@ -197,6 +221,7 @@ static float GoOn(const Flight* f, int32_t body, float until, m3Vec3 way, m3Quat
         {
             m3PutBack(&leg);
             m3HoldInFront(&leg);
+            NoteStopper(f, body, &leg, way);
         }
     }
     xf->p = m3HoldPosition(xf->p);
@@ -273,7 +298,8 @@ M3_NODISCARD static bool LookAtContacts(const Flight* f, bool note, bool last)
             m3Vec3 into = k == 0 ? contact->normal : m3Neg3(contact->normal);
             if (note)
             {
-                hit->into = m3MaxF(hit->into, GoesInto(f, body, other, hit->part, into));
+                hit->into =
+                    m3MaxF(hit->into, GoesInto(f, body, other, PartOf(f->world, body, hit), into));
                 continue;
             }
             float gone = GoesInto(f, body, other, 1.0f - hit->fraction, into);
@@ -289,12 +315,13 @@ M3_NODISCARD static bool LookAtContacts(const Flight* f, bool note, bool last)
 static float PlaceWith(const Flight* f, int32_t body)
 {
     const m3BulletHit* hit = &f->hits[body];
-    float until = hit->fraction + hit->part;
+    float part = PartOf(f->world, body, hit);
+    float until = hit->fraction + part;
     m3Quat turn;
     (void)Wish(f, body, until, &turn); // the way is noted already
     float got = GoOn(f, body, until, hit->way, turn, false);
     float into = got * hit->into;
-    return hit->fraction + hit->part * got * (into > s_most ? s_most / into : 1.0f);
+    return hit->fraction + part * got * (into > s_most ? s_most / into : 1.0f);
 }
 
 // Until when a bullet goes on: with a dynamic body as far as that one gets.
@@ -305,16 +332,38 @@ static float PlaceOf(const Flight* f, int32_t body)
     return shares ? m3MaxF(f->hits[hit->met].place, hit->fraction) : 1.0f;
 }
 
-// Marks the bullets that have a contact.
+// Marks the bullets that have a contact and what touches them, and finds what each body
+// that touches two heavier ones rests on: the heavier of those, or that in the lower slot.
 static void MarkResting(const Flight* f)
 {
-    const uint8_t* bullets = f->world->bodies.bulletFlags;
+    const m3Bodies* bodies = &f->world->bodies;
+    for (int32_t i = 0; i < bodies->bodyPool.maxIndex; ++i)
+    {
+        f->hits[i].rests = -1;
+        f->hits[i].pressed = false;
+    }
     for (int32_t i = 0; i < f->solved->count; ++i)
     {
-        int32_t a = f->solved->constraints[i].bodyA;
-        int32_t b = f->solved->constraints[i].bodyB;
-        f->marks[a] |= bullets[a] != 0 ? m3_markRests : 0;
-        f->marks[b] |= bullets[b] != 0 ? m3_markRests : 0;
+        const int32_t pair[2] = {f->solved->constraints[i].bodyA, f->solved->constraints[i].bodyB};
+        for (int32_t k = 0; k < 2; ++k)
+        {
+            int32_t other = pair[1 - k];
+            m3BulletHit* hit = &f->hits[pair[k]];
+            if (bodies->bulletFlags[pair[k]] != 0 || bodies->bulletFlags[other] != 0)
+            {
+                f->marks[pair[k]] |= m3_markRests;
+            }
+            if (!(bodies->invMass[other] < bodies->invMass[pair[k]]) || other == hit->rests)
+            {
+                continue;
+            }
+            hit->pressed = hit->rests >= 0;
+            if (!hit->pressed || bodies->invMass[other] < bodies->invMass[hit->rests] ||
+                (bodies->invMass[other] == bodies->invMass[hit->rests] && other < hit->rests))
+            {
+                hit->rests = other;
+            }
+        }
     }
 }
 
@@ -326,7 +375,8 @@ M3_NODISCARD static bool SweepAll(const Flight* f)
     for (int32_t i = 0; i < f->world->bodies.bodyPool.maxIndex; ++i)
     {
         m3BulletHit* hit = &f->hits[i];
-        *hit = (m3BulletHit){.met = -1, .fraction = 1.0f, .place = 1.0f};
+        *hit = (m3BulletHit){
+            .met = -1, .rests = hit->pressed ? hit->rests : -1, .fraction = 1.0f, .place = 1.0f};
         if (!IsAwakeBullet(&f->world->bodies, i))
         {
             continue;
@@ -350,7 +400,7 @@ M3_NODISCARD static bool SweepAll(const Flight* f)
             hit->met = sw.met;
             Decide(f->world, i, hit);
             m3Quat turn;
-            hit->way = Wish(f, i, hit->fraction + hit->part, &turn);
+            hit->way = Wish(f, i, hit->fraction + PartOf(f->world, i, hit), &turn);
         }
     }
     return any;
@@ -388,6 +438,36 @@ static void Settle(const Flight* f)
     }
 }
 
+// What a bullet met is what it rests on, and what touches the bullet, unless they touch
+// something as heavy.
+static void RestOnMet(const Flight* f)
+{
+    const float* invMass = f->world->bodies.invMass;
+    for (int32_t i = 0; i < f->solved->count; ++i)
+    {
+        const m3ContactConstraint* contact = &f->solved->constraints[i];
+        const int32_t pair[2] = {contact->bodyA, contact->bodyB};
+        for (int32_t k = 0; k < 2; ++k)
+        {
+            int32_t met = f->hits[pair[k]].met;
+            int32_t other = pair[1 - k];
+            int32_t* rests = &f->hits[other].rests;
+            if (met >= 0 && met != other && invMass[met] < invMass[*rests >= 0 ? *rests : other])
+            {
+                *rests = met;
+            }
+        }
+    }
+    for (int32_t i = 0; i < f->world->bodies.bodyPool.maxIndex; ++i)
+    {
+        m3BulletHit* hit = &f->hits[i];
+        if (hit->met >= 0 && invMass[hit->met] < invMass[hit->rests >= 0 ? hit->rests : i])
+        {
+            hit->rests = hit->met;
+        }
+    }
+}
+
 void m3SweepBullets(m3World* world, const m3Pos3* com0, const m3Quat* rot0,
                     const m3ContactPlan* solved, uint8_t* marks, m3BulletHit* hits)
 {
@@ -397,6 +477,7 @@ void m3SweepBullets(m3World* world, const m3Pos3* com0, const m3Quat* rot0,
     m3GrowStrays(world, com0, rot0, marks);
     if (SweepAll(&f))
     {
+        RestOnMet(&f);
         Settle(&f);
     }
     for (int32_t i = 0; i < count; ++i)
@@ -416,6 +497,16 @@ void m3SweepBullets(m3World* world, const m3Pos3* com0, const m3Quat* rot0,
             m3Sweeper sw = m3MakeSweeper(world, i, com0, rot0, solved);
             sw.fraction = hits[i].place;
             m3PutBack(&sw);
+        }
+    }
+    for (int32_t i = 0; i < count; ++i)
+    {
+        // A bullet may press what it touches through ground that moves, too.
+        if (((marks[i] & m3_markRests) != 0 || IsAwakeBullet(&world->bodies, i)) &&
+            world->bodies.types[i] == (uint8_t)m3_dynamicBody && !IsTied(world, i))
+        {
+            const m3Guard guard = {hits[i].rests, hits[i].met, hits[i].way};
+            m3HoldOnMoving(world, com0, rot0, solved, i, &guard);
         }
     }
     m3RenewStrays(world, marks);

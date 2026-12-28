@@ -7,44 +7,14 @@
 #define MAUL3D_SRC_CONTINUOUS_H
 
 #include "contact_constraint.h"
-#include "distance.h"
+#include "sweeper.h"
 #include "world_internal.h"
-
-// One body on its way over a step, and what it meets there first.
-typedef struct m3Sweeper
-{
-    m3World* world;
-    const m3Pos3* com0;
-    const m3Quat* rot0;
-    const m3ContactPlan* solved; // the contacts the step solved
-    int32_t body;
-    int32_t shape;
-    m3Pos3 base; // the fast body's start: the sweep frame's origin
-    m3Sweep sweep;
-    m3Sweep shapeSweep; // the fast shape's own sweep, its local transform composed
-    float fraction;     // the earliest impact so far
-    int32_t met;        // the body met there, or -1
-    int32_t asked;      // the body asked now
-    bool bullet;        // it sweeps against bodies that move, too
-    // What takes the body along, or -1, and over which part of that one's way. Then
-    // it is swept against every other body, each over the same part of the step.
-    int32_t carrier;
-    float from;
-    float to;
-} m3Sweeper;
-
-// The way of a body from where the step found it to where it is now.
-m3Sweeper m3MakeSweeper(m3World* world, int32_t body, const m3Pos3* com0, const m3Quat* rot0,
-                        const m3ContactPlan* solved);
 
 // Finds what the body meets first and when. It moves nothing.
 void m3FindImpact(m3Sweeper* sw);
 
 // Puts the body back to its impact, if it has one.
 void m3PutBack(const m3Sweeper* sw);
-
-// Holds a body in front of static ground.
-void m3HoldInFront(m3Sweeper* sw);
 
 // Sweeps the fast bodies but for the bullets. solved holds the contacts the step
 // solved, in ascending pair order: a touching pair that is not in it was vetoed,

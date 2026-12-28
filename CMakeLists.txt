@@ -95,6 +95,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/fpenv.c
     src/further.c
     src/generic_joint_params.c
+    src/ground_hold.c
     src/hash.c
     src/heightfield_paint.c
     src/heightfield_window.c
@@ -180,6 +181,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/state_table.c
     src/step_scratch.c
     src/submerged.c
+    src/sweeper.c
     src/tree_rebuild.c
     src/triangle_contact.c
     src/vehicle.c

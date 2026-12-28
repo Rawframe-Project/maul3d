@@ -17,7 +17,7 @@ enum
     m3_markDeep = 1,  // in a static shape further than half its thickness
     m3_markFast = 2,  // moved further than half its thinnest extent
     m3_markStray = 4, // may have been outside a box of its own in the tree
-    m3_markRests = 8, // a bullet that has a contact
+    m3_markRests = 8, // a bullet that has a contact, or a body that touches one
 };
 
 // Whether a body stays where it is in this step: a static one, one that sleeps, or a

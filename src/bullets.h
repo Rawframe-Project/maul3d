@@ -13,10 +13,11 @@
 typedef struct m3BulletHit
 {
     int32_t met;    // by a bullet, or -1
+    int32_t rests;  // of any body: the heaviest of two it touches that outweigh it, or -1
     float fraction; // when it met it
-    float part;     // of the step that it would go on with what it met
     bool goes;      // it does go on
     bool alone;     // what it met goes all of its way, whatever stops the bullet
+    bool pressed;   // it touches two that outweigh it
     float into;     // how far its way on goes into a contact
     m3Vec3 way;     // on from the impact
     float place;    // of any other body: how far along its way the bullets let it get

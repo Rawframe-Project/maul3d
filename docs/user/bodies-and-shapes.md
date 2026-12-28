@@ -337,7 +337,7 @@ at it. What holds the bullet holds it on that way too:
 | What holds it | What the bullet does |
 |---|---|
 | Something ahead on that way | Stops at it, and a dynamic body it goes with stops too. |
-| A contact with the ground, a crate, a lift or another bullet | Goes along it, not into it, and does not turn. A lift takes it along. |
+| A contact with the ground, a crate, a lift or another bullet | Goes along it, not into it, and does not turn. A lift takes it along, and what falls on it does not press it through the lift. |
 | A lock against an axis | Moves only along the free ones. |
 | A sensor, a filtered pair, a joint that only filters | Goes on: these hold nothing. |
 

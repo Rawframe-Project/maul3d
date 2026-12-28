@@ -25,10 +25,8 @@
 
 #include "fast_bodies.h"
 #include "further.h"
+#include "ground_hold.h"
 #include "manifold.h"
-#include "pair_search.h"
-#include "query.h"
-#include "raycast.h"
 #include "shape_state.h"
 #include "world_internal.h"
 
@@ -338,28 +336,6 @@ static void SweepHeightField(m3Sweeper* sw, int32_t shape, int32_t body)
                            SweepTriangle, &ss, NULL);
 }
 
-// Whether the fast shape sweeps against shape at all: only a pair the
-// narrowphase would let touch, never a bullet or a sensor, and moving
-// bodies only for a bullet. Static surfaces are always swept.
-M3_NODISCARD static bool SweepsAgainst(const m3Sweeper* sw, int32_t shape)
-{
-    const m3World* world = sw->world;
-    int32_t body = world->shapes.shapeBody[shape];
-    uint8_t type = world->shapes.shapeType[shape];
-    if (world->bodies.bulletFlags[body] != 0 || world->shapes.shapeSensor[shape] != 0 ||
-        !m3PairAllowed(world, sw->shape, shape))
-    {
-        return false;
-    }
-    if (type == (uint8_t)m3_voxelChunkShape || type == (uint8_t)m3_meshShape ||
-        type == (uint8_t)m3_heightFieldShape)
-    {
-        return true;
-    }
-    return world->bodies.types[body] == (uint8_t)m3_staticBody || sw->bullet ||
-           (sw->carrier >= 0 && sw->carrier != body);
-}
-
 // Whether a bullet and a shape moved far against each other for the thinner of
 // the two: a slow bullet can be run over, and a small body can fly past the edge
 // of a large one. Every other body is only swept when it is fast by itself.
@@ -431,7 +407,7 @@ M3_NODISCARD static bool SweepCallback(int32_t shape, void* context)
     m3Sweeper* sw = (m3Sweeper*)context;
     m3World* world = sw->world;
     int32_t body = world->shapes.shapeBody[shape];
-    if (!SweepsAgainst(sw, shape) || !FarApart(sw, shape))
+    if (!m3SweepsAgainst(sw, shape) || !FarApart(sw, shape))
     {
         return true;
     }
@@ -557,270 +533,11 @@ static void SweepShape(m3Sweeper* sw, int32_t shape)
     for (int32_t k = 0; k < world->shapes.planeCount; ++k)
     {
         int32_t plane = world->shapes.planeShapes[k];
-        if (SweepsAgainst(sw, plane) && FarApart(sw, plane))
+        if (m3SweepsAgainst(sw, plane) && FarApart(sw, plane))
         {
             SweepPlane(world, sw, plane);
         }
     }
-}
-
-// Whether a pair is in a part of the step's list, which is in ascending pair
-// order.
-M3_NODISCARD static bool Listed(const m3ContactConstraint* list, int32_t from, int32_t to,
-                                int32_t pair)
-{
-    int32_t end = to;
-    while (from < to)
-    {
-        int32_t middle = from + (to - from) / 2;
-        bool below = list[middle].manifoldIndex < pair;
-        from = below ? middle + 1 : from;
-        to = below ? to : middle;
-    }
-    return from < end && list[from].manifoldIndex == pair;
-}
-
-// Whether the step found two shapes touching and has them neither among the
-// contacts it solved nor among those it set aside: the host's pre-solve
-// callback let them pass, as a one-way platform does.
-M3_NODISCARD static bool Vetoed(const m3Sweeper* sw, int32_t shapeA, int32_t shapeB)
-{
-    const m3Contacts* contacts = &sw->world->contacts;
-    uint64_t low = (uint64_t)(shapeA < shapeB ? shapeA : shapeB);
-    uint64_t high = (uint64_t)(shapeA < shapeB ? shapeB : shapeA);
-    uint64_t key = low << 32 | high;
-    int32_t pair = 0;
-    for (int32_t to = contacts->pairCount; pair < to;)
-    {
-        int32_t middle = pair + (to - pair) / 2;
-        bool below = contacts->pairKeys[middle] < key;
-        pair = below ? middle + 1 : pair;
-        to = below ? to : middle;
-    }
-    if (pair == contacts->pairCount || contacts->pairKeys[pair] != key ||
-        contacts->manifolds[pair].pointCount == 0)
-    {
-        return false;
-    }
-    const m3ContactPlan* solved = sw->solved;
-    return !Listed(solved->constraints, 0, solved->count, pair) &&
-           !Listed(solved->constraints, solved->count, solved->listed, pair);
-}
-
-// The path of a shape's middle over the step, cast at the static shapes the
-// shape sweeps against.
-typedef struct MiddleCast
-{
-    const m3Sweeper* sw;
-    m3Pos3 from;
-    m3Vec3 path;
-    float margin;
-    m3CastResult best;
-} MiddleCast;
-
-// Static ground that holds a point.
-typedef struct PointHeld
-{
-    const m3Sweeper* sw;
-    m3Pos3 point;
-    bool held;
-} PointHeld;
-
-M3_NODISCARD static bool HoldsPoint(int32_t shape, void* context)
-{
-    PointHeld* query = (PointHeld*)context;
-    const m3World* world = query->sw->world;
-    query->held = world->bodies.types[world->shapes.shapeBody[shape]] == (uint8_t)m3_staticBody &&
-                  SweepsAgainst(query->sw, shape) && m3PointInShape(world, shape, query->point) &&
-                  !Vetoed(query->sw, query->sw->shape, shape);
-    return !query->held;
-}
-
-// Whether a face lies inside the ground: between two boxes of a voxel
-// chunk, two chunks or two bodies side by side, or below a plane or a
-// solid it is sunk into. Such a face is no surface, and a middle that comes
-// to it is on its way out. The place just in front of it is in solid ground
-// then, and still is a little to every side, which a place on the ground's
-// surface is not.
-M3_NODISCARD static bool InsideGround(const m3Sweeper* sw, const m3CastResult* hit, float margin)
-{
-    const m3World* world = sw->world;
-    m3Pos3 at = m3ShapeWorldTransform(world, hit->shapeId.index1 - 1).p;
-    double apart =
-        fabs(hit->point.x - at.x) + fabs(hit->point.y - at.y) + fabs(hit->point.z - at.z);
-    double off = (double)margin + 4.0 * (double)FLT_EPSILON * apart;
-    m3Vec3 n = hit->normal;
-    // The corners of a small box: none shares a coordinate with the point,
-    // which can lie on the border of two chunks, where each may round it
-    // into the other.
-    for (int32_t corner = 0; corner < 8; ++corner)
-    {
-        m3Pos3 p = {hit->point.x + 2.0 * off * (double)n.x + ((corner & 1) != 0 ? off : -off),
-                    hit->point.y + 2.0 * off * (double)n.y + ((corner & 2) != 0 ? off : -off),
-                    hit->point.z + 2.0 * off * (double)n.z + ((corner & 4) != 0 ? off : -off)};
-        PointHeld query = {sw, p, false};
-        for (int32_t k = 0; k < world->shapes.planeCount && !query.held; ++k)
-        {
-            (void)HoldsPoint(world->shapes.planeShapes[k], &query);
-        }
-        if (!query.held)
-        {
-            const double box[3] = {p.x, p.y, p.z};
-            m3TreeQueryMask(&world->broadphase.tree, box, box, M3_PROXY_STATIC | M3_PROXY_SURFACE,
-                            HoldsPoint, &query);
-        }
-        if (!query.held)
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
-M3_NODISCARD static bool MiddleCallback(int32_t shape, void* context)
-{
-    MiddleCast* cast = (MiddleCast*)context;
-    const m3World* world = cast->sw->world;
-    if (world->bodies.types[world->shapes.shapeBody[shape]] != (uint8_t)m3_staticBody ||
-        !SweepsAgainst(cast->sw, shape))
-    {
-        return true;
-    }
-    m3CastResult hit = m3PathMeetsShape(world, shape, cast->from, cast->path, cast->margin);
-    // Along a face within rounding is not into it. A middle on the border of
-    // two chunks goes up between their sides, which are no ground up there.
-    float into = -m3Dot3(cast->path, hit.normal);
-    hit.hit = hit.hit && into > 1.0e-5f * m3Length3(cast->path) &&
-              !InsideGround(cast->sw, &hit, cast->margin);
-    bool first =
-        hit.hit &&
-        (!cast->best.hit || hit.fraction < cast->best.fraction ||
-         (hit.fraction == cast->best.fraction && hit.shapeId.index1 < cast->best.shapeId.index1));
-    if (first && !Vetoed(cast->sw, cast->sw->shape, shape))
-    {
-        cast->best = hit;
-    }
-    return true;
-}
-
-// The middle of a dynamic shape on a body at p and q.
-static m3Pos3 ShapeMiddle(const m3World* world, int32_t shape, m3Pos3 p, m3Quat q)
-{
-    const m3ShapeGeom* g = &world->shapes.shapeGeom[shape];
-    uint8_t type = world->shapes.shapeType[shape];
-    m3Vec3 middle = g->v;
-    if (type == (uint8_t)m3_hullShape)
-    {
-        middle = m3ShapeHull(world, shape)->unitCom;
-    }
-    else if (type == (uint8_t)m3_capsuleShape)
-    {
-        middle = m3MulSV3(0.5f, m3Add3(g->v, g->v2));
-    }
-    if (world->shapes.shapeHasOffset[shape] != 0)
-    {
-        middle = m3Add3(world->shapes.shapeLocalPos[shape],
-                        m3RotateVec3(world->shapes.shapeLocalRot[shape], middle));
-    }
-    m3Vec3 r = m3RotateVec3(q, middle);
-    return (m3Pos3){p.x + (double)r.x, p.y + (double)r.y, p.z + (double)r.z};
-}
-
-// Moves a body by distance along the unit normal n and stops its velocity
-// into it, along the axes it may move on. One locked against that stays.
-static void PushAlong(m3World* world, int32_t body, m3Vec3 n, float distance)
-{
-    uint8_t locks = world->bodies.bodyLocks[body];
-    m3Vec3 way = {(locks & 1u) != 0 ? 0.0f : n.x, (locks & 2u) != 0 ? 0.0f : n.y,
-                  (locks & 4u) != 0 ? 0.0f : n.z};
-    float share = (locks & 7u) != 0 ? m3Dot3(way, way) : 1.0f;
-    if (share < 0.01f)
-    {
-        return;
-    }
-    m3Transform* xf = &world->bodies.transforms[body];
-    xf->p.x += (double)(distance / share * way.x);
-    xf->p.y += (double)(distance / share * way.y);
-    xf->p.z += (double)(distance / share * way.z);
-    m3Vec3* v = &world->bodies.linearVelocities[body];
-    *v = m3Sub3(*v, m3MulSV3(m3MinF(m3Dot3(*v, n), 0.0f) / share, way));
-}
-
-// Casts one shape's middle from its place at the start to its place now.
-// Where that meets a face, lifts the body until the middle is a gap in
-// front of it and takes away the velocity into it. True when it lifted.
-M3_NODISCARD static bool LiftMiddle(m3Sweeper* sw, int32_t shape, m3Pos3 start)
-{
-    float gap = 0.25f * m3ShapeThickness(sw->world, shape);
-    m3World* world = sw->world;
-    const m3Transform* xf = &world->bodies.transforms[sw->body];
-    m3Pos3 a = ShapeMiddle(world, shape, start, sw->sweep.q1);
-    m3Pos3 b = ShapeMiddle(world, shape, xf->p, xf->q);
-    sw->shape = shape;
-    MiddleCast cast;
-    memset(&cast, 0, sizeof(cast));
-    cast.sw = sw;
-    cast.from = a;
-    cast.path = (m3Vec3){(float)(b.x - a.x), (float)(b.y - a.y), (float)(b.z - a.z)};
-    cast.margin = 0.02f * gap;
-    double pad = (double)cast.margin;
-    double lo[3] = {fmin(a.x, b.x) - pad, fmin(a.y, b.y) - pad, fmin(a.z, b.z) - pad};
-    double hi[3] = {fmax(a.x, b.x) + pad, fmax(a.y, b.y) + pad, fmax(a.z, b.z) + pad};
-    m3TreeQueryMask(&world->broadphase.tree, lo, hi, M3_PROXY_STATIC | M3_PROXY_SURFACE,
-                    MiddleCallback, &cast);
-    if (!cast.best.hit)
-    {
-        return false;
-    }
-    m3Vec3 n = cast.best.normal;
-    float height =
-        (float)((b.x - cast.best.point.x) * (double)n.x + (b.y - cast.best.point.y) * (double)n.y +
-                (b.z - cast.best.point.z) * (double)n.z);
-    float lift = gap - height;
-    if (!(lift > 0.0f))
-    {
-        return false;
-    }
-    PushAlong(world, sw->body, n, lift);
-    return true;
-}
-
-// Holds a body in front of static ground. The contacts were found at the
-// start and give softly, so within the step a body that touched then can
-// sink through what it rests on, or slide under a face that rises beside
-// it, and a surface has no inside to push it back out of. No middle of its
-// shapes gets past a face: one that would is put a quarter of the shape's
-// thickness in front of it, and the body still slides and turns.
-// Where the faces leave it no place, it stays where it began. A plane is
-// solid all the way down and pushes a body out by itself.
-void m3HoldInFront(m3Sweeper* sw)
-{
-    enum
-    {
-        ROUNDS = 4
-    };
-    m3World* world = sw->world;
-    int32_t body = sw->body;
-    m3Vec3 center = m3RotateVec3(sw->sweep.q1, world->bodies.localCenters[body]);
-    m3Pos3 com = sw->base;
-    m3Pos3 start = {com.x - (double)center.x, com.y - (double)center.y, com.z - (double)center.z};
-    for (int32_t round = 0; round < ROUNDS; ++round)
-    {
-        bool lifted = false;
-        for (int32_t s = world->bodies.bodyShapeHead[body]; s != -1; s = world->shapes.shapeNext[s])
-        {
-            if (world->shapes.shapeSensor[s] == 0 && LiftMiddle(sw, s, start))
-            {
-                lifted = true;
-            }
-        }
-        if (!lifted)
-        {
-            return;
-        }
-    }
-    world->bodies.transforms[body].p = start;
-    world->bodies.transforms[body].q = sw->sweep.q1;
 }
 
 // Marks the bodies with a solved contact in which one of their shapes lies
@@ -855,26 +572,6 @@ static void MarkDeepBodies(const m3World* world, const m3ContactPlan* solved, ui
                 ? m3_markDeep
                 : 0;
     }
-}
-
-m3Sweeper m3MakeSweeper(m3World* world, int32_t body, const m3Pos3* com0, const m3Quat* rot0,
-                        const m3ContactPlan* solved)
-{
-    m3Sweeper sw;
-    memset(&sw, 0, sizeof(sw));
-    sw.solved = solved;
-    sw.world = world;
-    sw.com0 = com0;
-    sw.rot0 = rot0;
-    sw.body = body;
-    sw.base = com0[body];
-    sw.fraction = 1.0f;
-    sw.met = -1;
-    sw.asked = -1;
-    sw.carrier = -1;
-    sw.bullet = world->bodies.bulletFlags[body] != 0;
-    sw.sweep = m3BodySweep(world, body, com0, rot0, sw.base);
-    return sw;
 }
 
 void m3FindImpact(m3Sweeper* sw)
