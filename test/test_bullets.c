@@ -132,11 +132,16 @@ static const float s_half = 0.05f; // of the bullet, a cube of one kilogram
 static const float s_reach = 0.2f; // of the ball that comes
 static const float s_speed = 30.0f;
 
+static m3Pos3 Place(m3Vec3 at)
+{
+    return (m3Pos3){(double)at.x, (double)at.y, (double)at.z};
+}
+
 static m3BodyId Body(m3World* world, m3BodyType type, m3Vec3 at, m3Vec3 v)
 {
     m3BodyDef bd = m3DefaultBodyDef();
     bd.type = type;
-    bd.position = (m3Pos3){at.x, at.y, at.z};
+    bd.position = Place(at);
     bd.linearVelocity = type == m3_staticBody ? (m3Vec3){0.0f, 0.0f, 0.0f} : v;
     bd.enableSleep = false;
     return NewBody(world, &bd);
@@ -158,7 +163,7 @@ static m3BodyId Face(Scene* s, m3BodyType type, m3Vec3 n, float at, m3Vec3 v, fl
     m3BodyDef bd = m3DefaultBodyDef();
     bd.type = type;
     float away = at + thick;
-    bd.position = (m3Pos3){-away * n.x, -away * n.y, -away * n.z};
+    bd.position = Place(m3MulSV3(-away, n));
     float angle = atan2f(-n.x, n.y); // of y about z
     bd.rotation = (m3Quat){0.0f, 0.0f, sinf(0.5f * angle), cosf(0.5f * angle)};
     bd.linearVelocity = v;
@@ -219,7 +224,7 @@ static void Tie(m3World* world, Holder kind, m3BodyId to, m3BodyId body, m3Vec3 
         TIE(Gear, (void)anchor);
         break;
     case k_pulley:
-        TIE(Pulley, jd.groundAnchorA = (m3Pos3){offset.x, offset.y + 2.0, offset.z};
+        TIE(Pulley, jd.groundAnchorA = Place((m3Vec3){offset.x, offset.y + 2.0f, offset.z});
             jd.groundAnchorB = (m3Pos3){0.0, 2.0, 0.0});
         break;
     case k_filterJoint:
