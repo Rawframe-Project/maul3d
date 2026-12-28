@@ -50,6 +50,10 @@ static float ShareOf(const m3World* world, int32_t body, int32_t bullet)
     return (bodies->bodyLocks[bullet] & 0x3Fu) == 0 && sum > 0.0f ? light / sum : 0.0f;
 }
 
+// What lies on something is not turned with what it met: that would press one end of
+// it in.
+static const m3Quat s_none = {0.0f, 0.0f, 0.0f, 1.0f};
+
 // How a bullet at xf goes on with the body it met, from its impact to a place on
 // that body's way: the way of its center, and its turn.
 static m3Vec3 WayWith(const m3Sweeper* first, const m3Transform* xf, float place, m3Quat* turn)
@@ -131,7 +135,7 @@ static void AskContacts(const m3World* world, const m3ContactPlan* solved, m3Bul
 // How far along its way a dynamic body gets with a bullet that met it: no further
 // than its share, than to what stands in the bullet's way, or than what the
 // bullet lies on gives.
-static float PlaceWith(const m3Sweeper* first, const m3BulletHit* hit)
+static float PlaceWith(const m3Sweeper* first, const m3BulletHit* hit, bool rests)
 {
     const float most = 0.001f; // with 5 mm a ball of half a ton still drives a small one under
     m3World* world = first->world;
@@ -145,7 +149,7 @@ static float PlaceWith(const m3Sweeper* first, const m3BulletHit* hit)
     m3Quat turn;
     m3Vec3 way =
         WayWith(first, &world->bodies.transforms[first->body], first->fraction + left, &turn);
-    m3Sweeper leg = GoOn(first, way, turn);
+    m3Sweeper leg = GoOn(first, way, rests ? s_none : turn);
     m3FindImpact(&leg);
     world->bodies.transforms[first->body] = own;
     float into = leg.fraction * hit->into;
@@ -170,12 +174,8 @@ static void PlaceBullet(m3Sweeper* sw, uint8_t marks, const m3BulletHit* hits)
     {
         m3Quat turn;
         m3Vec3 way = WayWith(sw, xf, place, &turn);
-        if (stands && (marks & m3_markRests) != 0)
-        {
-            way = hit->way;
-            turn = (m3Quat){0.0f, 0.0f, 0.0f, 1.0f};
-        }
-        m3Sweeper leg = GoOn(sw, way, turn);
+        bool rests = (marks & m3_markRests) != 0;
+        m3Sweeper leg = GoOn(sw, stands && rests ? hit->way : way, rests ? s_none : turn);
         if (stands) // with a dynamic one it has been asked how far
         {
             m3FindImpact(&leg);
@@ -245,7 +245,8 @@ void m3SweepBullets(m3World* world, const m3Pos3* com0, const m3Quat* rot0,
         if (hits[i].goes && bodies->types[met] == (uint8_t)m3_dynamicBody)
         {
             m3Sweeper sw = SweeperOf(world, i, com0, rot0, solved, &hits[i]);
-            hits[met].place = m3MinF(hits[met].place, PlaceWith(&sw, &hits[i]));
+            hits[met].place =
+                m3MinF(hits[met].place, PlaceWith(&sw, &hits[i], (marks[i] & m3_markRests) != 0));
         }
     }
     for (int32_t i = 0; i < count; ++i)

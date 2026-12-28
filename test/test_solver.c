@@ -1288,6 +1288,35 @@ static void TestBulletIsNotPushedIntoTheFloor(void)
     }
 }
 
+// A slab that lies on the ground, hit by a ball that spins.
+static void TestLyingBulletIsNotTurned(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3BodyDef bd = m3DefaultBodyDef();
+    const m3Plane plane = {{0.0f, 1.0f, 0.0f}, 0.0f};
+    NewPlaneShape(world, NewBody(world, &bd), &sd, &plane);
+    bd.type = m3_dynamicBody;
+    bd.position.y = 0.05;
+    bd.enableBullet = true;
+    m3BodyId slab = NewBody(world, &bd);
+    NewBoxShape(world, slab, &sd, (m3Vec3){0.5f, 0.05f, 0.3f});
+    StepN(world, 5);
+    bd.enableBullet = false;
+    bd.position = (m3Pos3){-0.92, 0.45, 0.0};
+    bd.linearVelocity.x = 30.0f;
+    bd.angularVelocity.z = -20.0f;
+    sd.density = 2000.0f;
+    const m3Sphere ball = {{0.0f, 0.0f, 0.0f}, 0.4f};
+    NewSphereShape(world, NewBody(world, &bd), &sd, &ball);
+    (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    m3Transform xf = m3Body_GetTransform(world, slab);
+    float lean = fabsf(m3RotateVec3(xf.q, (m3Vec3){1.0f, 0.0f, 0.0f}).y);
+    CHECK(xf.p.x > 0.001 && lean < 0.0005f, "it slides along and stays flat");
+    m3DestroyWorld(world);
+}
+
 static void TestBulletStopsAtMeshWall(void)
 {
     // Meshes are TOI targets: a 200 m/s bullet must stop against a
@@ -1725,6 +1754,7 @@ int main(void)
     TestLightBodyDoesNotCarryABullet();
     TestShareOfTheWay();
     TestBulletIsNotPushedIntoTheFloor();
+    TestLyingBulletIsNotTurned();
     TestSphereSlidesAcrossMeshFloor();
     TestMeshContractsAndGaps();
     TestBoxSlidesAcrossMeshFloor();
