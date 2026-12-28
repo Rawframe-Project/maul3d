@@ -47,8 +47,9 @@ extern "C"
         M3_ALIGN8 uint64_t userData; // opaque, carried unchanged
         /// Every fast dynamic body is swept against static shapes. A
         /// bullet is swept against dynamic and kinematic bodies too,
-        /// and is so while it is slow, but not while it sleeps. Two
-        /// bullets are not swept against each other.
+        /// and is so while it is slow, but not while it sleeps, and
+        /// on a joint only while it is fast itself. Two bullets are
+        /// not swept against each other.
         bool enableBullet;
         m3MotionLocks motionLocks;
         bool enableSleep;        // false = this body never sleeps

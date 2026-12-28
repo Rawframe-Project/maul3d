@@ -15,6 +15,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 typedef enum Holder
@@ -121,6 +122,7 @@ typedef struct Hold
 typedef struct Scene
 {
     m3World* world;
+    m3Vec3 origin; // of its place in the world, which it shares with others
     m3BodyId bullet;
     m3BodyId comes;
     m3Transform bulletAt; // where they began
@@ -187,7 +189,7 @@ static m3BodyId Face(Scene* s, Hold* hold, m3BodyType type, m3Vec3 n, float at, 
     m3BodyDef bd = m3DefaultBodyDef();
     bd.type = type;
     float away = at + thick;
-    bd.position = Place(m3MulSV3(-away, n));
+    bd.position = Place(m3Add3(s->origin, m3MulSV3(-away, n)));
     float angle = atan2f(-n.x, n.y); // of y about z
     bd.rotation = (m3Quat){0.0f, 0.0f, sinf(0.5f * angle), cosf(0.5f * angle)};
     bd.linearVelocity = v;
@@ -248,8 +250,8 @@ static void Tie(m3World* world, Holder kind, m3BodyId to, m3BodyId body, m3Vec3 
         TIE(Gear, (void)anchor);
         break;
     case k_pulley:
-        TIE(Pulley, jd.groundAnchorA = Place((m3Vec3){offset.x, offset.y + 2.0f, offset.z});
-            jd.groundAnchorB = (m3Pos3){0.0, 2.0, 0.0});
+        TIE(Pulley, jd.groundAnchorA = m3Body_GetPosition(world, to); jd.groundAnchorA.y += 2.0;
+            jd.groundAnchorB = m3Body_GetPosition(world, body); jd.groundAnchorB.y += 2.0);
         break;
     case k_filterJoint:
         TIE(Filter, (void)anchor);
@@ -277,7 +279,7 @@ static void TieBullet(Scene* s, Hold* hold)
     {
         type = m3_dynamicBody;
     }
-    hold->body = Body(s->world, type, offset, v);
+    hold->body = Body(s->world, type, m3Add3(s->origin, offset), v);
     m3ShapeDef sd = Material(kind == k_ballToLight ? 0.01f : 100.0f, HOLDS, 0);
     NewBoxShape(s->world, hold->body, &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
     if (kind != k_cloth)
@@ -286,7 +288,7 @@ static void TieBullet(Scene* s, Hold* hold)
         return;
     }
     m3SoftBodyDef cloth = m3DefaultSoftBodyDef();
-    cloth.position = (m3Pos3){0.0, 0.0, 1.0};
+    cloth.position = Place(m3Add3(s->origin, (m3Vec3){0.0f, 0.0f, 1.0f}));
     cloth.countX = 3;
     cloth.countY = 3;
     cloth.countZ = 1;
@@ -386,18 +388,28 @@ typedef struct Ask
     Motion motion;
 } Ask;
 
-static Scene Build(const Ask* ask, m3Vec3 dir, float phase, bool flag)
+// A world for a number of scenes, which stand beside each other: one world for each
+// would take most of the time.
+static m3World* MakeWorld(int32_t scenes, bool cloth)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    def.gravity = (m3Vec3){0.0f, 0.0f, 0.0f};
+    def.bodyCapacity = 4 * scenes;
+    def.shapeCapacity = 4 * scenes;
+    def.jointCapacity = 2 * scenes;
+    def.softBodyCapacity = cloth ? scenes : 1;
+    return NewWorld(&def);
+}
+
+static Scene Build(m3World* world, float z, const Ask* ask, m3Vec3 dir, float phase, bool flag)
 {
     Scene s;
     memset(&s, 0, sizeof(s));
-    m3WorldDef def = m3DefaultWorldDef();
-    def.gravity = (m3Vec3){0.0f, 0.0f, 0.0f};
-    def.bodyCapacity = 8; // small ones: the table makes thousands
-    def.shapeCapacity = 8;
-    def.jointCapacity = 2;
-    s.world = NewWorld(&def);
+    s.world = world;
+    s.origin = (m3Vec3){0.0f, 0.0f, z};
     m3BodyDef bd = m3DefaultBodyDef();
     bd.type = m3_dynamicBody;
+    bd.position = Place(s.origin);
     bd.enableBullet = flag;
     bd.enableSleep = false;
     for (int32_t h = 0; h < 2; ++h)
@@ -416,7 +428,7 @@ static Scene Build(const Ask* ask, m3Vec3 dir, float phase, bool flag)
     m3Vec3 speed = m3MulSV3(s_speed, dir);
     m3Vec3 toward = m3Sub3(speed, ask->motion.v);
     float gap = (s_reach + s_half) / m3Length3(toward) + phase / 60.0f;
-    s.comes = Body(s.world, ask->type, m3MulSV3(-gap, toward), speed);
+    s.comes = Body(s.world, ask->type, m3Add3(s.origin, m3MulSV3(-gap, toward)), speed);
     m3Body_SetAngularVelocity(s.world, s.comes, (m3Vec3){0.0f, 0.0f, 10.0f});
     sd = Material(ask->density, COMES, BULLET);
     const m3Sphere ball = {{0.0f, 0.0f, 0.0f}, s_reach};
@@ -573,34 +585,46 @@ static Outcome Try(const Ask* ask)
         PHASES = 5
     };
 #endif
+    const int32_t sides = (int32_t)(sizeof(dirs) / sizeof(dirs[0]));
+    const int32_t count = 2 * sides * PHASES;
+    bool cloth = ask->kinds[0] == k_cloth || ask->kinds[1] == k_cloth;
+    m3World* world = MakeWorld(count, cloth);
+    Scene* scenes = (Scene*)malloc((size_t)count * sizeof(Scene));
+    float at[PHASES];
+    for (int32_t i = 0; i < PHASES; ++i)
+    {
+#ifdef MANY
+        at[i] = ((float)i + 0.5f) / (float)PHASES;
+#else
+        at[i] = phases[i];
+#endif
+    }
+    for (int32_t k = 0; k < count; ++k)
+    {
+        scenes[k] = Build(world, 8.0f * (float)k, ask, dirs[k / 2 / PHASES], at[k / 2 % PHASES],
+                          k % 2 == 0);
+    }
+    (void)m3World_Step(world, 1.0f / 60.0f, 4);
     Outcome out = {0.0f, 0.0f, 0.0f};
     bool moves = m3Dot3(ask->motion.v, ask->motion.v) > 0.0f;
     bool pair = ask->kinds[1] != k_nothing;
-    for (size_t d = 0; d < sizeof(dirs) / sizeof(dirs[0]); ++d)
+    for (int32_t k = 0; k < count; k += 2)
     {
-        for (int32_t i = 0; i < PHASES; ++i)
+        const Scene* with = &scenes[k];
+        bool early = at[k / 2 % PHASES] < 0.1f; // their contact pushed in this step
+        if (!moves || !early)
         {
-#ifdef MANY
-            float phase = ((float)i + 0.5f) / (float)PHASES;
-#else
-            float phase = phases[i];
-#endif
-            Scene with = Build(ask, dirs[d], phase, true);
-            Scene without = Build(ask, dirs[d], phase, false);
-            (void)m3World_Step(with.world, 1.0f / 60.0f, 4);
-            (void)m3World_Step(without.world, 1.0f / 60.0f, 4);
-            out.excess = moves && phase < 0.1f ? out.excess
-                                               : fmaxf(out.excess, Excess(&with, &without, pair));
-            if (phase > 0.1f) // else their contact pushed in this step
-            {
-                m3Vec3 way = Between(with.bulletAt.p, m3Body_GetPosition(with.world, with.bullet));
-                out.along = fmaxf(out.along, m3Dot3(way, dirs[d]));
-                out.inside = fmaxf(out.inside, OverlapOf(&with));
-            }
-            m3DestroyWorld(with.world);
-            m3DestroyWorld(without.world);
+            out.excess = fmaxf(out.excess, Excess(with, &scenes[k + 1], pair));
+        }
+        if (!early)
+        {
+            m3Vec3 way = Between(with->bulletAt.p, m3Body_GetPosition(world, with->bullet));
+            out.along = fmaxf(out.along, m3Dot3(way, dirs[k / 2 / PHASES]));
+            out.inside = fmaxf(out.inside, OverlapOf(with));
         }
     }
+    free(scenes);
+    m3DestroyWorld(world);
     return out;
 }
 
@@ -712,6 +736,66 @@ static void TestTwoHoldersHoldAtOnce(void)
     }
 }
 
+// Locked against going up, a bullet lies on a lift that comes up and leans by a degree. It
+// can hardly get out of the way of that, and is not thrown along it for that.
+static void TestLiftDoesNotThrowALockedBullet(void)
+{
+    const Ask ask = {{k_lockY, k_nothing}, m3_kinematicBody, 1.0f, {{0.0f, 0.0f, 0.0f}, 0.0f}};
+    m3World* world = MakeWorld(1, false);
+    Scene s = Build(world, 0.0f, &ask, (m3Vec3){1.0f, 0.0f, 0.0f}, 0.2f, true);
+    Hold lift = {.kind = k_liftUp};
+    const m3Vec3 lean = {-0.0174524f, 0.9998477f, 0.0f};
+    Face(&s, &lift, m3_kinematicBody, lean, s_half + 0.001f, (m3Vec3){0.0f, 3.0f, 0.0f}, 1.0f);
+    (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    m3Vec3 way = Between(s.bulletAt.p, m3Body_GetPosition(world, s.bullet));
+    CHECK(fabsf(way.x) < 0.6f, "it goes no further than what it met");
+    m3DestroyWorld(world);
+}
+
+// A bullet is met in the very moment that it reaches a mesh, too soon for a contact
+// there, and is carried toward it. A sweep that begins at a surface, which for a ball is
+// half a centimeter in, does not stop there.
+static void TestCarriedBulletStaysInFrontOfAMesh(void)
+{
+    enum
+    {
+        SCENES = 20
+    };
+    const m3Vec3 still = {0.0f, 0.0f, 0.0f};
+    const float t = 0.6f / 60.0f; // when they meet
+    m3World* world = MakeWorld(SCENES, false);
+    const m3Vec3 verts[4] = {{-9.0f, 0.0f, -9.0f},
+                             {-9.0f, 0.0f, 8.0f * (float)SCENES},
+                             {9.0f, 0.0f, -9.0f},
+                             {9.0f, 0.0f, 8.0f * (float)SCENES}};
+    const uint16_t tris[6] = {0, 1, 2, 2, 1, 3};
+    m3ShapeDef sd = Material(1000.0f, HOLDS, BULLET);
+    NewMeshShape(world, Body(world, m3_staticBody, still, still), &sd, verts, 4, tris, 2);
+    m3BodyId bullets[SCENES];
+    for (int32_t i = 0; i < SCENES; ++i)
+    {
+        const m3Vec3 at = {0.0f, s_half + 0.004f + 0.00025f * (float)i, 8.0f * (float)i};
+        const m3Vec3 down = {0.0f, -100.0f, 0.0f};
+        const m3Vec3 comes = {0.0f, -150.0f, 0.0f};
+        const m3Vec3 from = {0.0f, at.y + s_reach + s_half, at.z};
+        bullets[i] = Body(world, m3_dynamicBody, m3Sub3(at, m3MulSV3(t, down)), down);
+        m3Body_EnableBullet(world, bullets[i], true);
+        sd = Material(1000.0f, BULLET, ~(uint64_t)0);
+        const m3Sphere small = {{0.0f, 0.0f, 0.0f}, s_half};
+        NewSphereShape(world, bullets[i], &sd, &small);
+        m3BodyId ball = Body(world, m3_kinematicBody, m3Sub3(from, m3MulSV3(t, comes)), comes);
+        sd = Material(1.0f, COMES, BULLET);
+        const m3Sphere large = {{0.0f, 0.0f, 0.0f}, s_reach};
+        NewSphereShape(world, ball, &sd, &large);
+    }
+    (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    for (int32_t i = 0; i < SCENES; ++i)
+    {
+        CHECK(m3Body_GetPosition(world, bullets[i]).y > 0.0, "it stays in front of the mesh");
+    }
+    m3DestroyWorld(world);
+}
+
 // A bullet on a slack rope flies into a crate, and stops at it.
 static void TestJointedBulletStopsAtWhatItMeets(void)
 {
@@ -740,6 +824,8 @@ static void TestJointedBulletStopsAtWhatItMeets(void)
 
 int main(void)
 {
+    TestLiftDoesNotThrowALockedBullet();
+    TestCarriedBulletStaysInFrontOfAMesh();
     TestJointedBulletStopsAtWhatItMeets();
     TestWhatHoldsABulletHoldsIt();
     TestItHoldsAMovingBullet();

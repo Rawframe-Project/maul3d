@@ -237,7 +237,10 @@ M3_NODISCARD static bool TakeOut(const Flight* f, int32_t body, float gone, m3Ve
     m3BulletHit* hit = &f->hits[body];
     m3Vec3 free = WithoutLocks(f->world, body, into);
     float share = m3Dot3(free, free);
-    if (!(gone > 0.0f) || !(share > 1e-6f)) // it cannot give way there
+    // Locked against most of a push it cannot get out of its way, and only loses its own
+    // part of it.
+    gone = share < 0.01f ? m3MinF(gone, m3Dot3(hit->way, free)) : gone;
+    if (!(gone > 0.0f))
     {
         return false;
     }
@@ -263,7 +266,7 @@ M3_NODISCARD static bool LookAtContacts(const Flight* f, bool note, bool last)
             int32_t body = bodies[k];
             int32_t other = bodies[1 - k];
             m3BulletHit* hit = &f->hits[body];
-            if ((f->marks[body] & m3_markRests) == 0 || hit->met < 0 || hit->met == other)
+            if (hit->met < 0 || hit->met == other)
             {
                 continue;
             }
@@ -286,14 +289,10 @@ M3_NODISCARD static bool LookAtContacts(const Flight* f, bool note, bool last)
 static float PlaceWith(const Flight* f, int32_t body)
 {
     const m3BulletHit* hit = &f->hits[body];
-    if (!(hit->part > 0.0f))
-    {
-        return hit->fraction;
-    }
     float until = hit->fraction + hit->part;
     m3Quat turn;
-    m3Vec3 way = Wish(f, body, until, &turn);
-    float got = GoOn(f, body, until, way, turn, false);
+    (void)Wish(f, body, until, &turn); // the way is noted already
+    float got = GoOn(f, body, until, hit->way, turn, false);
     float into = got * hit->into;
     return hit->fraction + hit->part * got * (into > s_most ? s_most / into : 1.0f);
 }
@@ -362,8 +361,9 @@ M3_NODISCARD static bool SweepAll(const Flight* f)
 static void Settle(const Flight* f)
 {
     int32_t count = f->world->bodies.bodyPool.maxIndex;
-    bool again = LookAtContacts(f, true, false);
-    M3_ASSERT(!again); // it only notes
+    bool took = LookAtContacts(f, true, false);
+    M3_ASSERT(!took); // it only notes
+    (void)took;
     for (int32_t i = 0; i < count; ++i)
     {
         const m3BulletHit* hit = &f->hits[i];
@@ -381,7 +381,7 @@ static void Settle(const Flight* f)
         }
     }
     const int32_t looks = 8; // a groove of 60 degrees takes five of them at 40 m/s
-    again = true;
+    bool again = true;
     for (int32_t look = 1; again && look <= looks; ++look)
     {
         again = LookAtContacts(f, false, look == looks);

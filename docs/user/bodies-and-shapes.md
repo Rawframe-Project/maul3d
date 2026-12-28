@@ -345,9 +345,11 @@ A dynamic body on a joint of its own takes along a bullet no heavier than
 itself, and goes on past a heavier one.
 
 Some things still get past a bullet: another bullet, a kinematic body that
-goes on through a wall that holds the bullet, a body that turns more than
-about 20 degrees in a step, one that a wall stops in the same step, and
-anything while the bullet sleeps. And some still go into each other:
+goes on through a wall that holds it, a body that turns more than about 20
+degrees in a step, one that a wall stops in the same step, anything while it
+sleeps, and whatever flies at a bullet on a joint or with an anchor of a
+soft body, which is swept only while it is fast itself and not taken along:
+a fast body can go right through it. And some still go into each other:
 
 - What closely follows a body that waits at a bullet, for that step.
 - A second body that reaches the bullet in the same step, from any side.
@@ -357,8 +359,6 @@ anything while the bullet sleeps. And some still go into each other:
   less.
 - A bullet and a soft body. The sweep does not see its particles, so a
   bullet that lies on a trampoline can be carried through it.
-- A bullet on a joint, or with an anchor of a soft body, and what runs into
-  it. It is swept only while it is fast itself, and stops as at a wall.
 - A pair that the pre-solve callback refuses: it is asked once they touch.
 
 `m3World_EnableContinuous` turns the whole pass, on by default, off or on.
