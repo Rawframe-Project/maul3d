@@ -217,3 +217,14 @@ bool m3FurtherIntact(const m3World* world)
                             world->shapes.shapeSensor};
     return table.keys == NULL ? table.count == 0 : m3FurtherValid(world, &table);
 }
+
+void m3ForgetImpulses(m3Manifold* manifold)
+{
+    for (int32_t k = 0; k < manifold->pointCount; ++k)
+    {
+        manifold->points[k].normalImpulse = 0.0f;
+    }
+    manifold->frictionImpulse = (m3Vec3){0.0f, 0.0f, 0.0f};
+    manifold->twistImpulse = 0.0f;
+    manifold->rollingImpulse = (m3Vec3){0.0f, 0.0f, 0.0f};
+}

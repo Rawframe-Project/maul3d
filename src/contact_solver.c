@@ -21,6 +21,7 @@
 #include "further.h"
 #include "parallel.h"
 #include "solver_math.h"
+#include "squeeze.h"
 #include "world_internal.h"
 
 #include <math.h>
@@ -301,6 +302,70 @@ static void SolveConstraint(m3World* world, const m3ContactPlan* plan, m3Contact
     StorePair(world, c, &p);
 }
 
+void m3RunSqueezes(m3World* world, const m3ContactPlan* plan, bool soft)
+{
+    for (int32_t i = 0; i < plan->squeezeCount; ++i)
+    {
+        m3Squeeze* row = &plan->squeezes[i];
+        float speed = 0.0f;
+        float give = row->give;
+        float least = -HUGE_VALF; // no contact may pull
+        for (int32_t p = 0; p < row->count; ++p)
+        {
+            const m3SqueezePart* part = &row->parts[p];
+            const m3ContactConstraint* c = &plan->constraints[part->contact];
+            Pair pair = LoadPair(world, c);
+            Aim aims[M3_MANIFOLD_MAX_POINTS];
+            TakeAim(world, plan, c, soft, aims);
+            for (int32_t k = 0; k < c->pointCount; ++k)
+            {
+                const m3ConstraintPoint* cp = &c->points[k];
+                float share = part->push[k];
+                if (!(share > 0.0f))
+                {
+                    continue;
+                }
+                float leak = aims[k].leak / (aims[k].scale * cp->normalMass);
+                float closing =
+                    m3Dot3(RelativeVelocity(&pair, cp->rA, cp->rB), c->normal) + aims[k].target;
+                speed += share * (closing + leak * cp->normalImpulse);
+                give += share * share * leak;
+                least = m3MaxF(least, -cp->normalImpulse / share);
+            }
+            if (!soft) // the push's motion is not real sliding
+            {
+                m3Vec3 slides = RelativeVelocity(&pair, c->originA, c->originB);
+                speed += part->rub1 * (m3Dot3(slides, c->t1) - c->tangentVelocity1) +
+                         part->rub2 * (m3Dot3(slides, c->t2) - c->tangentVelocity2);
+            }
+        }
+        row->push = m3MaxF(-speed / give, least);
+    }
+    for (int32_t i = 0; i < plan->squeezeCount; ++i)
+    {
+        const m3Squeeze* row = &plan->squeezes[i];
+        float by = row->push;
+        for (int32_t p = 0; p < row->count; ++p)
+        {
+            const m3SqueezePart* part = &row->parts[p];
+            m3ContactConstraint* c = &plan->constraints[part->contact];
+            Pair pair = LoadPair(world, c);
+            for (int32_t k = 0; k < c->pointCount; ++k)
+            {
+                m3ConstraintPoint* cp = &c->points[k];
+                cp->normalImpulse = m3MaxF(cp->normalImpulse + by * part->push[k], 0.0f);
+                Push(&pair, c, m3MulSV3(by * part->push[k], c->normal), cp->rA, cp->rB);
+            }
+            c->frictionImpulse1 += by * part->rub1;
+            c->frictionImpulse2 += by * part->rub2;
+            Push(&pair, c,
+                 m3Add3(m3MulSV3(by * part->rub1, c->t1), m3MulSV3(by * part->rub2, c->t2)),
+                 c->originA, c->originB);
+            StorePair(world, c, &pair);
+        }
+    }
+}
+
 // Bounce: a point that closed faster than the restitution threshold and
 // pushed at some pass is driven apart at restitution times its approach,
 // held within M3_SPEED_LIMIT like every row's correction speed; the step
@@ -518,6 +583,10 @@ static void PackBlocks(m3World* world, m3ContactPlan* plan)
 
 bool m3ColorContacts(m3World* world, m3ContactPlan* plan)
 {
+    if (!m3FindSqueezes(world, plan))
+    {
+        return false;
+    }
     int32_t count = plan->count;
     m3SolverColoring* out = &plan->coloring;
     int32_t maxBody = world->bodies.bodyPool.maxIndex;
@@ -541,7 +610,8 @@ bool m3ColorContacts(m3World* world, m3ContactPlan* plan)
         bool colorsB = world->bodies.types[c->bodyB] == (uint8_t)m3_dynamicBody &&
                        world->bodies.awake[c->bodyB] != 0;
         uint32_t taken = (colorsA ? used[c->bodyA] : 0u) | (colorsB ? used[c->bodyB] : 0u);
-        int32_t color = 0;
+        bool squeezed = plan->squeezed != NULL && plan->squeezed[i] != 0;
+        int32_t color = squeezed ? M3_GRAPH_COLORS : 0;
         while (color < M3_GRAPH_COLORS && (taken & (1u << color)) != 0u)
         {
             color += 1;
@@ -720,6 +790,22 @@ static void DescribeColor(int32_t index, void* context, m3Stage* out)
     m3DescribeContactColor(&((ColorRun*)context)->colors[index], out);
 }
 
+// What stops a heavy body on a light one is spent with that. The two have moved on when the
+// next step begins, and there the same push would throw the light one away. So a game may
+// read what the contacts of a row pushed, and the next step does not start from it.
+static void SpendSqueezes(m3World* world, const m3ContactPlan* plan)
+{
+    for (int32_t i = 0; i < plan->squeezeCount; ++i)
+    {
+        const m3Squeeze* row = &plan->squeezes[i];
+        for (int32_t p = 0; p < row->count; ++p)
+        {
+            const m3ContactConstraint* c = &plan->constraints[row->parts[p].contact];
+            m3ContactManifold(world, c->manifoldIndex)->points[0].flags |= M3_PUSH_SPENT;
+        }
+    }
+}
+
 // Colors run in order with a barrier between them; the overflow always
 // runs serially. Bounce and store run once, serially, in canonical
 // order, on the constraints: the blocks hand their impulses back first.
@@ -733,6 +819,10 @@ void m3RunContactStage(m3World* world, const m3ContactPlan* plan, m3ContactStage
             {
                 m3UnpackContactBlock(&plan->blocks[k], plan->constraints);
             }
+        }
+        if (stage == m3_contactStore)
+        {
+            SpendSqueezes(world, plan);
         }
         bool asked = false;
         for (int32_t i = 0; i < plan->count; ++i)

@@ -42,6 +42,13 @@ float m3FurtherReach(const m3World* world, int32_t shapeA, int32_t shapeB, float
 // gives, and a restored world would part from this one.
 #define M3_WAYS_LEFT_OUT 2u
 
+// Set in the flags of a manifold's first point when its push stopped a blow
+// (squeeze.h), so the next step does not start from it.
+#define M3_PUSH_SPENT 4u
+
+// Makes a manifold one that pushed nothing in the last step.
+void m3ForgetImpulses(m3Manifold* manifold);
+
 // The step's contacts by index: first the pairs' own manifolds, then the
 // further ones.
 static inline m3Manifold* m3ContactManifold(const m3World* world, int32_t contact)

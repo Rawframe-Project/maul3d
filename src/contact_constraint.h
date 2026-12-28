@@ -85,6 +85,7 @@ typedef struct m3SolverColoring
 } m3SolverColoring;
 
 struct m3ContactBlock;
+struct m3Squeeze;
 
 // A step's contact work. The colored constraints also sit in lane
 // blocks (contact_kernel.h), which carry their impulses through the
@@ -98,6 +99,9 @@ typedef struct m3ContactPlan
     m3SolverColoring coloring;
     struct m3ContactBlock* blocks;            // NULL: scalar rows only
     int32_t blockStarts[M3_GRAPH_COLORS + 1]; // per color, then the end
+    struct m3Squeeze* squeezes; // the rows through a light body, in the order they run (squeeze.h)
+    int32_t squeezeCount;
+    uint8_t* squeezed;      // whether a constraint is in one; NULL without any
     const m3Vec3* deltaPos; // how far each body moved and turned since the step began
     const m3Quat* deltaRot;
     float invH;

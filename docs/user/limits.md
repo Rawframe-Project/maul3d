@@ -2,6 +2,7 @@
 
 - [Magnitude limits](#magnitude-limits)
 - [Capacities](#capacities)
+- [Heavy bodies on light ones](#heavy-bodies-on-light-ones)
 
 ## Magnitude limits
 
@@ -170,13 +171,13 @@ creating worlds whose capacities differ by a known count and comparing
 their `m3World_GetMemoryUsage`. Such a world takes about
 
 ```text
-1014 * pairCapacity + 301 * bodyCapacity + 5 * shapeCapacity + 1883 * jointCapacity + 12336 * softBodyCapacity + 57 KiB
+1019 * pairCapacity + 309 * bodyCapacity + 5 * shapeCapacity + 1883 * jointCapacity + 12336 * softBodyCapacity + 96 KiB
 ```
 
 bytes of scratch, and each pair also keeps 708 bytes of persistent
 tables, so the default 8 pairs cost about 13.5 KiB per shape. The
 default world (1024 bodies, 2048 shapes and 16,384 pairs, 64 joints)
-takes 16.3 MiB of scratch beside 13.1 MiB of pools and arrays. A later
+takes 16.4 MiB of scratch beside 13.1 MiB of pools and arrays. A later
 release may change these figures.
 
 Each shape's own ceilings, hulls of 64 vertices from up to 256 input
@@ -189,3 +190,27 @@ A step's time grows with the triangles that touch a body: a box over all
 while it is awake, and one over the largest height field about 50. A server
 that builds worlds from what strangers send has to bound the triangles
 itself.
+
+## Heavy bodies on light ones
+
+What lands on a lighter body is stopped by the ground under that body,
+however much heavier it is: a ball of half a ton that falls on a slab of
+60 kg at 30 m/s presses it some centimeters in, and it comes out again.
+That holds for a body that lies on something that does not move, a lift
+included, and for what lands on it at more than 1 m/s. These get no such
+help, and the heavy one sinks deeper into them:
+
+- a light body on another one that can move, as in a stack whose weights
+  rise. Four boxes stand with four times the weight from one to the next,
+  and fall with eight.
+- a light body that only a joint holds, or that lies on a soft one
+- a light body under a kinematic one, or under one of higher dominance.
+  Nothing can stop those, so they press it in as far as they go.
+- a thin round rod that is hit beside its middle line, since it slips out
+- a light body that lies on more than four shapes of the ground at once,
+  as on narrow tiles: the first four contacts carry the blow
+- a light body that a fast one has gone into so far that this lies on the
+  ground itself. Give a body that goes further in a step than the light
+  one is thick `enableBullet`.
+- more than 256 light bodies that heavy ones land on in one step. Then
+  every second or third is helped, and so on.

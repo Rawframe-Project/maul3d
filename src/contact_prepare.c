@@ -343,19 +343,6 @@ static void PrepareConstraint(const PrepareTask* task, m3ContactConstraint* c, i
     HoldWarmStart(c);
 }
 
-// A contact left out pushed nothing, and must not start as if it had when it
-// comes back.
-static void ForgetImpulses(m3Manifold* manifold)
-{
-    for (int32_t k = 0; k < manifold->pointCount; ++k)
-    {
-        manifold->points[k].normalImpulse = 0.0f;
-    }
-    manifold->frictionImpulse = (m3Vec3){0.0f, 0.0f, 0.0f};
-    manifold->twistImpulse = 0.0f;
-    manifold->rollingImpulse = (m3Vec3){0.0f, 0.0f, 0.0f};
-}
-
 // Lists the further manifolds of the pairs in the list behind them. What
 // leaves a pair out, sleep or the host's callback, leaves all of it out.
 static int32_t ListFurther(const m3World* world, m3ContactConstraint* constraints, int32_t pairs)
@@ -404,11 +391,12 @@ static int32_t ListContacts(m3World* world, m3ContactConstraint* constraints)
         }
         if (Vetoed(world, manifold, key, shapeA, shapeB))
         {
-            ForgetImpulses(manifold);
+            // It pushed nothing, and must not start as if it had when it comes back.
+            m3ForgetImpulses(manifold);
             for (int32_t k = m3FirstFurther(&world->contacts, key);
                  k < world->contacts.furtherCount && world->contacts.furtherKeys[k] == key; ++k)
             {
-                ForgetImpulses(&world->contacts.furtherManifolds[k]);
+                m3ForgetImpulses(&world->contacts.furtherManifolds[k]);
             }
             continue;
         }
@@ -443,7 +431,7 @@ static int32_t PutAsideLast(m3World* world, m3ContactConstraint* constraints, in
             constraints[solved++].bodyA = pair;
             continue;
         }
-        ForgetImpulses(m3ContactManifold(world, pair));
+        m3ForgetImpulses(m3ContactManifold(world, pair));
         constraints[aside++].bodyA = pair;
     }
     for (int32_t i = 0; i < count; ++i)

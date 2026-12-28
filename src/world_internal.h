@@ -57,7 +57,7 @@ static inline int32_t m3CellFromF(float f, float nanPark)
 // integration order, constants). It is part of the snapshot config hash,
 // so a snapshot from another behavior revision is refused instead of
 // silently diverging.
-#define M3_SOLVER_REV 52
+#define M3_SOLVER_REV 53
 
 // Def cookies: a def that did not come from its m3Default*Def factory
 // is rejected loudly (the Maul2D pattern).
@@ -557,8 +557,9 @@ typedef struct m3ManifoldPoint
     float normalImpulse;
     uint16_t id;    // feature id (spheres have exactly one feature: 0)
     uint16_t flags; // bit 0: persisted (impulses carried this rebuild); bit 1, of a
-                    // pair's first point: a further manifold had no room; bits 12
-                    // to 15: a mesh's material group
+                    // pair's first point: a further manifold had no room; bit 2, of
+                    // a manifold's first point: its push is spent; bits 12 to 15: a
+                    // mesh's material group
 } m3ManifoldPoint;
 
 _Static_assert(sizeof(m3ManifoldPoint) == 36, "manifold point must be padding-free");
