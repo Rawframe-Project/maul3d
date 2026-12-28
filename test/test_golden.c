@@ -512,6 +512,34 @@ static void AddWeldsAndDrives(m3World* world, m3BodyId ground)
     NewJoint(world, &pulley);
 }
 
+// Bullets that meet fast bodies in the middle of a step: a ball, a thin plate
+// and one that spins, each across the way of its bullet.
+static void AddShots(m3World* world)
+{
+    m3ShapeDef sd = m3DefaultShapeDef();
+    for (int32_t i = 0; i < 3; ++i)
+    {
+        double x = 60.0 + 8.0 * (double)i;
+        m3BodyId target = AddBody(world, m3_dynamicBody, x - 1.8, 9.0, 0.0);
+        if (i == 0)
+        {
+            m3Sphere ball = {{0.0f, 0.0f, 0.0f}, 0.5f};
+            NewSphereShape(world, target, &sd, &ball);
+        }
+        else
+        {
+            NewBoxShape(world, target, &sd, (m3Vec3){0.5f, 0.5f, 0.02f});
+        }
+        m3Body_SetLinearVelocity(world, target, (m3Vec3){40.0f, 0.0f, 0.0f});
+        m3Body_SetAngularVelocity(world, target, (m3Vec3){0.0f, i == 2 ? 10.0f : 0.0f, 0.0f});
+        m3BodyId bullet = AddBody(world, m3_dynamicBody, x, 9.0, -8.4);
+        m3Sphere shot = {{0.0f, 0.0f, 0.0f}, 0.05f};
+        NewSphereShape(world, bullet, &sd, &shot);
+        m3Body_SetLinearVelocity(world, bullet, (m3Vec3){0.0f, 0.0f, 200.0f});
+        m3Body_EnableBullet(world, bullet, true);
+    }
+}
+
 static void AddStack(m3World* world)
 {
     m3BodyId ground = AddGround(world);
@@ -520,6 +548,7 @@ static void AddStack(m3World* world)
     AddHinges(world, ground);
     AddSliders(world, ground);
     AddWeldsAndDrives(world, ground);
+    AddShots(world);
 }
 
 static m3World* BuildStack(int threaded)
@@ -538,7 +567,7 @@ static uint64_t SceneStack(void)
 {
     m3World* world = BuildStack(0);
     m3Counters built = m3World_GetCounters(world);
-    CHECK(built.bodyCount == 67 && built.jointCount == 14,
+    CHECK(built.bodyCount == 73 && built.jointCount == 14,
           "the stack holds every body and joint it builds");
     StepN(world, 150);
     m3Counters before = m3World_GetCounters(world);

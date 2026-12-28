@@ -1086,6 +1086,266 @@ static void TestSleepFreezesAndWakes(void)
     m3DestroyWorld(world);
 }
 
+// What a bullet meets may move itself, and then the two go on together, or the
+// contact would be gone when the next step looks for it. A kinematic plate goes
+// up across the way of the ball, and they meet in the middle of the third step.
+typedef struct PlateShot
+{
+    const char* what;
+    float speed;  // of the ball
+    float up;     // the speed of the plate
+    m3Vec3 half;  // of the plate
+    int32_t wall; // 0.2 above the way: a thin wall (1), kinematic (2) or a crate that sleeps (3)
+    bool locked;  // the ball cannot move up
+    bool edge;    // a small ball passes the edge of a large box instead
+} PlateShot;
+
+static void TestBulletGoesOnWithWhatItMeets(void)
+{
+    static const PlateShot shots[] = {
+        {"a plate runs over it", 0.0f, 40.0f, {0.5f, 0.02f, 0.5f}, 0, false, false},
+        {"a ball passes its edge", 0.0f, 28.0f, {0.0f, 0.0f, 0.0f}, 0, false, true},
+        {"it meets a plate below a wall", 200.0f, 40.0f, {0.02f, 0.5f, 0.5f}, 1, false, false},
+        {"or below a door that stands", 200.0f, 40.0f, {0.02f, 0.5f, 0.5f}, 2, false, false},
+        {"or below a crate that sleeps", 200.0f, 40.0f, {0.02f, 0.5f, 0.5f}, 3, false, false},
+        {"locked along y it meets a plate", 200.0f, 40.0f, {0.02f, 0.5f, 0.5f}, 0, true, false},
+    };
+    const m3Sphere sphere = {{0.0f, 0.0f, 0.0f}, 0.05f};
+    for (size_t i = 0; i < sizeof(shots) / sizeof(shots[0]); ++i)
+    {
+        const PlateShot* shot = &shots[i];
+        m3WorldDef def = m3DefaultWorldDef();
+        def.gravity = (m3Vec3){0.0f, 0.0f, 0.0f};
+        m3World* world = NewWorld(&def);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        m3BodyDef bd = m3DefaultBodyDef();
+        if (shot->wall != 0)
+        {
+            bd.position.y = 0.2;
+            bd.type = shot->wall == 1 ? m3_staticBody : m3_kinematicBody;
+            bd.type = shot->wall == 3 ? m3_dynamicBody : bd.type;
+            m3BodyId wall = NewBody(world, &bd);
+            sd.categoryBits = 2; // the plate does not meet it, or would wake the crate
+            NewBoxShape(world, wall, &sd, (m3Vec3){40.0f, 0.01f, 5.0f});
+            sd.categoryBits = 1;
+            m3Body_SetAwake(world, wall, shot->wall != 3);
+        }
+        bd.type = m3_kinematicBody;
+        bd.position = (m3Pos3){0.042 * (double)shot->speed, -0.045 * (double)shot->up, 0.0};
+        bd.linearVelocity = (m3Vec3){0.0f, shot->up, 0.0f};
+        m3BodyDef own = m3DefaultBodyDef();
+        own.type = m3_dynamicBody;
+        own.linearVelocity = (m3Vec3){shot->speed, 0.0f, 0.0f};
+        own.enableBullet = true;
+        own.motionLocks.linearY = shot->locked;
+        m3BodyId bullet;
+        if (shot->edge)
+        {
+            bd.position.x = 1.4; // the edge is at 1.414
+            NewSphereShape(world, NewBody(world, &bd), &sd, &sphere);
+            own.rotation = (m3Quat){0.0f, 0.0f, 0.38268343f, 0.92387953f}; // 45 degrees
+            bullet = NewBody(world, &own);
+            NewBoxShape(world, bullet, &sd, (m3Vec3){1.0f, 1.0f, 1.0f});
+        }
+        else
+        {
+            m3ShapeDef plate = sd;
+            plate.maskBits = 1;
+            NewBoxShape(world, NewBody(world, &bd), &plate, shot->half);
+            bullet = NewBody(world, &own);
+            NewSphereShape(world, bullet, &sd, &sphere);
+        }
+        double highest = 0.0;
+        for (int32_t step = 0; step < 8; ++step)
+        {
+            (void)m3World_Step(world, 1.0f / 60.0f, 4);
+            highest = fmax(highest, m3Body_GetPosition(world, bullet).y);
+        }
+        m3Vec3 v = m3Body_GetLinearVelocity(world, bullet);
+        CHECK(fabsf(v.y) > 0.01f || fabsf(v.x - shot->speed) > 0.01f, shot->what);
+        CHECK(shot->wall == 0 || highest < 0.2, "the plate does not carry it through the wall");
+        CHECK(!shot->locked || highest == 0.0, "nor along an axis it is locked against");
+        m3DestroyWorld(world);
+    }
+}
+
+// Kinetic energy of a body that does not turn, and its momentum along x.
+static double PushOf(const m3World* world, m3BodyId body, double* energy)
+{
+    double mass = (double)m3Body_GetMass(world, body);
+    m3Vec3 v = m3Body_GetLinearVelocity(world, body);
+    *energy += 0.5 * mass * (double)m3Dot3(v, v);
+    return mass * (double)v.x;
+}
+
+static void TestLightBodyDoesNotCarryABullet(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    def.gravity = (m3Vec3){0.0f, 0.0f, 0.0f};
+    m3World* world = NewWorld(&def);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.type = m3_dynamicBody;
+    bd.enableBullet = true;
+    m3BodyId heavy = NewBody(world, &bd);
+    NewBoxShape(world, heavy, &sd, (m3Vec3){1.0f, 1.0f, 1.0f});
+    bd.enableBullet = false;
+    bd.position.x = -1.1; // a tenth of the first step's way before the box
+    bd.linearVelocity.x = 30.0f;
+    const m3Sphere sphere = {{0.0f, 0.0f, 0.0f}, 0.05f};
+    m3BodyId light = NewBody(world, &bd);
+    NewSphereShape(world, light, &sd, &sphere);
+    double before = 0.0;
+    double after = 0.0;
+    double brought = PushOf(world, light, &before);
+    double furthest = 0.0;
+    for (int32_t step = 0; step < 4; ++step)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        furthest = fmax(furthest, fabs(m3Body_GetPosition(world, heavy).x));
+    }
+    CHECK(furthest < 1.0e-3, "a small ball does not take a large box along");
+    double kept = PushOf(world, light, &after);
+    kept += PushOf(world, heavy, &after);
+    CHECK(fabs(kept - brought) < 1.0e-4 * brought, "the two keep the momentum");
+    CHECK(after < before && m3Body_GetLinearVelocity(world, heavy).x > 0.0f,
+          "the box takes some of it, and nothing gains energy");
+    m3DestroyWorld(world);
+}
+
+// A ball flies half a meter in the step and meets a bullet of its own size after a
+// fifth of it. How far it gets is what the bullet leaves it.
+static void TestShareOfTheWay(void)
+{
+    static const struct
+    {
+        const char* what;
+        double x; // where the ball ends, from the bullet
+        int8_t dominance;
+        bool locked;
+        int32_t box; // a heavy bullet a little further on, made first (1) or last (2)
+    } shots[] = {
+        {"two alike share what is left", 0.1, 0, false, 0},
+        {"one that dominates goes on", 0.3, 1, false, 0},
+        {"a locked bullet holds it", -0.1, 0, true, 0},
+        {"of two bullets the nearer place counts", 0.05, 0, false, 1},
+        {"and whichever comes first", 0.05, 0, false, 2},
+    };
+    const m3Sphere sphere = {{0.0f, 0.0f, 0.0f}, 0.05f};
+    for (size_t i = 0; i < sizeof(shots) / sizeof(shots[0]); ++i)
+    {
+        m3WorldDef def = m3DefaultWorldDef();
+        def.gravity = (m3Vec3){0.0f, 0.0f, 0.0f};
+        m3World* world = NewWorld(&def);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        for (int32_t k = 1; k <= 2; ++k)
+        {
+            m3BodyDef bd = m3DefaultBodyDef();
+            bd.type = m3_dynamicBody;
+            bd.enableBullet = true;
+            if (shots[i].box == k)
+            {
+                bd.position = (m3Pos3){1.1, -1.0, 0.0};
+                NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){1.0f, 1.0f, 1.0f});
+            }
+            if (k == 1)
+            {
+                bd.position = (m3Pos3){0.0, shots[i].box != 0 ? 0.05 : 0.0, 0.0};
+                bd.motionLocks.linearY = shots[i].locked;
+                NewSphereShape(world, NewBody(world, &bd), &sd, &sphere);
+            }
+        }
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = m3_dynamicBody;
+        bd.position.x = -0.2;
+        bd.linearVelocity.x = 30.0f;
+        bd.dominance = shots[i].dominance;
+        m3BodyId ball = NewBody(world, &bd);
+        NewSphereShape(world, ball, &sd, &sphere);
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        CHECK(fabs(m3Body_GetPosition(world, ball).x - shots[i].x) < 0.01, shots[i].what);
+        m3DestroyWorld(world);
+    }
+}
+
+static void TestBulletIsNotPushedIntoTheFloor(void)
+{
+    static const struct
+    {
+        m3BodyType type; // of what falls on it
+        bool groove;     // it lies in one of 60 degrees
+    } cases[] = {{m3_dynamicBody, false}, {m3_kinematicBody, false}, {m3_kinematicBody, true}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        m3WorldDef def = m3DefaultWorldDef();
+        m3World* world = NewWorld(&def);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        m3BodyDef bd = m3DefaultBodyDef();
+        const m3Plane planes[3] = {{{0.0f, 1.0f, 0.0f}, 0.0f},
+                                   {{0.8660254f, 0.5f, 0.0f}, 0.0f},
+                                   {{-0.8660254f, 0.5f, 0.0f}, 0.0f}};
+        m3BodyId ground = NewBody(world, &bd);
+        for (int32_t k = cases[i].groove ? 1 : 0; k < (cases[i].groove ? 3 : 1); ++k)
+        {
+            NewPlaneShape(world, ground, &sd, &planes[k]);
+        }
+        bd.type = m3_dynamicBody;
+        bd.position.y = cases[i].groove ? 0.1366 : 0.05;
+        bd.enableBullet = true;
+        m3BodyId bullet = NewBody(world, &bd);
+        const m3Sphere sphere = {{0.0f, 0.0f, 0.0f}, 0.05f};
+        if (cases[i].groove)
+        {
+            NewBoxShape(world, bullet, &sd, (m3Vec3){0.05f, 0.05f, 0.05f});
+        }
+        else
+        {
+            NewSphereShape(world, bullet, &sd, &sphere);
+        }
+        StepN(world, 5);
+        double lay = m3Body_GetPosition(world, bullet).y;
+        bd.type = cases[i].type;
+        bd.enableBullet = false;
+        bd.position.y = lay + 0.85; // it comes to the bullet in the middle of a step
+        bd.linearVelocity.y = -30.0f;
+        const m3Sphere large = {{0.0f, 0.0f, 0.0f}, 0.5f};
+        NewSphereShape(world, NewBody(world, &bd), &sd, &large);
+        StepN(world, cases[i].groove ? 1 : 2);
+        CHECK(m3Body_GetPosition(world, bullet).y > lay - 0.01,
+              "what falls on it does not press it in");
+        m3DestroyWorld(world);
+    }
+}
+
+// A slab that lies on the ground, hit by a ball that spins.
+static void TestLyingBulletIsNotTurned(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3BodyDef bd = m3DefaultBodyDef();
+    const m3Plane plane = {{0.0f, 1.0f, 0.0f}, 0.0f};
+    NewPlaneShape(world, NewBody(world, &bd), &sd, &plane);
+    bd.type = m3_dynamicBody;
+    bd.position.y = 0.05;
+    bd.enableBullet = true;
+    m3BodyId slab = NewBody(world, &bd);
+    NewBoxShape(world, slab, &sd, (m3Vec3){0.5f, 0.05f, 0.3f});
+    StepN(world, 5);
+    bd.enableBullet = false;
+    bd.position = (m3Pos3){-0.92, 0.45, 0.0};
+    bd.linearVelocity.x = 30.0f;
+    bd.angularVelocity.z = -20.0f;
+    sd.density = 2000.0f;
+    const m3Sphere ball = {{0.0f, 0.0f, 0.0f}, 0.4f};
+    NewSphereShape(world, NewBody(world, &bd), &sd, &ball);
+    (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    m3Transform xf = m3Body_GetTransform(world, slab);
+    float lean = fabsf(m3RotateVec3(xf.q, (m3Vec3){1.0f, 0.0f, 0.0f}).y);
+    CHECK(xf.p.x > 0.001 && lean < 0.0005f, "it slides along and stays flat");
+    m3DestroyWorld(world);
+}
+
 static void TestBulletStopsAtMeshWall(void)
 {
     // Meshes are TOI targets: a 200 m/s bullet must stop against a
@@ -1519,6 +1779,11 @@ int main(void)
     TestQuickHullRockRests();
     TestBulletStopsAtWall();
     TestBulletVsDynamicTarget();
+    TestBulletGoesOnWithWhatItMeets();
+    TestLightBodyDoesNotCarryABullet();
+    TestShareOfTheWay();
+    TestBulletIsNotPushedIntoTheFloor();
+    TestLyingBulletIsNotTurned();
     TestSphereSlidesAcrossMeshFloor();
     TestMeshContractsAndGaps();
     TestBoxSlidesAcrossMeshFloor();

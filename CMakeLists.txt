@@ -71,6 +71,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/body_sleep.c
     src/body_state.c
     src/broad_phase.c
+    src/bullets.c
     src/character.c
     src/contact_kernel.c
     src/contact_meet.c
@@ -89,6 +90,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/distance_joint_params.c
     src/draw.c
     src/dynamic_tree.c
+    src/fast_bodies.c
     src/format_layout.c
     src/fpenv.c
     src/further.c
