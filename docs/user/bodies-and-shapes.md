@@ -336,9 +336,8 @@ at it. What holds the bullet holds it on that way too:
 
 | What holds it | What the bullet does |
 |---|---|
-| Something in the way, at rest or moving | Stops at it, and a dynamic body it goes with stops too. |
+| Something ahead on that way | Stops at it, and a dynamic body it goes with stops too. |
 | A contact with the ground, a crate, a lift or another bullet | Goes along it, not into it, and does not turn. A lift takes it along. |
-| A joint, or an anchor of a soft body | Keeps its own way, but for what goes into the other body. A dynamic body waits at it, a kinematic one goes on without it. |
 | A lock against an axis | Moves only along the free ones. |
 | A sensor, a filtered pair, a joint that only filters | Goes on: these hold nothing. |
 
@@ -351,17 +350,18 @@ about 20 degrees in a step, one that a wall stops in the same step, and
 anything while the bullet sleeps. And some still go into each other:
 
 - What closely follows a body that waits at a bullet, for that step.
-- A bullet that two bodies press from both sides. Only the first one it
-  meets in a step counts.
+- A second body that reaches the bullet in the same step, from any side.
+  The first one it meets counts. The other can run into it, or it into the
+  other, by what that one still moves in the step: at 30 m/s and 60 steps
+  a second up to half a meter, even past a thin one. Shorter steps make it
+  less.
 - A bullet and a soft body. The sweep does not see its particles, so a
   bullet that lies on a trampoline can be carried through it.
-- A bullet on a joint that flies into what it meets. It stops there as at
-  a wall, and its joint pulls it on in the next step.
-- A pair that the pre-solve callback refuses. It is asked once the two
-  touch, so for the rest of that step the bullet goes along.
+- A bullet on a joint, or with an anchor of a soft body, and what runs into
+  it. It is swept only while it is fast itself, and stops as at a wall.
+- A pair that the pre-solve callback refuses: it is asked once they touch.
 
-`m3World_EnableContinuous` turns the whole pass off or on; it is on by
-default.
+`m3World_EnableContinuous` turns the whole pass, on by default, off or on.
 
 ## World settings
 

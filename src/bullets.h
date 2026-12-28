@@ -15,12 +15,10 @@ typedef struct m3BulletHit
     int32_t met;    // by a bullet, or -1
     float fraction; // when it met it
     float part;     // of the step that it would go on with what it met
-    bool tied;      // the bullet, by a joint or an anchor
-    bool free;      // it is, and its own way does not go into what it met
     bool goes;      // it does go on
     bool alone;     // what it met goes all of its way, whatever stops the bullet
     float into;     // how far its way on goes into a contact
-    m3Vec3 way;     // on from the impact, of a bullet that has contacts
+    m3Vec3 way;     // on from the impact
     float place;    // of any other body: how far along its way the bullets let it get
 } m3BulletHit;
 

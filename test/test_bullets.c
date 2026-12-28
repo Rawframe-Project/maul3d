@@ -107,18 +107,25 @@ static const char* const s_names[k_holders] = {
     "a ball joint of what comes to a body",
 };
 
+// One that holds the bullet, or what comes at it.
+typedef struct Hold
+{
+    Holder kind;
+    m3BodyId body;
+    m3Transform at;  // where it began
+    m3Vec3 faces[2]; // the normals of what holds it, and how far from its middle
+    int32_t faceCount;
+    float faceAt;
+} Hold;
+
 typedef struct Scene
 {
     m3World* world;
     m3BodyId bullet;
     m3BodyId comes;
-    m3BodyId holder;
-    m3Vec3 faces[2]; // the normals of what holds it, and how far from its middle
-    int32_t faceCount;
-    float faceAt;
     m3Transform bulletAt; // where they began
     m3Transform comesAt;
-    m3Transform holderAt;
+    Hold holds[2];
 } Scene;
 
 enum
@@ -155,6 +162,14 @@ static m3BodyId Body(m3World* world, m3BodyType type, m3Vec3 at, m3Vec3 v)
     return NewBody(world, &bd);
 }
 
+static void Hasten(m3World* world, m3BodyId body, m3Vec3 by)
+{
+    if (m3Body_GetType(world, body) != m3_staticBody)
+    {
+        m3Body_SetLinearVelocity(world, body, m3Add3(m3Body_GetLinearVelocity(world, body), by));
+    }
+}
+
 static m3ShapeDef Material(float density, uint64_t is, uint64_t meets)
 {
     m3ShapeDef sd = m3DefaultShapeDef();
@@ -165,7 +180,8 @@ static m3ShapeDef Material(float density, uint64_t is, uint64_t meets)
 }
 
 // A slab whose face has the normal n, at a distance from the middle of the bullet.
-static m3BodyId Face(Scene* s, m3BodyType type, m3Vec3 n, float at, m3Vec3 v, float density)
+static m3BodyId Face(Scene* s, Hold* hold, m3BodyType type, m3Vec3 n, float at, m3Vec3 v,
+                     float density)
 {
     const float thick = 0.5f;
     m3BodyDef bd = m3DefaultBodyDef();
@@ -179,9 +195,9 @@ static m3BodyId Face(Scene* s, m3BodyType type, m3Vec3 n, float at, m3Vec3 v, fl
     m3BodyId body = NewBody(s->world, &bd);
     m3ShapeDef sd = Material(density, HOLDS, BULLET);
     NewBoxShape(s->world, body, &sd, (m3Vec3){2.0f, thick, 2.0f});
-    s->faces[s->faceCount++] = n;
-    s->faceAt = at;
-    s->holder = body;
+    hold->faces[hold->faceCount++] = n;
+    hold->faceAt = at;
+    hold->body = body;
     return body;
 }
 
@@ -244,8 +260,9 @@ static void Tie(m3World* world, Holder kind, m3BodyId to, m3BodyId body, m3Vec3 
     }
 }
 
-static void TieBullet(Scene* s, Holder kind)
+static void TieBullet(Scene* s, Hold* hold)
 {
+    Holder kind = hold->kind;
     const m3Vec3 offset = {0.0f, 0.0f, -1.0f};
     const m3Vec3 still = {0.0f, 0.0f, 0.0f};
     m3BodyType type = m3_staticBody;
@@ -254,18 +271,18 @@ static void TieBullet(Scene* s, Holder kind)
     {
         type = m3_kinematicBody;
         v = (m3Vec3){0.0f, 0.0f, 1.0f}; // a faster one would be stopped as at a wall
-        m3Body_SetLinearVelocity(s->world, s->bullet, v);
+        Hasten(s->world, s->bullet, v);
     }
     else if (kind == k_ballToHeavy || kind == k_ballToLight)
     {
         type = m3_dynamicBody;
     }
-    s->holder = Body(s->world, type, offset, v);
+    hold->body = Body(s->world, type, offset, v);
     m3ShapeDef sd = Material(kind == k_ballToLight ? 0.01f : 100.0f, HOLDS, 0);
-    NewBoxShape(s->world, s->holder, &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
+    NewBoxShape(s->world, hold->body, &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
     if (kind != k_cloth)
     {
-        Tie(s->world, kind, s->holder, s->bullet, offset);
+        Tie(s->world, kind, hold->body, s->bullet, offset);
         return;
     }
     m3SoftBodyDef cloth = m3DefaultSoftBodyDef();
@@ -280,7 +297,7 @@ static void TieBullet(Scene* s, Holder kind)
 }
 
 // Puts one face, or two, under the bullet or ahead of it. dir is where it is taken.
-static void FaceBullet(Scene* s, Holder kind, m3Vec3 dir)
+static void FaceBullet(Scene* s, Hold* hold, m3Vec3 dir)
 {
     const m3Vec3 still = {0.0f, 0.0f, 0.0f};
     const m3Vec3 up = {0.0f, 1.0f, 0.0f};
@@ -289,85 +306,87 @@ static void FaceBullet(Scene* s, Holder kind, m3Vec3 dir)
     const float corner = 1.41421356f * s_half - 0.001f; // of a cube on its edge
     const float ahead = 2.0f * s_half + 0.05f;
     const m3Vec3 slope = {-0.70710678f, 0.70710678f, 0.0f};
-    switch (kind)
+    switch (hold->kind)
     {
     case k_slope:
     case k_lockedOnSlope:
     case k_lockedOnSlopeDepth:
-        Face(s, m3_staticBody, slope, corner, still, 1.0f);
+        Face(s, hold, m3_staticBody, slope, corner, still, 1.0f);
         break;
     case k_groove:
-        Face(s, m3_staticBody, slope, corner, still, 1.0f);
-        Face(s, m3_staticBody, (m3Vec3){0.70710678f, 0.70710678f, 0.0f}, corner, still, 1.0f);
+        Face(s, hold, m3_staticBody, slope, corner, still, 1.0f);
+        Face(s, hold, m3_staticBody, (m3Vec3){0.70710678f, 0.70710678f, 0.0f}, corner, still, 1.0f);
         break;
     case k_door:
-        Face(s, m3_kinematicBody, up, touch, still, 1.0f);
+        Face(s, hold, m3_kinematicBody, up, touch, still, 1.0f);
         break;
     case k_liftUp:
-        m3Body_SetLinearVelocity(s->world, s->bullet, (m3Vec3){0.0f, 3.0f, 0.0f});
-        Face(s, m3_kinematicBody, up, touch, (m3Vec3){0.0f, 3.0f, 0.0f}, 1.0f);
+        Hasten(s->world, s->bullet, (m3Vec3){0.0f, 3.0f, 0.0f});
+        Face(s, hold, m3_kinematicBody, up, touch, (m3Vec3){0.0f, 3.0f, 0.0f}, 1.0f);
         break;
     case k_liftDown:
-        m3Body_SetLinearVelocity(s->world, s->bullet, (m3Vec3){0.0f, -3.0f, 0.0f});
-        Face(s, m3_kinematicBody, up, touch, (m3Vec3){0.0f, -3.0f, 0.0f}, 1.0f);
+        Hasten(s->world, s->bullet, (m3Vec3){0.0f, -3.0f, 0.0f});
+        Face(s, hold, m3_kinematicBody, up, touch, (m3Vec3){0.0f, -3.0f, 0.0f}, 1.0f);
         break;
     case k_liftAcross:
-        Face(s, m3_kinematicBody, up, touch, (m3Vec3){3.0f, 0.0f, 0.0f}, 1.0f);
+        Face(s, hold, m3_kinematicBody, up, touch, (m3Vec3){3.0f, 0.0f, 0.0f}, 1.0f);
         break;
     case k_crateHeavy:
-        Face(s, m3_dynamicBody, up, touch, still, 100.0f);
+        Face(s, hold, m3_dynamicBody, up, touch, still, 100.0f);
         break;
     case k_crateLight:
-        Face(s, m3_dynamicBody, up, touch, still, 0.01f);
+        Face(s, hold, m3_dynamicBody, up, touch, still, 0.01f);
         break;
     case k_otherBullet:
-        m3Body_EnableBullet(s->world, Face(s, m3_dynamicBody, up, touch, still, 1.0f),
+        m3Body_EnableBullet(s->world, Face(s, hold, m3_dynamicBody, up, touch, still, 1.0f),
                             m3Body_IsBulletEnabled(s->world, s->bullet));
         break;
     case k_wallAhead:
-        Face(s, m3_staticBody, against, ahead, still, 1.0f);
+        Face(s, hold, m3_staticBody, against, ahead, still, 1.0f);
         break;
     case k_doorAhead:
-        Face(s, m3_kinematicBody, against, ahead, still, 1.0f);
+        Face(s, hold, m3_kinematicBody, against, ahead, still, 1.0f);
         break;
     case k_sleeperAhead:
-        m3Body_SetAwake(s->world, Face(s, m3_dynamicBody, against, ahead, still, 100.0f), false);
+        m3Body_SetAwake(s->world, Face(s, hold, m3_dynamicBody, against, ahead, still, 100.0f),
+                        false);
         break;
     case k_crateAhead:
-        Face(s, m3_dynamicBody, against, ahead, still, 100.0f);
+        Face(s, hold, m3_dynamicBody, against, ahead, still, 100.0f);
         break;
     case k_liftAhead:
-        Face(s, m3_kinematicBody, against, ahead, m3MulSV3(1.0f, against), 1.0f);
+        Face(s, hold, m3_kinematicBody, against, ahead, m3MulSV3(1.0f, against), 1.0f);
         break;
     default:
-        Face(s, m3_staticBody, up, touch, still, 1.0f);
+        Face(s, hold, m3_staticBody, up, touch, still, 1.0f);
         break;
     }
 }
 
-static void HoldTarget(Scene* s, Holder kind, m3Vec3 dir)
+static void HoldTarget(Scene* s, Hold* hold, m3Vec3 dir)
 {
+    Holder kind = hold->kind;
     // Across its way, so that the joint lets it come.
     const m3Vec3 offset = {-10.0f * dir.y, 10.0f * dir.x, 0.0f};
     m3Pos3 p = m3Body_GetPosition(s->world, s->comes);
     m3Vec3 at = {(float)p.x + offset.x, (float)p.y + offset.y, (float)p.z + offset.z};
     bool body = kind == k_targetToBody;
-    s->holder = Body(s->world, body ? m3_dynamicBody : m3_staticBody, at, m3MulSV3(s_speed, dir));
+    hold->body = Body(s->world, body ? m3_dynamicBody : m3_staticBody, at, m3MulSV3(s_speed, dir));
     m3ShapeDef sd = Material(1000.0f, HOLDS, 0);
-    NewBoxShape(s->world, s->holder, &sd, (m3Vec3){0.1f, 0.1f, 0.1f});
-    Tie(s->world, kind, s->holder, s->comes, offset);
+    NewBoxShape(s->world, hold->body, &sd, (m3Vec3){0.1f, 0.1f, 0.1f});
+    Tie(s->world, kind, hold->body, s->comes, offset);
 }
 
-static void Hasten(m3World* world, m3BodyId body, m3Vec3 by)
+// What is asked of one or two holders.
+typedef struct Ask
 {
-    if (m3Body_GetType(world, body) != m3_staticBody)
-    {
-        m3Body_SetLinearVelocity(world, body, m3Add3(m3Body_GetLinearVelocity(world, body), by));
-    }
-}
+    Holder kinds[2]; // the second may be nothing
+    m3BodyType type; // of what comes
+    float density;
+    Motion motion;
+} Ask;
 
-static Scene Build(Holder kind, m3BodyType type, float density, m3Vec3 dir, float phase,
-                   Motion motion, bool flag)
+static Scene Build(const Ask* ask, m3Vec3 dir, float phase, bool flag)
 {
     Scene s;
     memset(&s, 0, sizeof(s));
@@ -381,49 +400,56 @@ static Scene Build(Holder kind, m3BodyType type, float density, m3Vec3 dir, floa
     bd.type = m3_dynamicBody;
     bd.enableBullet = flag;
     bd.enableSleep = false;
-    bd.motionLocks.linearX = kind == k_lockX;
-    bd.motionLocks.linearY = kind == k_lockY || kind == k_lockedOnSlope;
-    bd.motionLocks.angularX = kind == k_lockTurn;
-    bd.motionLocks.angularY = kind == k_lockTurn;
-    bd.motionLocks.angularZ = kind == k_lockTurn;
+    for (int32_t h = 0; h < 2; ++h)
+    {
+        Holder kind = ask->kinds[h];
+        s.holds[h].kind = kind;
+        bd.motionLocks.linearX |= kind == k_lockX;
+        bd.motionLocks.linearY |= kind == k_lockY || kind == k_lockedOnSlope;
+        bd.motionLocks.angularX |= kind == k_lockTurn;
+        bd.motionLocks.angularY |= kind == k_lockTurn;
+        bd.motionLocks.angularZ |= kind == k_lockTurn;
+    }
     s.bullet = NewBody(s.world, &bd);
     m3ShapeDef sd = Material(1000.0f, BULLET, ~(uint64_t)0);
     NewBoxShape(s.world, s.bullet, &sd, (m3Vec3){s_half, s_half, s_half});
     m3Vec3 speed = m3MulSV3(s_speed, dir);
-    m3Vec3 toward = m3Sub3(speed, motion.v);
+    m3Vec3 toward = m3Sub3(speed, ask->motion.v);
     float gap = (s_reach + s_half) / m3Length3(toward) + phase / 60.0f;
-    s.comes = Body(s.world, type, m3MulSV3(-gap, toward), speed);
+    s.comes = Body(s.world, ask->type, m3MulSV3(-gap, toward), speed);
     m3Body_SetAngularVelocity(s.world, s.comes, (m3Vec3){0.0f, 0.0f, 10.0f});
-    sd = Material(density, COMES, BULLET);
+    sd = Material(ask->density, COMES, BULLET);
     const m3Sphere ball = {{0.0f, 0.0f, 0.0f}, s_reach};
     NewSphereShape(s.world, s.comes, &sd, &ball);
-    if (kind >= k_firstTarget)
+    Hasten(s.world, s.bullet, ask->motion.v);
+    for (int32_t h = 0; h < 2; ++h)
     {
-        m3Body_SetAngularVelocity(s.world, s.comes, (m3Vec3){0.0f, 0.0f, 0.0f});
-        HoldTarget(&s, kind, dir);
-    }
-    else if (kind >= k_firstContact)
-    {
-        FaceBullet(&s, kind, dir);
-    }
-    else if (kind >= k_ball || kind == k_filterJoint)
-    {
-        TieBullet(&s, kind);
+        Hold* hold = &s.holds[h];
+        if (hold->kind >= k_firstTarget)
+        {
+            m3Body_SetAngularVelocity(s.world, s.comes, (m3Vec3){0.0f, 0.0f, 0.0f});
+            HoldTarget(&s, hold, dir);
+        }
+        else if (hold->kind >= k_firstContact)
+        {
+            FaceBullet(&s, hold, dir);
+            if (ask->kinds[1] == k_nothing) // two that move are the limit the guide names
+            {
+                Hasten(s.world, hold->body, m3MulSV3(ask->motion.with, ask->motion.v));
+            }
+        }
+        else if (hold->kind >= k_ball || hold->kind == k_filterJoint)
+        {
+            TieBullet(&s, hold);
+            Hasten(s.world, hold->body, m3MulSV3(ask->motion.with, ask->motion.v));
+        }
+        if (hold->kind >= k_ball || hold->kind == k_filterJoint)
+        {
+            hold->at = m3Body_GetTransform(s.world, hold->body);
+        }
     }
     s.bulletAt = m3Body_GetTransform(s.world, s.bullet);
     s.comesAt = m3Body_GetTransform(s.world, s.comes);
-    if (m3Dot3(motion.v, motion.v) > 0.0f)
-    {
-        Hasten(s.world, s.bullet, motion.v);
-        if ((kind >= k_ball || kind == k_filterJoint) && kind < k_firstTarget)
-        {
-            Hasten(s.world, s.holder, m3MulSV3(motion.with, motion.v));
-        }
-    }
-    if (kind >= k_ball || kind == k_filterJoint)
-    {
-        s.holderAt = m3Body_GetTransform(s.world, s.holder);
-    }
     return s;
 }
 
@@ -433,29 +459,30 @@ static m3Vec3 Between(m3Pos3 a, m3Pos3 b)
 }
 
 // How far the bullet is behind the faces that hold it, with their body where it is.
-static float DepthOf(const Scene* s)
+static float DepthOf(const Scene* s, const Hold* hold)
 {
     m3Transform xf = m3Body_GetTransform(s->world, s->bullet);
     float deepest = 0.0f;
-    for (int32_t f = 0; f < s->faceCount; ++f)
+    for (int32_t f = 0; f < hold->faceCount; ++f)
     {
         // Only a face of the last body moves, and those only go along.
-        m3Vec3 gone = Between(s->holderAt.p, m3Body_GetPosition(s->world, s->holder));
+        m3Vec3 gone = Between(hold->at.p, m3Body_GetPosition(s->world, hold->body));
         m3Vec3 at = Between(s->bulletAt.p, xf.p);
         for (int32_t c = 0; c < 8; ++c)
         {
             m3Vec3 r = {(c & 1) != 0 ? s_half : -s_half, (c & 2) != 0 ? s_half : -s_half,
                         (c & 4) != 0 ? s_half : -s_half};
             m3Vec3 p = m3Add3(m3Sub3(at, gone), m3RotateVec3(xf.q, r));
-            deepest = fmaxf(deepest, -s->faceAt - m3Dot3(p, s->faces[f]));
+            deepest = fmaxf(deepest, -hold->faceAt - m3Dot3(p, hold->faces[f]));
         }
     }
     return deepest;
 }
 
 // How far a holder is broken.
-static float BrokenBy(const Scene* s, Holder kind)
+static float BrokenBy(const Scene* s, const Hold* hold)
 {
+    Holder kind = hold->kind;
     m3Transform xf = m3Body_GetTransform(s->world, s->bullet);
     m3Vec3 way = Between(s->bulletAt.p, xf.p);
     switch (kind)
@@ -474,8 +501,8 @@ static float BrokenBy(const Scene* s, Holder kind)
     case k_targetRod:
     case k_targetToBody:
     {
-        m3Vec3 before = Between(s->holderAt.p, s->comesAt.p);
-        m3Vec3 now = Between(m3Body_GetPosition(s->world, s->holder),
+        m3Vec3 before = Between(hold->at.p, s->comesAt.p);
+        m3Vec3 now = Between(m3Body_GetPosition(s->world, hold->body),
                              m3Body_GetPosition(s->world, s->comes));
         return fabsf(m3Length3(now) - m3Length3(before));
     }
@@ -484,9 +511,9 @@ static float BrokenBy(const Scene* s, Holder kind)
     }
     if (kind >= k_firstContact)
     {
-        return DepthOf(s);
+        return DepthOf(s, hold);
     }
-    m3Vec3 its = Between(s->holderAt.p, m3Body_GetPosition(s->world, s->holder));
+    m3Vec3 its = Between(hold->at.p, m3Body_GetPosition(s->world, hold->body));
     return m3Length3(m3Sub3(way, its));
 }
 
@@ -507,8 +534,26 @@ typedef struct Outcome
     float inside; // the most that what comes ends in it
 } Outcome;
 
+static bool IsTie(Holder kind)
+{
+    return kind >= k_ball && kind < k_firstContact;
+}
+
+static float Excess(const Scene* with, const Scene* without, bool pair)
+{
+    float most = 0.0f;
+    for (int32_t h = 0; h < 2; ++h)
+    {
+        float plain = BrokenBy(without, &without->holds[h]);
+        // Pressed from both sides it goes in without the flag as well.
+        most = plain > (pair ? 0.04f : 0.2f) ? most
+                                             : fmaxf(most, BrokenBy(with, &with->holds[h]) - plain);
+    }
+    return most;
+}
+
 // All sides, and all times in the step when they meet.
-static Outcome Try(Holder kind, m3BodyType type, float density, Motion motion)
+static Outcome Try(const Ask* ask)
 {
     static const m3Vec3 dirs[] = {{1.0f, 0.0f, 0.0f},
                                   {-1.0f, 0.0f, 0.0f},
@@ -519,7 +564,7 @@ static Outcome Try(Holder kind, m3BodyType type, float density, Motion motion)
 #ifdef MANY
     enum
     {
-        PHASES = 100
+        PHASES = MANY
     };
 #else
     static const float phases[] = {0.02f, 0.17f, 0.5f, 0.65f, 0.83f};
@@ -529,38 +574,31 @@ static Outcome Try(Holder kind, m3BodyType type, float density, Motion motion)
     };
 #endif
     Outcome out = {0.0f, 0.0f, 0.0f};
-    bool moves = m3Dot3(motion.v, motion.v) > 0.0f;
+    bool moves = m3Dot3(ask->motion.v, ask->motion.v) > 0.0f;
+    bool pair = ask->kinds[1] != k_nothing;
     for (size_t d = 0; d < sizeof(dirs) / sizeof(dirs[0]); ++d)
     {
-        // A bullet on a joint that flies into what it meets stops as at a wall. So only
-        // where it flies away from it.
-        bool into = moves && kind < k_firstContact && m3Dot3(motion.v, dirs[d]) < 8.0f;
-        for (int32_t i = 0; i < PHASES && !into; ++i)
+        for (int32_t i = 0; i < PHASES; ++i)
         {
 #ifdef MANY
             float phase = ((float)i + 0.5f) / (float)PHASES;
 #else
             float phase = phases[i];
 #endif
-            float broken[2];
-            for (int32_t flag = 0; flag < 2; ++flag)
+            Scene with = Build(ask, dirs[d], phase, true);
+            Scene without = Build(ask, dirs[d], phase, false);
+            (void)m3World_Step(with.world, 1.0f / 60.0f, 4);
+            (void)m3World_Step(without.world, 1.0f / 60.0f, 4);
+            out.excess = moves && phase < 0.1f ? out.excess
+                                               : fmaxf(out.excess, Excess(&with, &without, pair));
+            if (phase > 0.1f) // else their contact pushed in this step
             {
-                Scene s = Build(kind, type, density, dirs[d], phase, motion, flag == 1);
-                (void)m3World_Step(s.world, 1.0f / 60.0f, 4);
-                broken[flag] = BrokenBy(&s, kind);
-                m3Vec3 way = Between(s.bulletAt.p, m3Body_GetPosition(s.world, s.bullet));
-                if (flag == 1 && phase > 0.1f) // else their contact pushed in this step
-                {
-                    out.along = fmaxf(out.along, m3Dot3(way, dirs[d]));
-                    out.inside = fmaxf(out.inside, OverlapOf(&s));
-                }
-                m3DestroyWorld(s.world);
+                m3Vec3 way = Between(with.bulletAt.p, m3Body_GetPosition(with.world, with.bullet));
+                out.along = fmaxf(out.along, m3Dot3(way, dirs[d]));
+                out.inside = fmaxf(out.inside, OverlapOf(&with));
             }
-            // Pressed from both sides it goes through without the flag as well.
-            if (broken[0] <= 0.2f && !(moves && phase < 0.1f))
-            {
-                out.excess = fmaxf(out.excess, broken[1] - broken[0]);
-            }
+            m3DestroyWorld(with.world);
+            m3DestroyWorld(without.world);
         }
     }
     return out;
@@ -585,8 +623,11 @@ static void TestWhatHoldsABulletHoldsIt(void)
             {
                 continue; // nothing holds that
             }
-            const Motion still = {{0.0f, 0.0f, 0.0f}, 0.0f};
-            Outcome out = Try((Holder)kind, comers[c].type, comers[c].density, still);
+            const Ask ask = {{(Holder)kind, k_nothing},
+                             comers[c].type,
+                             comers[c].density,
+                             {{0.0f, 0.0f, 0.0f}, 0.0f}};
+            Outcome out = Try(&ask);
 #ifdef MANY
             printf("| %-36s | %-20s | %7.1f | %7.1f | %7.1f |\n", s_names[kind], comers[c].what,
                    1000.0 * (double)out.excess, 1000.0 * (double)out.along,
@@ -598,31 +639,37 @@ static void TestWhatHoldsABulletHoldsIt(void)
             CHECK(kind < (int32_t)k_firstTarget || c < 3 || out.along < 0.01f,
                   "what is lighter does not take it along");
             // The lift pushes the bullet into what falls on it: one of the two has to give.
+            // And what runs into a bullet on a joint goes on past it.
             CHECK(comers[c].type != m3_dynamicBody || kind >= (int32_t)k_firstTarget ||
-                      kind == (int32_t)k_liftUp || out.inside < 0.01f,
+                      kind == (int32_t)k_liftUp || IsTie((Holder)kind) || out.inside < 0.01f,
                   "what is held up waits at it");
         }
     }
 }
 
-// The same while the bullet moves by itself, to eight sides, and what holds it goes
-// with it or comes against it.
+static float ExcessOf(Holder one, Holder two, Motion motion)
+{
+    const Ask kinematic = {{one, two}, m3_kinematicBody, 1.0f, motion};
+    const Ask heavy = {{one, two}, m3_dynamicBody, 2984.0f, motion};
+    return fmaxf(Try(&kinematic).excess, Try(&heavy).excess);
+}
+
+// To eight sides, with what holds it going along, and then coming against it.
+static Motion MotionTo(int32_t side)
+{
+    float angle = 0.785398f * (float)(side % 8);
+    return (Motion){{12.0f * cosf(angle), 12.0f * sinf(angle), 0.0f}, side < 8 ? 1.0f : -1.0f};
+}
+
+// The same while the bullet moves by itself.
 static void TestItHoldsAMovingBullet(void)
 {
-    static const Holder kinds[] = {k_ballToMoving, k_ballToHeavy, k_ballToLight,
-                                   k_floor,        k_slope,       k_groove,
-                                   k_door,         k_liftUp,      k_crateHeavy};
+    static const Holder kinds[] = {k_floor, k_slope, k_groove, k_door, k_liftUp, k_crateHeavy};
     for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]); ++k)
     {
-        // A joint to what comes against it would throw it into what it meets.
-        int32_t sides = kinds[k] < k_firstContact ? 8 : 16;
-        for (int32_t side = 0; side < sides; ++side)
+        for (int32_t side = 0; side < 16; ++side)
         {
-            float angle = 0.785398f * (float)(side % 8);
-            Motion motion = {{12.0f * cosf(angle), 12.0f * sinf(angle), 0.0f},
-                             side < 8 ? 1.0f : -1.0f};
-            float excess = Try(kinds[k], m3_kinematicBody, 1.0f, motion).excess;
-            excess = fmaxf(excess, Try(kinds[k], m3_dynamicBody, 2984.0f, motion).excess);
+            float excess = ExcessOf(kinds[k], k_nothing, MotionTo(side));
 #ifdef MANY
             printf("> %-36s | side %2d | %7.1f |\n", s_names[kinds[k]], side,
                    1000.0 * (double)excess);
@@ -632,42 +679,63 @@ static void TestItHoldsAMovingBullet(void)
     }
 }
 
-// A bullet on a slack rope flies into a crate, and stops at it as at a wall. When that
-// goes on ahead of it, only the difference of their speeds is lost.
+// Two at once, since each way out of one can break the other.
+static void TestTwoHoldersHoldAtOnce(void)
+{
+    static const Holder kinds[] = {
+        k_lockX, k_lockY, k_lockTurn,   k_ball,      k_rod,       k_cloth,        k_floor,
+        k_slope, k_door,  k_crateHeavy, k_wallAhead, k_doorAhead, k_sleeperAhead, k_crateAhead};
+    enum
+    {
+        KINDS = sizeof(kinds) / sizeof(kinds[0])
+    };
+    const Motion still = {{0.0f, 0.0f, 0.0f}, 0.0f};
+    for (int32_t a = 0; a < KINDS; ++a)
+    {
+        for (int32_t b = a + 1; b < KINDS; ++b)
+        {
+            float excess = ExcessOf(kinds[a], kinds[b], still);
+            // A bullet on a joint that flies by itself stops as at a wall, off its joint.
+            bool tied = IsTie(kinds[a]) || IsTie(kinds[b]);
+            for (int32_t side = 1; side < 8 && !tied; side += 3)
+            {
+                excess = fmaxf(excess, ExcessOf(kinds[a], kinds[b], MotionTo(side)));
+            }
+#ifdef MANY
+            printf("+ %-30s | %-30s | %7.1f |\n", s_names[kinds[a]], s_names[kinds[b]],
+                   1000.0 * (double)excess);
+#endif
+            // It is put back to where it was within its turn, which costs a corner some.
+            CHECK(excess < 0.005f, s_names[kinds[a]]);
+            CHECK(excess < 0.005f, s_names[kinds[b]]);
+        }
+    }
+}
+
+// A bullet on a slack rope flies into a crate, and stops at it.
 static void TestJointedBulletStopsAtWhatItMeets(void)
 {
-    static const float ahead[2] = {0.0f, 50.0f};
-    for (int32_t i = 0; i < 2; ++i)
-    {
-        m3WorldDef def = m3DefaultWorldDef();
-        def.gravity = (m3Vec3){0.0f, 0.0f, 0.0f};
-        m3World* world = NewWorld(&def);
-        m3BodyDef bd = m3DefaultBodyDef();
-        bd.type = m3_dynamicBody;
-        bd.enableBullet = true;
-        bd.linearVelocity = (m3Vec3){100.0f, 0.0f, 0.0f};
-        m3BodyId bullet = NewBody(world, &bd);
-        m3ShapeDef sd = Material(1000.0f, BULLET, ~(uint64_t)0);
-        NewBoxShape(world, bullet, &sd, (m3Vec3){s_half, s_half, s_half});
-        const m3Vec3 still = {0.0f, 0.0f, 0.0f};
-        m3BodyId post = Body(world, m3_staticBody, still, still);
-        m3DistanceJointDef rope = m3DefaultDistanceJointDef();
-        rope.bodyIdA = post;
-        rope.bodyIdB = bullet;
-        rope.maxLength = 10.0f;
-        m3JointId joint;
-        CHECK(m3CreateDistanceJoint(world, &rope, &joint) == m3_success, "the rope is made");
-        m3BodyType type = i == 0 ? m3_dynamicBody : m3_kinematicBody;
-        m3BodyId crate =
-            Body(world, type, (m3Vec3){0.6f, 0.0f, 0.0f}, (m3Vec3){ahead[i], 0.0f, 0.0f});
-        sd = Material(1000.0f, COMES, BULLET);
-        NewBoxShape(world, crate, &sd, (m3Vec3){0.1f, 0.5f, 0.5f});
-        (void)m3World_Step(world, 1.0f / 60.0f, 4);
-        double gap = m3Body_GetPosition(world, crate).x - m3Body_GetPosition(world, bullet).x -
-                     (double)(0.1f + s_half);
-        CHECK(gap > -0.01 && gap < 0.02, "it ends at the crate");
-        m3DestroyWorld(world);
-    }
+    const m3Vec3 still = {0.0f, 0.0f, 0.0f};
+    m3WorldDef def = m3DefaultWorldDef();
+    def.gravity = still;
+    m3World* world = NewWorld(&def);
+    m3BodyId bullet = Body(world, m3_dynamicBody, still, (m3Vec3){100.0f, 0.0f, 0.0f});
+    m3Body_EnableBullet(world, bullet, true);
+    m3ShapeDef sd = Material(1000.0f, BULLET, ~(uint64_t)0);
+    NewBoxShape(world, bullet, &sd, (m3Vec3){s_half, s_half, s_half});
+    m3DistanceJointDef rope = m3DefaultDistanceJointDef();
+    rope.bodyIdA = Body(world, m3_staticBody, still, still);
+    rope.bodyIdB = bullet;
+    rope.maxLength = 10.0f;
+    m3JointId joint;
+    CHECK(m3CreateDistanceJoint(world, &rope, &joint) == m3_success, "the rope is made");
+    m3BodyId crate = Body(world, m3_dynamicBody, (m3Vec3){0.6f, 0.0f, 0.0f}, still);
+    sd = Material(1000.0f, COMES, BULLET);
+    NewBoxShape(world, crate, &sd, (m3Vec3){0.1f, 0.5f, 0.5f});
+    (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    double gap = m3Body_GetPosition(world, crate).x - m3Body_GetPosition(world, bullet).x;
+    CHECK(gap > (double)s_half + 0.09 && gap < (double)s_half + 0.12, "it ends at the crate");
+    m3DestroyWorld(world);
 }
 
 int main(void)
@@ -675,6 +743,7 @@ int main(void)
     TestJointedBulletStopsAtWhatItMeets();
     TestWhatHoldsABulletHoldsIt();
     TestItHoldsAMovingBullet();
+    TestTwoHoldersHoldAtOnce();
     if (s_failures == 0)
     {
         printf("test_bullets: all checks passed\n");
