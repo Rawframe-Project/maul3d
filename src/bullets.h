@@ -16,6 +16,7 @@ typedef struct m3BulletHit
     float fraction; // when it met it
     float part;     // of the step that it would go on with what it met
     bool tied;      // the bullet, by a joint or an anchor
+    bool free;      // it is, and its own way does not go into what it met
     bool goes;      // it does go on
     bool alone;     // what it met goes all of its way, whatever stops the bullet
     float into;     // how far its way on goes into a contact

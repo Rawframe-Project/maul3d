@@ -24,6 +24,7 @@ typedef struct m3Sweeper
     m3Sweep shapeSweep; // the fast shape's own sweep, its local transform composed
     float fraction;     // the earliest impact so far
     int32_t met;        // the body met there, or -1
+    m3Vec3 normal;      // from that body toward this one
     int32_t asked;      // the body asked now
     bool bullet;        // it sweeps against bodies that move, too
     // What takes the body along, or -1, and over which part of that one's way. Then

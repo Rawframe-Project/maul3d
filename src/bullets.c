@@ -196,11 +196,11 @@ static float GoesInto(const Flight* f, int32_t body, int32_t other, float part, 
     }
     float gone = m3Dot3(m3Sub3(way, its), into);
     const m3Bodies* bodies = &f->world->bodies;
-    bool pushes = bodies->types[other] != (uint8_t)m3_dynamicBody ||
-                  bodies->dominance[other] > bodies->dominance[body] ||
-                  (bodies->dominance[other] == bodies->dominance[body] &&
-                   bodies->invMass[other] < bodies->invMass[body]);
-    return pushes ? gone : m3MinF(gone, m3Dot3(way, into));
+    bool outweighs = bodies->types[other] != (uint8_t)m3_dynamicBody ||
+                     bodies->dominance[other] > bodies->dominance[body] ||
+                     (bodies->dominance[other] == bodies->dominance[body] &&
+                      bodies->invMass[other] < bodies->invMass[body]);
+    return outweighs ? gone : m3MinF(gone, m3Dot3(way, into));
 }
 
 // Takes out of a bullet's way what goes into a contact by the end of the step, along
@@ -222,10 +222,10 @@ M3_NODISCARD static bool TakeOut(const Flight* f, int32_t body, int32_t other, m
 }
 
 // Whether a bullet's way on asks its contacts: it has some, it met what moves, and
-// nothing ties it to where it is.
+// that changes its way.
 M3_NODISCARD static bool Asks(const Flight* f, int32_t body)
 {
-    return (f->marks[body] & m3_markRests) != 0 && f->hits[body].met >= 0 && !f->hits[body].tied;
+    return (f->marks[body] & m3_markRests) != 0 && f->hits[body].met >= 0 && !f->hits[body].free;
 }
 
 // One look at the step's contacts of the bullets, but for those with what they met.
@@ -305,21 +305,20 @@ static void PlaceBullet(const Flight* f, int32_t body)
     m3Transform* xf = &world->bodies.transforms[body];
     uint8_t marks = f->marks[body];
     m3Sweeper sw = FirstOf(f, body);
-    if (hit->met >= 0 && (marks & m3_markFast) == 0 && hit->tied)
+    if (!hit->free)
     {
-        return; // it was run over on a short way of its own, which its joints know of
+        m3PutBack(&sw);
     }
-    m3PutBack(&sw);
     if (sw.fraction < 1.0f || (marks & (m3_markFast | m3_markDeep)) != 0)
     {
         m3HoldInFront(&sw);
     }
-    if (hit->met >= 0)
+    if (hit->met >= 0 && !hit->free)
     {
-        float place = PlaceOf(f, body);
+        float place = hit->tied ? 1.0f : PlaceOf(f, body);
         m3Quat turn = s_none;
         m3Vec3 way = hit->way;
-        if ((marks & m3_markRests) == 0)
+        if ((marks & m3_markRests) == 0 && !hit->tied)
         {
             way = place > hit->fraction ? WayWith(&sw, xf, place, &turn) : way;
         }
@@ -347,6 +346,24 @@ static void MarkResting(const Flight* f)
     }
 }
 
+// The way on of a bullet that is tied. Its joints know of its own way, so it loses no
+// more of that than what goes into the body it met, which waits or goes on.
+static void KeepWay(const Flight* f, const m3Sweeper* sw, m3BulletHit* hit)
+{
+    float left = 1.0f - sw->fraction;
+    m3Vec3 rest = m3MulSV3(left, m3Sub3(sw->sweep.c2, sw->sweep.c1));
+    float gone = -m3Dot3(rest, sw->normal);
+    if (hit->alone)
+    {
+        m3Sweep its = m3BodySweep(f->world, sw->met, f->com0, f->rot0, sw->base);
+        float ahead = -left * m3Dot3(m3Sub3(its.c2, its.c1), sw->normal);
+        gone = m3MinF(gone, gone - ahead);
+    }
+    gone = m3MaxF(gone, 0.0f);
+    hit->free = gone <= s_most;
+    hit->way = m3Add3(rest, m3MulSV3(gone, sw->normal));
+}
+
 // Sweeps each bullet and notes what it met. Returns whether one that has a contact met
 // what moves.
 M3_NODISCARD static bool SweepAll(const Flight* f)
@@ -369,6 +386,10 @@ M3_NODISCARD static bool SweepAll(const Flight* f)
         }
         hit->met = sw.met;
         Decide(f->world, i, hit);
+        if (hit->tied)
+        {
+            KeepWay(f, &sw, hit);
+        }
         if ((f->marks[i] & m3_markRests) != 0)
         {
             pressed = true;
@@ -400,7 +421,7 @@ static void Settle(const Flight* f, bool pressed)
     for (int32_t i = 0; pressed && i < count; ++i)
     {
         m3BulletHit* hit = &f->hits[i];
-        if (hit->met >= 0 && (f->marks[i] & m3_markRests) != 0)
+        if (hit->met >= 0 && !hit->tied && (f->marks[i] & m3_markRests) != 0)
         {
             hit->way = hit->goes ? WayTo(f, i, PlaceOf(f, i)) : (m3Vec3){0.0f, 0.0f, 0.0f};
         }

@@ -65,6 +65,7 @@ static void TakeImpact(m3Sweeper* sw, const m3TOIInput* input)
     {
         sw->fraction = out.fraction;
         sw->met = sw->asked;
+        sw->normal = out.normal;
     }
 }
 
