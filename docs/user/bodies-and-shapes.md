@@ -325,13 +325,28 @@ velocity says over the triangles of a mesh or the cells of a height
 field. A ledge it can still catch on. A contact the
 pre-solve callback refuses lets it pass. A body with `enableBullet` also
 sweeps against dynamic and kinematic bodies, however fast either of the
-two is. When what a body meets moves, the body goes the rest of the step
-with it, up to the first static shape on the way, and its own velocity
-changes in the next step. Two bullets do not sweep against each other. A
-kinematic target that goes on through a wall can still get past a bullet
-that the wall stopped, and so can a target that turns more than about 20
-degrees in a step. `m3World_EnableContinuous` turns the whole pass off
-or on; it is on by default.
+two is.
+
+When what a bullet meets moves too, the two go on together along the
+other's way, so that they still touch when the next step looks for their
+contact, which changes their velocities. With a kinematic body the bullet
+goes all the way. With a dynamic one they go as far as its momentum takes
+both: a truck carries a pebble along, and a pebble that hits a truck waits
+at it. What stands in the way stops them, and a bullet that lies on
+something is not pushed into it.
+
+Some things still get past a bullet:
+
+- Another bullet. Two of them do not sweep against each other.
+- Anything, while the bullet sleeps.
+- A kinematic body that goes on through a wall or a floor that holds the
+  bullet.
+- A body that turns more than about 20 degrees in a step.
+- A body that a wall stops in the same step. It is taken to go evenly over
+  the whole step.
+
+`m3World_EnableContinuous` turns the whole pass off or on; it is on by
+default.
 
 ## World settings
 

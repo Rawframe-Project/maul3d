@@ -21,6 +21,7 @@
 #include "solver.h"
 
 #include "broad_phase.h"
+#include "bullets.h"
 #include "character.h"
 #include "contact_solver.h"
 #include "contact_update.h"
@@ -631,8 +632,12 @@ static void FinishMoves(m3World* world, const m3StepScratch* s, m3Profile* prof)
     double t0 = m3NowMs();
     if (world->continuousEnabled != 0)
     {
-        m3SolveContinuousPhase(world, s->com0, s->rot0, &s->contacts, (uint8_t*)s->deltaPos,
-                               (m3Stray*)s->deltaRot);
+        uint8_t* marks = (uint8_t*)s->deltaPos; // which nothing reads any more
+        if (m3SolveContinuousPhase(world, s->com0, s->rot0, &s->contacts, marks))
+        {
+            _Static_assert(sizeof(m3BulletHit) <= sizeof(m3Mat3), "it fits in what is spent");
+            m3SweepBullets(world, s->com0, s->rot0, &s->contacts, marks, (m3BulletHit*)s->inertia);
+        }
     }
     prof->continuous = (float)(m3NowMs() - t0);
     t0 = m3NowMs();

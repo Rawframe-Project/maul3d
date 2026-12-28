@@ -7,26 +7,22 @@
 // static shapes always, and dynamic and kinematic ones too when it is a
 // bullet, with both sweeps in the time of impact. The earliest impact
 // pulls the body back to that pose; its velocity stays, and the next
-// step's speculative contact turns it into an impulse. What it met may move
-// itself: then the body goes the rest of the step with it (GoOnWith), or the
-// two would be apart again before that contact. An impact at the
+// step's speculative contact turns it into an impulse. An impact at the
 // very start is no stop, or a touching body could not slide, and neither is
 // one with a face the shape goes along (LowestIn). A body that
 // is past a static face all the same is put back in front of it
-// (HoldInFront). Bullets never sweep against bullets, and go last: they see
-// every other body on the way it really went. Each part goes in ascending
-// index order.
+// (m3HoldInFront). Bodies go in ascending index order, and the bullets last
+// (bullets.c): they see every other body on the way it really went.
 //
 // Altered from Box3D's solver.c.
 // Theirs: which bodies sweep and against what, and that the first impact pulls the body
 // back.
 // Ours: faces a shape goes along, voxels, meshes, planes, what holds a body in front of
-// the ground, and that a body goes on with what it met.
+// the ground, and what becomes of a bullet and what it met.
 // Their license is in LICENSES/MIT-box3d.txt.
 
 #include "continuous.h"
 
-#include "distance.h"
 #include "fast_bodies.h"
 #include "further.h"
 #include "manifold.h"
@@ -39,23 +35,6 @@
 #include <float.h>
 #include <math.h>
 #include <string.h>
-
-typedef struct Sweeper
-{
-    m3World* world;
-    const m3Pos3* com0;
-    const m3Quat* rot0;
-    const m3ContactPlan* solved; // the contacts the step solved
-    int32_t body;
-    int32_t shape;
-    m3Pos3 base; // the fast body's start: the sweep frame's origin
-    m3Sweep sweep;
-    m3Sweep shapeSweep; // the fast shape's own sweep, its local transform composed
-    float fraction;     // the earliest impact so far
-    int32_t met;        // the body met there, or -1
-    int32_t asked;      // the body asked now
-    bool bullet;        // it sweeps against bodies that move, too
-} Sweeper;
 
 // The sweep of one shape of a body: the body's sweep carried through the
 // shape's local transform, so the shape's proxy and pieces, which are in
@@ -78,7 +57,7 @@ static m3Sweep ShapeSweep(const m3World* world, int32_t shape, m3Sweep sweep)
 
 // Of two impacts at the same time the body in the lower slot counts, whatever
 // the order they were asked in.
-static void TakeImpact(Sweeper* sw, const m3TOIInput* input)
+static void TakeImpact(m3Sweeper* sw, const m3TOIInput* input)
 {
     m3TOIOutput out = m3TimeOfImpact(input);
     if (out.state == m3_toiStateHit && 0.0f < out.fraction &&
@@ -105,7 +84,7 @@ typedef struct ShapeWay
     float lowest;
 } ShapeWay;
 
-static void ShapeWayBegin(const Sweeper* sw, ShapeWay* way)
+static void ShapeWayBegin(const m3Sweeper* sw, ShapeWay* way)
 {
     const float linearSlop = 0.005f;
     way->proxy = m3MakeShapeProxy(sw->world, sw->shape, way->scratch);
@@ -179,7 +158,7 @@ static float LowestIn(ShapeWay* way, const m3Transform* xf, m3Pos3 base, m3Vec3 
 // grids and voxel chunks keep their pieces in their own frame): its
 // center of mass moves on a line through the step, carrying the body
 // within its reach, up to the earliest impact so far.
-static m3SurfacePath SweptPathIn(const Sweeper* sw, int32_t target)
+static m3SurfacePath SweptPathIn(const m3Sweeper* sw, int32_t target)
 {
     const m3World* world = sw->world;
     m3Transform xfS = m3ShapeWorldTransform(world, target);
@@ -213,7 +192,7 @@ static void PathBox(const m3SurfacePath* path, m3Vec3* lo, m3Vec3* hi)
 // impact found so far; one past it cannot come earlier.
 typedef struct SurfaceSweep
 {
-    Sweeper* sw;
+    m3Sweeper* sw;
     m3SurfacePath path;
     m3Transform xf; // the target's
     ShapeWay way;
@@ -221,7 +200,7 @@ typedef struct SurfaceSweep
     m3TOIInput input;
 } SurfaceSweep;
 
-static void SurfaceSweepBegin(Sweeper* sw, int32_t shape, int32_t body, SurfaceSweep* ss)
+static void SurfaceSweepBegin(m3Sweeper* sw, int32_t shape, int32_t body, SurfaceSweep* ss)
 {
     ss->sw = sw;
     ss->path = SweptPathIn(sw, shape);
@@ -274,7 +253,7 @@ M3_NODISCARD static bool SweepTriangle(const m3Vec3 tri[3], void* context)
 // extension is a contact device, and a bullet must not stop against
 // phantom solid behind a thin welded wall. A sweep grazing a seam at
 // worst stops a hair early and leaves the rest to the contacts.
-static void SweepVoxels(Sweeper* sw, int32_t shape, int32_t body)
+static void SweepVoxels(m3Sweeper* sw, int32_t shape, int32_t body)
 {
     m3World* world = sw->world;
     int32_t slot = world->shapes.shapeVoxelIndex[shape];
@@ -318,7 +297,7 @@ static void SweepVoxels(Sweeper* sw, int32_t shape, int32_t body)
 
 // Sweeps against the mesh triangles near the path, in ascending triangle
 // order.
-static void SweepMesh(Sweeper* sw, int32_t shape, int32_t body)
+static void SweepMesh(m3Sweeper* sw, int32_t shape, int32_t body)
 {
     m3World* world = sw->world;
     const m3MeshData* mesh = &world->meshes.meshData[world->shapes.shapeMeshIndex[shape]];
@@ -338,7 +317,7 @@ static void SweepMesh(Sweeper* sw, int32_t shape, int32_t body)
 
 // Sweeps against a height field grid's triangles near the path, in
 // ascending cell order, as for a mesh.
-static void SweepHeightField(Sweeper* sw, int32_t shape, int32_t body)
+static void SweepHeightField(m3Sweeper* sw, int32_t shape, int32_t body)
 {
     m3World* world = sw->world;
     SurfaceSweep ss;
@@ -350,7 +329,7 @@ static void SweepHeightField(Sweeper* sw, int32_t shape, int32_t body)
 // Whether the fast shape sweeps against shape at all: only a pair the
 // narrowphase would let touch, never a bullet or a sensor, and moving
 // bodies only for a bullet. Static surfaces are always swept.
-M3_NODISCARD static bool SweepsAgainst(const Sweeper* sw, int32_t shape)
+M3_NODISCARD static bool SweepsAgainst(const m3Sweeper* sw, int32_t shape)
 {
     const m3World* world = sw->world;
     int32_t body = world->shapes.shapeBody[shape];
@@ -371,7 +350,7 @@ M3_NODISCARD static bool SweepsAgainst(const Sweeper* sw, int32_t shape)
 // Whether a bullet and a shape moved far against each other for the thinner of
 // the two: a slow bullet can be run over, and a small body can fly past the edge
 // of a large one. Every other body is only swept when it is fast by itself.
-M3_NODISCARD static bool FarApart(const Sweeper* sw, int32_t shape)
+M3_NODISCARD static bool FarApart(const m3Sweeper* sw, int32_t shape)
 {
     const m3World* world = sw->world;
     int32_t body = world->shapes.shapeBody[shape];
@@ -393,7 +372,7 @@ M3_NODISCARD static bool FarApart(const Sweeper* sw, int32_t shape)
 }
 
 // Whether the shape goes along a face of a static hull.
-M3_NODISCARD static bool GoesAlongHull(const Sweeper* sw, int32_t shape)
+M3_NODISCARD static bool GoesAlongHull(const m3Sweeper* sw, int32_t shape)
 {
     const m3World* world = sw->world;
     if (world->shapes.shapeType[shape] != (uint8_t)m3_hullShape ||
@@ -418,7 +397,7 @@ M3_NODISCARD static bool GoesAlongHull(const Sweeper* sw, int32_t shape)
 
 M3_NODISCARD static bool SweepCallback(int32_t shape, void* context)
 {
-    Sweeper* sw = (Sweeper*)context;
+    m3Sweeper* sw = (m3Sweeper*)context;
     m3World* world = sw->world;
     int32_t body = world->shapes.shapeBody[shape];
     if (!SweepsAgainst(sw, shape) || !FarApart(sw, shape))
@@ -463,7 +442,7 @@ M3_NODISCARD static bool SweepCallback(int32_t shape, void* context)
 // radius target. A body already within the target at the start belongs
 // to the discrete speculative contact; pulling it back to its start
 // every step would erase its integration while its velocity stayed.
-static void SweepPlane(const m3World* world, Sweeper* sw, int32_t planeShape)
+static void SweepPlane(const m3World* world, m3Sweeper* sw, int32_t planeShape)
 {
     double planeOffset;
     m3Vec3 n = m3PlaneWorld(world, planeShape, &planeOffset);
@@ -516,39 +495,9 @@ static void SweepPlane(const m3World* world, Sweeper* sw, int32_t planeShape)
     }
 }
 
-// Asks the bodies that may have left their boxes in the tree and came near the
-// box of the shape's way. One that the tree told too is swept twice, which
-// changes nothing.
-static void AskStrays(Sweeper* sw, const m3Strays* strays, const double lo[3], const double hi[3])
-{
-    const m3World* world = sw->world;
-    for (int32_t k = 0; k < strays->count; ++k)
-    {
-        int32_t body = strays->list[k].body;
-        double reach = (double)(strays->list[k].extent + M3_AABB_MARGIN);
-        m3Vec3 r = m3RotateVec3(world->bodies.transforms[body].q, world->bodies.localCenters[body]);
-        m3Pos3 p = world->bodies.transforms[body].p;
-        m3Pos3 a = sw->com0[body];
-        m3Pos3 b = {p.x + (double)r.x, p.y + (double)r.y, p.z + (double)r.z};
-        if (fmin(a.x, b.x) - reach > hi[0] || fmax(a.x, b.x) + reach < lo[0] ||
-            fmin(a.y, b.y) - reach > hi[1] || fmax(a.y, b.y) + reach < lo[1] ||
-            fmin(a.z, b.z) - reach > hi[2] || fmax(a.z, b.z) + reach < lo[2])
-        {
-            continue;
-        }
-        for (int32_t s = world->bodies.bodyShapeHead[body]; s != -1; s = world->shapes.shapeNext[s])
-        {
-            if (world->broadphase.proxyIds[s] != M3_TREE_NULL)
-            {
-                (void)SweepCallback(s, sw);
-            }
-        }
-    }
-}
-
 // Sweeps one shape of the fast body against the tree and the planes it
-// meets, and a bullet against the strays.
-static void SweepShape(Sweeper* sw, int32_t shape, const m3Strays* strays)
+// meets.
+static void SweepShape(m3Sweeper* sw, int32_t shape)
 {
     m3World* world = sw->world;
     sw->shape = shape;
@@ -571,10 +520,6 @@ static void SweepShape(Sweeper* sw, int32_t shape, const m3Strays* strays)
             SweepPlane(world, sw, plane);
         }
     }
-    if (sw->bullet)
-    {
-        AskStrays(sw, strays, lo, hi);
-    }
 }
 
 // Whether a pair is in a part of the step's list, which is in ascending pair
@@ -596,7 +541,7 @@ M3_NODISCARD static bool Listed(const m3ContactConstraint* list, int32_t from, i
 // Whether the step found two shapes touching and has them neither among the
 // contacts it solved nor among those it set aside: the host's pre-solve
 // callback let them pass, as a one-way platform does.
-M3_NODISCARD static bool Vetoed(const Sweeper* sw, int32_t shapeA, int32_t shapeB)
+M3_NODISCARD static bool Vetoed(const m3Sweeper* sw, int32_t shapeA, int32_t shapeB)
 {
     const m3Contacts* contacts = &sw->world->contacts;
     uint64_t low = (uint64_t)(shapeA < shapeB ? shapeA : shapeB);
@@ -624,7 +569,7 @@ M3_NODISCARD static bool Vetoed(const Sweeper* sw, int32_t shapeA, int32_t shape
 // shape sweeps against.
 typedef struct MiddleCast
 {
-    const Sweeper* sw;
+    const m3Sweeper* sw;
     m3Pos3 from;
     m3Vec3 path;
     float margin;
@@ -634,7 +579,7 @@ typedef struct MiddleCast
 // Static ground that holds a point.
 typedef struct PointHeld
 {
-    const Sweeper* sw;
+    const m3Sweeper* sw;
     m3Pos3 point;
     bool held;
 } PointHeld;
@@ -655,7 +600,7 @@ M3_NODISCARD static bool HoldsPoint(int32_t shape, void* context)
 // to it is on its way out. The place just in front of it is in solid ground
 // then, and still is a little to every side, which a place on the ground's
 // surface is not.
-M3_NODISCARD static bool InsideGround(const Sweeper* sw, const m3CastResult* hit, float margin)
+M3_NODISCARD static bool InsideGround(const m3Sweeper* sw, const m3CastResult* hit, float margin)
 {
     const m3World* world = sw->world;
     m3Pos3 at = m3ShapeWorldTransform(world, hit->shapeId.index1 - 1).p;
@@ -762,7 +707,7 @@ static void PushAlong(m3World* world, int32_t body, m3Vec3 n, float distance)
 // Casts one shape's middle from its place at the start to its place now.
 // Where that meets a face, lifts the body until the middle is a gap in
 // front of it and takes away the velocity into it. True when it lifted.
-M3_NODISCARD static bool LiftMiddle(Sweeper* sw, int32_t shape, m3Pos3 start)
+M3_NODISCARD static bool LiftMiddle(m3Sweeper* sw, int32_t shape, m3Pos3 start)
 {
     float gap = 0.25f * m3ShapeThickness(sw->world, shape);
     m3World* world = sw->world;
@@ -806,7 +751,7 @@ M3_NODISCARD static bool LiftMiddle(Sweeper* sw, int32_t shape, m3Pos3 start)
 // thickness in front of it, and the body still slides and turns.
 // Where the faces leave it no place, it stays where it began. A plane is
 // solid all the way down and pushes a body out by itself.
-static void HoldInFront(Sweeper* sw)
+void m3HoldInFront(m3Sweeper* sw)
 {
     enum
     {
@@ -841,9 +786,9 @@ static void HoldInFront(Sweeper* sw)
 // that moved less than that can only have got past a face it was so deep
 // in: any axis overlaps it by its thickness less how near its middle is to
 // the face. A plane needs no help.
-static void MarkDeepBodies(const m3World* world, const m3ContactPlan* solved, uint8_t* deep)
+static void MarkContacts(const m3World* world, const m3ContactPlan* solved, uint8_t* marks)
 {
-    memset(deep, 0, (size_t)world->bodies.bodyPool.maxIndex);
+    memset(marks, 0, (size_t)world->bodies.bodyPool.maxIndex);
     for (int32_t i = 0; i < solved->count; ++i)
     {
         const m3ContactConstraint* contact = &solved->constraints[i];
@@ -852,7 +797,12 @@ static void MarkDeepBodies(const m3World* world, const m3ContactPlan* solved, ui
         int32_t body = stillA ? contact->bodyB : contact->bodyA;
         uint64_t key = m3ContactKey(world, contact->manifoldIndex);
         int32_t shapes[2] = {(int32_t)(key >> 32), (int32_t)(key & 0xFFFFFFFFu)};
-        if (deep[body] != 0 || world->bodies.types[still] != (uint8_t)m3_staticBody ||
+        if (world->bodies.types[still] != (uint8_t)m3_staticBody)
+        {
+            continue;
+        }
+        marks[body] |= m3_markRests;
+        if ((marks[body] & m3_markDeep) != 0 ||
             world->shapes.shapeType[shapes[stillA ? 0 : 1]] == (uint8_t)m3_planeShape)
         {
             continue;
@@ -863,17 +813,17 @@ static void MarkDeepBodies(const m3World* world, const m3ContactPlan* solved, ui
         {
             deepest = m3MinF(deepest, manifold->points[k].separation);
         }
-        deep[body] =
-            deepest < 0.0f && deepest <= -0.5f * m3ShapeThickness(world, shapes[stillA ? 1 : 0])
-                ? m3_markDeep
-                : 0;
+        if (deepest < 0.0f && deepest <= -0.5f * m3ShapeThickness(world, shapes[stillA ? 1 : 0]))
+        {
+            marks[body] |= m3_markDeep;
+        }
     }
 }
 
-static Sweeper MakeSweeper(m3World* world, int32_t body, const m3Pos3* com0, const m3Quat* rot0,
-                           const m3ContactPlan* solved)
+m3Sweeper m3MakeSweeper(m3World* world, int32_t body, const m3Pos3* com0, const m3Quat* rot0,
+                        const m3ContactPlan* solved)
 {
-    Sweeper sw;
+    m3Sweeper sw;
     memset(&sw, 0, sizeof(sw));
     sw.solved = solved;
     sw.world = world;
@@ -889,102 +839,49 @@ static Sweeper MakeSweeper(m3World* world, int32_t body, const m3Pos3* com0, con
     return sw;
 }
 
-// Sweeps the shapes of a body and puts it back to its first impact, if any.
-static void SweepBody(Sweeper* sw, const m3Strays* strays)
+void m3FindImpact(m3Sweeper* sw)
 {
     m3World* world = sw->world;
     for (int32_t s = world->bodies.bodyShapeHead[sw->body]; s != -1; s = world->shapes.shapeNext[s])
     {
         if (world->shapes.shapeSensor[s] == 0) // a fast sensor blocks nothing
         {
-            SweepShape(sw, s, strays);
+            SweepShape(sw, s);
         }
     }
+}
+
+void m3PutBack(const m3Sweeper* sw)
+{
     if (sw->fraction < 1.0f)
     {
         m3Transform xf = m3GetSweepTransform(&sw->sweep, sw->fraction);
-        world->bodies.transforms[sw->body].q = xf.q;
-        world->bodies.transforms[sw->body].p.x = sw->base.x + xf.p.x;
-        world->bodies.transforms[sw->body].p.y = sw->base.y + xf.p.y;
-        world->bodies.transforms[sw->body].p.z = sw->base.z + xf.p.z;
+        m3Transform* to = &sw->world->bodies.transforms[sw->body];
+        to->q = xf.q;
+        to->p = (m3Pos3){sw->base.x + xf.p.x, sw->base.y + xf.p.y, sw->base.z + xf.p.z};
     }
 }
 
-// Takes a body that was put back to its impact with one that moves the rest of
-// the step along with that one, where it touches it and turned as it turns: so
-// the contact is there when the next step looks for it. What stands on the way
-// there stops it. It moves and turns along no axis it is locked against.
-static void GoOnWith(const Sweeper* first, const m3Strays* strays)
+bool m3SolveContinuousPhase(m3World* world, const m3Pos3* com0, const m3Quat* rot0,
+                            const m3ContactPlan* solved, uint8_t* marks)
 {
-    m3World* world = first->world;
-    int32_t body = first->body;
-    uint8_t locks = world->bodies.bodyLocks[body];
-    m3Transform* xf = &world->bodies.transforms[body];
-    m3Vec3 center = m3RotateVec3(xf->q, world->bodies.localCenters[body]);
-    Sweeper sw = *first; // from the impact on, against what stands
-    sw.base = (m3Pos3){xf->p.x + (double)center.x, xf->p.y + (double)center.y,
-                       xf->p.z + (double)center.z};
-    sw.fraction = 1.0f;
-    sw.met = -1;
-    sw.bullet = false;
-    m3Sweep its = m3BodySweep(world, first->met, first->com0, first->rot0, sw.base);
-    m3Transform from = m3GetSweepTransform(&its, first->fraction);
-    m3Transform to = m3GetSweepTransform(&its, 1.0f);
-    m3Quat back = {-from.q.x, -from.q.y, -from.q.z, from.q.w};
-    // The body's center of mass is the origin here.
-    m3Vec3 held =
-        m3RotateVec3(back, (m3Vec3){(float)-from.p.x, (float)-from.p.y, (float)-from.p.z});
-    held = m3RotateVec3(to.q, held);
-    m3Vec3 way = {(float)to.p.x + held.x, (float)to.p.y + held.y, (float)to.p.z + held.z};
-    way.x = (locks & 1u) != 0 ? 0.0f : way.x;
-    way.y = (locks & 2u) != 0 ? 0.0f : way.y;
-    way.z = (locks & 4u) != 0 ? 0.0f : way.z;
-    sw.sweep.c1 = (m3Vec3){0.0f, 0.0f, 0.0f};
-    sw.sweep.c2 = way;
-    sw.sweep.q1 = xf->q;
-    if ((locks & 0x38u) == 0)
+    MarkContacts(world, solved, marks);
+    bool bullets = m3MarkFastBodies(world, com0, rot0, marks);
+    for (int32_t i = 0; i < world->bodies.bodyPool.maxIndex; ++i)
     {
-        xf->q = m3NormalizeQuat(m3MulQuat(m3MulQuat(to.q, back), xf->q));
-    }
-    sw.sweep.q2 = xf->q;
-    center = m3RotateVec3(xf->q, world->bodies.localCenters[body]);
-    xf->p.x = sw.base.x + (double)way.x - (double)center.x;
-    xf->p.y = sw.base.y + (double)way.y - (double)center.y;
-    xf->p.z = sw.base.z + (double)way.z - (double)center.z;
-    SweepBody(&sw, strays);
-    HoldInFront(&sw);
-}
-
-void m3SolveContinuousPhase(m3World* world, const m3Pos3* com0, const m3Quat* rot0,
-                            const m3ContactPlan* solved, uint8_t* marks, m3Stray* spare)
-{
-    MarkDeepBodies(world, solved, marks);
-    m3Strays strays = {spare, 0, false};
-    m3MarkFastBodies(world, com0, rot0, marks, &strays);
-    int32_t count = world->bodies.bodyPool.maxIndex;
-    for (int32_t k = 0; k < (strays.bullets ? 2 * count : count); ++k)
-    {
-        int32_t i = k < count ? k : k - count;
-        bool bullet = world->bodies.bulletFlags[i] != 0;
-        bool swept = (marks[i] & m3_markFast) != 0 || (bullet && world->bodies.awake[i] != 0);
-        if (bullet != (k >= count) || (!swept && (marks[i] & m3_markDeep) == 0) ||
+        if ((marks[i] & (m3_markFast | m3_markDeep)) == 0 || world->bodies.bulletFlags[i] != 0 ||
             world->bodies.types[i] != (uint8_t)m3_dynamicBody)
         {
             continue;
         }
-        Sweeper sw = MakeSweeper(world, i, com0, rot0, solved);
-        if (swept)
+        m3Sweeper sw = m3MakeSweeper(world, i, com0, rot0, solved);
+        if ((marks[i] & m3_markFast) != 0)
         {
-            SweepBody(&sw, &strays);
+            m3FindImpact(&sw);
+            m3PutBack(&sw);
         }
-        if (sw.fraction < 1.0f || (marks[i] & (m3_markFast | m3_markDeep)) != 0)
-        {
-            HoldInFront(&sw);
-        }
-        if (sw.met != -1 && world->bodies.types[sw.met] != (uint8_t)m3_staticBody)
-        {
-            GoOnWith(&sw, &strays);
-        }
+        m3HoldInFront(&sw);
         world->bodies.transforms[i].p = m3HoldPosition(world->bodies.transforms[i].p);
     }
+    return bullets;
 }

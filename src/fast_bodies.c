@@ -2,16 +2,19 @@
 // Copyright (c) 2026 Sirac Ozmen
 //
 // Which bodies the sweeps after a step are for. The tree's boxes are renewed
-// only once the sweeps are done, so a sweep that asks the tree alone misses a
-// body that came into its way within the step. Those that may have left their
-// boxes are few, and are listed for the sweeps to ask besides.
+// only once the sweeps are done, and a body that came into a bullet's way within
+// the step would not be found there. The few that may have left their boxes get
+// larger ones for as long as the bullets ask.
 
 #include "fast_bodies.h"
 
+#include "broad_phase.h"
 #include "dynamic_tree.h"
+#include "pair_search.h"
 #include "parallel.h"
 #include "shape_bounds.h"
 
+#include <math.h>
 #include <string.h>
 
 // How far a body's farthest point is from its center of mass. Only a dynamic
@@ -54,34 +57,64 @@ typedef struct FastTask
     const m3Pos3* com0;
     const m3Quat* rot0;
     uint8_t* marks;
-    bool bullets; // some body is a bullet
+    bool bullets;  // a bullet is awake
+    m3Aabb3d ways; // of all bullets that are
 } FastTask;
 
-// Whether a shape of a body may have been outside its box in the tree. Every
-// point of it came along way to where it ends, but for the turn on the way.
-M3_NODISCARD static bool MayStray(const FastTask* task, int32_t body, m3Vec3 way, float turn)
+// The box of all of a shape's way: every point of it came along way to where it
+// ends, but for the turn on the way.
+static m3Aabb3d WayBox(const m3World* world, int32_t shape, m3Vec3 way, float turn)
 {
     const float along[3] = {way.x, way.y, way.z};
-    const m3World* world = task->world;
-    for (int32_t s = world->bodies.bodyShapeHead[body]; s != -1; s = world->shapes.shapeNext[s])
+    m3Aabb3d box = m3ShapeBounds(world, shape);
+    for (int32_t k = 0; k < 3; ++k)
     {
-        int32_t proxy = world->broadphase.proxyIds[s];
-        if (proxy == M3_TREE_NULL || world->shapes.shapeSensor[s] != 0)
+        box.lo[k] -= (double)(m3MaxF(along[k], 0.0f) + turn);
+        box.hi[k] += (double)(turn - m3MinF(along[k], 0.0f));
+    }
+    return box;
+}
+
+// Whether a bullet can meet a shape that moves.
+M3_NODISCARD static bool CanBeMet(const m3World* world, int32_t shape)
+{
+    return world->broadphase.proxyIds[shape] != M3_TREE_NULL &&
+           world->shapes.shapeSensor[shape] == 0;
+}
+
+// Grows a box to hold a body's way, wherever it turned.
+static void HoldWay(const m3World* world, int32_t body, const m3Pos3* com0, m3Aabb3d* box)
+{
+    double reach = (double)(world->bodies.maxExtents[body] + M3_AABB_MARGIN);
+    m3Pos3 p = world->bodies.transforms[body].p;
+    m3Vec3 r = m3RotateVec3(world->bodies.transforms[body].q, world->bodies.localCenters[body]);
+    const double from[3] = {com0[body].x, com0[body].y, com0[body].z};
+    const double to[3] = {p.x + (double)r.x, p.y + (double)r.y, p.z + (double)r.z};
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        box->lo[k] = fmin(box->lo[k], fmin(from[k], to[k]) - reach);
+        box->hi[k] = fmax(box->hi[k], fmax(from[k], to[k]) + reach);
+    }
+}
+
+// Whether a shape of a body may have been outside its box in the tree, and near
+// the way of a bullet.
+M3_NODISCARD static bool MayStray(const m3World* world, int32_t body, m3Vec3 way, float turn,
+                                  const m3Aabb3d* ways)
+{
+    bool stray = false;
+    for (int32_t s = world->bodies.bodyShapeHead[body]; s != -1 && !stray;
+         s = world->shapes.shapeNext[s])
+    {
+        if (CanBeMet(world, s))
         {
-            continue;
-        }
-        m3Aabb3d box = m3ShapeBounds(world, s);
-        for (int32_t k = 0; k < 3; ++k)
-        {
-            box.lo[k] -= (double)(m3MaxF(along[k], 0.0f) + turn);
-            box.hi[k] += (double)(turn - m3MinF(along[k], 0.0f));
-        }
-        if (!m3TreeContains(&world->broadphase.tree, proxy, box.lo, box.hi))
-        {
-            return true;
+            m3Aabb3d box = WayBox(world, s, way, turn);
+            stray = m3BoundsOverlap(&box, ways) &&
+                    !m3TreeContains(&world->broadphase.tree, world->broadphase.proxyIds[s], box.lo,
+                                    box.hi);
         }
     }
-    return false;
+    return stray;
 }
 
 // Marks the bodies of a range. A body reads its own move alone.
@@ -108,20 +141,30 @@ static void FastRange(int32_t begin, int32_t end, void* context)
         }
         // Up to the margin of its bounds a body stays in its box.
         if (task->bullets && reach > M3_AABB_MARGIN && world->bodies.bulletFlags[i] == 0 &&
-            MayStray(task, i, way, turn))
+            MayStray(world, i, way, turn, &task->ways))
         {
             task->marks[i] |= m3_markStray;
         }
     }
 }
 
-void m3MarkFastBodies(m3World* world, const m3Pos3* com0, const m3Quat* rot0, uint8_t* marks,
-                      m3Strays* strays)
+bool m3MarkFastBodies(m3World* world, const m3Pos3* com0, const m3Quat* rot0, uint8_t* marks)
 {
     int32_t count = world->bodies.bodyPool.maxIndex;
-    strays->count = 0;
-    strays->bullets = memchr(world->bodies.bulletFlags, 1, (size_t)count) != NULL;
-    FastTask task = {world, com0, rot0, marks, strays->bullets};
+    FastTask task = {world, com0,
+                     rot0,  marks,
+                     false, {{HUGE_VAL, HUGE_VAL, HUGE_VAL}, {-HUGE_VAL, -HUGE_VAL, -HUGE_VAL}}};
+    if (memchr(world->bodies.bulletFlags, 1, (size_t)count) != NULL)
+    {
+        for (int32_t i = 0; i < count; ++i)
+        {
+            if (world->bodies.bulletFlags[i] != 0 && world->bodies.awake[i] != 0)
+            {
+                task.bullets = true;
+                HoldWay(world, i, com0, &task.ways);
+            }
+        }
+    }
     const int32_t least = 512;
     if (world->enqueueTask != NULL && count > 2 * least)
     {
@@ -131,11 +174,42 @@ void m3MarkFastBodies(m3World* world, const m3Pos3* com0, const m3Quat* rot0, ui
     {
         FastRange(0, count, &task);
     }
-    for (int32_t i = 0; strays->bullets && i < count; ++i)
+    return task.bullets;
+}
+
+void m3GrowStrays(m3World* world, const m3Pos3* com0, const m3Quat* rot0, const uint8_t* marks)
+{
+    for (int32_t i = 0; i < world->bodies.bodyPool.maxIndex; ++i)
     {
-        if ((marks[i] & m3_markStray) != 0)
+        if ((marks[i] & m3_markStray) == 0)
         {
-            strays->list[strays->count++] = (m3Stray){i, ExtentOf(world, i)};
+            continue;
+        }
+        m3Sweep sweep = m3BodySweep(world, i, com0, rot0, com0[i]);
+        m3Vec3 way = m3Sub3(sweep.c2, sweep.c1);
+        float turn = m3SweepReach(world, i, &sweep, (m3Vec3){0.0f, 0.0f, 0.0f});
+        for (int32_t s = world->bodies.bodyShapeHead[i]; s != -1; s = world->shapes.shapeNext[s])
+        {
+            if (CanBeMet(world, s))
+            {
+                m3Aabb3d box = WayBox(world, s, way, turn);
+                m3TreeGrow(&world->broadphase.tree, world->broadphase.proxyIds[s], box.lo, box.hi);
+            }
+        }
+    }
+}
+
+void m3RenewStrays(m3World* world, const uint8_t* marks)
+{
+    for (int32_t i = 0; i < world->bodies.bodyPool.maxIndex; ++i)
+    {
+        for (int32_t s = (marks[i] & m3_markStray) != 0 ? world->bodies.bodyShapeHead[i] : -1;
+             s != -1; s = world->shapes.shapeNext[s])
+        {
+            if (CanBeMet(world, s))
+            {
+                m3RenewProxy(world, s);
+            }
         }
     }
 }
