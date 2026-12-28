@@ -844,8 +844,9 @@ typedef struct m3Contacts
     // Cold pairs: pairs whose every endpoint is cold (no awake dynamic
     // body) are harvested from the previous step's list and merged
     // back without re-querying the tree. Derived state: never
-    // snapshotted; a restore raises pairsFullQuery and the next
-    // update rebuilds everything from the tree.
+    // snapshotted; a restore, or a pair that finds no room, raises
+    // pairsFullQuery and the next update rebuilds everything from the
+    // tree.
     uint64_t* sleepingPairKeys;
     int32_t sleepingPairCount;
     uint8_t pairsFullQuery;

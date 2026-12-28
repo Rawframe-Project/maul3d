@@ -625,7 +625,15 @@ bool m3SetShapeGeomInternal(m3World* world, int32_t slot, uint8_t type, const m3
         return false;
     }
     // Wake around BOTH silhouettes: a shrink frees what leaned on
-    // the old bounds, a grow disturbs what sits inside the new.
+    // the old bounds, a grow disturbs what sits inside the new. A
+    // static shape pairs cold with sleeping ones, so what it touches
+    // before and after must wake too, wherever that body's origin is.
+    int32_t body = world->shapes.shapeBody[slot];
+    bool cold = world->bodies.types[body] == (uint8_t)m3_staticBody;
+    if (cold)
+    {
+        m3WakeAroundShape(world, slot);
+    }
     double oldLo[3];
     double oldHi[3];
     m3ShapeFatAabb(world, slot, oldLo, oldHi);
@@ -640,10 +648,13 @@ bool m3SetShapeGeomInternal(m3World* world, int32_t slot, uint8_t type, const m3
     double hi[3] = {newHi[0] > oldHi[0] ? newHi[0] : oldHi[0],
                     newHi[1] > oldHi[1] ? newHi[1] : oldHi[1],
                     newHi[2] > oldHi[2] ? newHi[2] : oldHi[2]};
-    int32_t body = world->shapes.shapeBody[slot];
     m3RecomputeMass(world, body);
     m3RefreshBodyProxies(world, body);
     m3WakeRegionAabb(world, lo, hi);
+    if (cold)
+    {
+        m3WakeAroundShape(world, slot);
+    }
     world->bodies.awake[body] = 1;
     world->bodies.sleepTimes[body] = 0.0f;
     return true;

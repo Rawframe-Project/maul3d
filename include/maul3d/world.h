@@ -1610,8 +1610,9 @@ extern "C"
         uint64_t voxelCarvesDropped;
         // Broadphase pairs a step found and had no room for, cumulative
         // (m3WorldDef.pairCapacity): the shapes of each got no contact
-        // that step and passed through each other. A counter, not
-        // state, like voxelEditsRefused.
+        // that step and passed through each other. Every step counts
+        // those of sleeping bodies again. A counter, not state, like
+        // voxelEditsRefused.
         uint64_t pairsDropped;
         // Pushes the step lands on a body, a character's, a soft
         // particle's or a wheel's, whose float velocity or spin was not
