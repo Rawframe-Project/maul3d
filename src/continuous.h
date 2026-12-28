@@ -26,6 +26,7 @@ typedef struct m3Sweeper
     int32_t met;        // the body met there, or -1
     int32_t asked;      // the body asked now
     bool bullet;        // it sweeps against bodies that move, too
+    bool taken;         // something takes it along: against all that stands
 } m3Sweeper;
 
 // The way of a body from where the step found it to where it is now.

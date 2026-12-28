@@ -344,7 +344,8 @@ M3_NODISCARD static bool SweepsAgainst(const m3Sweeper* sw, int32_t shape)
     {
         return true;
     }
-    return world->bodies.types[body] == (uint8_t)m3_staticBody || sw->bullet;
+    return world->bodies.types[body] == (uint8_t)m3_staticBody || sw->bullet ||
+           (sw->taken && m3Stands(world, body));
 }
 
 // Whether a bullet and a shape moved far against each other for the thinner of
@@ -510,7 +511,7 @@ static void SweepShape(m3Sweeper* sw, int32_t shape)
     double hi[3] = {fmax(a.x, b.x) + pad, fmax(a.y, b.y) + pad, fmax(a.z, b.z) + pad};
     // Only a bullet sweeps against moving bodies; everything else meets
     // statics and static surfaces, and skips subtrees holding neither.
-    uint32_t targets = sw->bullet ? 0xFFFFFFFFu : (M3_PROXY_STATIC | M3_PROXY_SURFACE);
+    uint32_t targets = sw->bullet || sw->taken ? 0xFFFFFFFFu : (M3_PROXY_STATIC | M3_PROXY_SURFACE);
     m3TreeQueryMask(&world->broadphase.tree, lo, hi, targets, SweepCallback, sw);
     for (int32_t k = 0; k < world->shapes.planeCount; ++k)
     {
@@ -786,9 +787,9 @@ void m3HoldInFront(m3Sweeper* sw)
 // that moved less than that can only have got past a face it was so deep
 // in: any axis overlaps it by its thickness less how near its middle is to
 // the face. A plane needs no help.
-static void MarkContacts(const m3World* world, const m3ContactPlan* solved, uint8_t* marks)
+static void MarkDeepBodies(const m3World* world, const m3ContactPlan* solved, uint8_t* deep)
 {
-    memset(marks, 0, (size_t)world->bodies.bodyPool.maxIndex);
+    memset(deep, 0, (size_t)world->bodies.bodyPool.maxIndex);
     for (int32_t i = 0; i < solved->count; ++i)
     {
         const m3ContactConstraint* contact = &solved->constraints[i];
@@ -797,12 +798,7 @@ static void MarkContacts(const m3World* world, const m3ContactPlan* solved, uint
         int32_t body = stillA ? contact->bodyB : contact->bodyA;
         uint64_t key = m3ContactKey(world, contact->manifoldIndex);
         int32_t shapes[2] = {(int32_t)(key >> 32), (int32_t)(key & 0xFFFFFFFFu)};
-        if (world->bodies.types[still] != (uint8_t)m3_staticBody)
-        {
-            continue;
-        }
-        marks[body] |= m3_markRests;
-        if ((marks[body] & m3_markDeep) != 0 ||
+        if (deep[body] != 0 || world->bodies.types[still] != (uint8_t)m3_staticBody ||
             world->shapes.shapeType[shapes[stillA ? 0 : 1]] == (uint8_t)m3_planeShape)
         {
             continue;
@@ -813,10 +809,10 @@ static void MarkContacts(const m3World* world, const m3ContactPlan* solved, uint
         {
             deepest = m3MinF(deepest, manifold->points[k].separation);
         }
-        if (deepest < 0.0f && deepest <= -0.5f * m3ShapeThickness(world, shapes[stillA ? 1 : 0]))
-        {
-            marks[body] |= m3_markDeep;
-        }
+        deep[body] =
+            deepest < 0.0f && deepest <= -0.5f * m3ShapeThickness(world, shapes[stillA ? 1 : 0])
+                ? m3_markDeep
+                : 0;
     }
 }
 
@@ -865,7 +861,7 @@ void m3PutBack(const m3Sweeper* sw)
 bool m3SolveContinuousPhase(m3World* world, const m3Pos3* com0, const m3Quat* rot0,
                             const m3ContactPlan* solved, uint8_t* marks)
 {
-    MarkContacts(world, solved, marks);
+    MarkDeepBodies(world, solved, marks);
     bool bullets = m3MarkFastBodies(world, com0, rot0, marks);
     for (int32_t i = 0; i < world->bodies.bodyPool.maxIndex; ++i)
     {

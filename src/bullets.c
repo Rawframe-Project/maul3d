@@ -23,13 +23,6 @@ M3_NODISCARD static bool IsAwakeBullet(const m3Bodies* bodies, int32_t body)
            bodies->awake[body] != 0 && bodies->types[body] == (uint8_t)m3_dynamicBody;
 }
 
-// Whether a bullet and what it met go on, or the other is as good as a wall.
-M3_NODISCARD static bool Goes(const m3World* world, int32_t body)
-{
-    return body >= 0 && world->bodies.types[body] != (uint8_t)m3_staticBody &&
-           world->bodies.awake[body] != 0;
-}
-
 // The part of what is left of a body's way that it goes with the bullet: by its
 // mass, or by its dominance where that differs, as in a contact. A bullet that is
 // locked against an axis holds it.
@@ -49,6 +42,10 @@ static float ShareOf(const m3World* world, int32_t body, int32_t bullet)
     float sum = light + bodies->invMass[body];
     return (bodies->bodyLocks[bullet] & 0x3Fu) == 0 && sum > 0.0f ? light / sum : 0.0f;
 }
+
+// How far a bullet may be pressed into what it lies on. With 5 mm the next step takes
+// it for a deep contact, and a ball a thousand times as heavy drives it under a plane.
+static const float s_most = 0.001f;
 
 // What lies on something is not turned with what it met: that would press one end of
 // it in.
@@ -93,6 +90,7 @@ static m3Sweeper GoOn(const m3Sweeper* first, m3Vec3 way, m3Quat turn)
     leg.met = -1;
     leg.asked = -1;
     leg.bullet = false;
+    leg.taken = true;
     leg.sweep.c1 = (m3Vec3){0.0f, 0.0f, 0.0f};
     leg.sweep.c2 = way;
     leg.sweep.q1 = xf->q;
@@ -108,28 +106,34 @@ static m3Sweeper GoOn(const m3Sweeper* first, m3Vec3 way, m3Quat turn)
     return leg;
 }
 
-// Asks the step's contacts with static shapes what they give of the bullets' ways
-// on: how far each goes into one, and its way without that.
-static void AskContacts(const m3World* world, const m3ContactPlan* solved, m3BulletHit* hits)
+// One look at the step's contacts with what stands: how far each bullet's way on
+// goes into them, and with a kinematic body the way without that. Taking it out of
+// one contact can bring it back into another. Returns whether a way still went into
+// one; after the last look such a bullet stays where it is.
+M3_NODISCARD static bool LookAtContacts(const m3World* world, const m3ContactPlan* solved,
+                                        m3BulletHit* hits, bool last)
 {
+    bool again = false;
     for (int32_t i = 0; i < solved->count; ++i)
     {
         const m3ContactConstraint* contact = &solved->constraints[i];
-        bool stillA = world->bodies.types[contact->bodyA] == (uint8_t)m3_staticBody;
-        int32_t still = stillA ? contact->bodyA : contact->bodyB;
+        bool stillA = !hits[contact->bodyA].goes;
         m3BulletHit* hit = &hits[stillA ? contact->bodyB : contact->bodyA];
-        if (!hit->goes || world->bodies.types[still] != (uint8_t)m3_staticBody)
+        if (!hit->goes || !m3Stands(world, stillA ? contact->bodyA : contact->bodyB))
         {
             continue;
         }
         m3Vec3 into = stillA ? m3Neg3(contact->normal) : contact->normal;
-        hit->into = m3MaxF(hit->into, m3Dot3(hit->way, into));
-        if (world->bodies.types[hit->met] == (uint8_t)m3_kinematicBody)
+        float gone = m3Dot3(hit->way, into);
+        hit->into = m3MaxF(hit->into, gone);
+        if (gone > 0.0f && world->bodies.types[hit->met] == (uint8_t)m3_kinematicBody)
         {
-            float gone = m3MaxF(m3Dot3(hit->way, into), 0.0f);
-            hit->way = m3Sub3(hit->way, m3MulSV3(gone, into));
+            bool stays = last && gone > s_most;
+            hit->way = m3Sub3(hit->way, stays ? hit->way : m3MulSV3(gone, into));
+            again = again || gone > s_most;
         }
     }
+    return again;
 }
 
 // How far along its way a dynamic body gets with a bullet that met it: no further
@@ -137,7 +141,6 @@ static void AskContacts(const m3World* world, const m3ContactPlan* solved, m3Bul
 // bullet lies on gives.
 static float PlaceWith(const m3Sweeper* first, const m3BulletHit* hit, bool rests)
 {
-    const float most = 0.001f; // with 5 mm a ball of half a ton still drives a small one under
     m3World* world = first->world;
     float left = ShareOf(world, first->met, first->body) * (1.0f - first->fraction);
     if (!(left > 0.0f))
@@ -153,7 +156,7 @@ static float PlaceWith(const m3Sweeper* first, const m3BulletHit* hit, bool rest
     m3FindImpact(&leg);
     world->bodies.transforms[first->body] = own;
     float into = leg.fraction * hit->into;
-    left *= leg.fraction * (into > most ? most / into : 1.0f);
+    left *= leg.fraction * (into > s_most ? s_most / into : 1.0f);
     return first->fraction + left;
 }
 
@@ -195,6 +198,18 @@ static m3Sweeper SweeperOf(m3World* world, int32_t body, const m3Pos3* com0, con
     return sw;
 }
 
+// Marks the bullets that had a contact with what stands.
+static void MarkResting(const m3World* world, const m3ContactPlan* solved, uint8_t* marks)
+{
+    for (int32_t i = 0; i < solved->count; ++i)
+    {
+        int32_t a = solved->constraints[i].bodyA;
+        int32_t b = solved->constraints[i].bodyB;
+        marks[a] |= world->bodies.bulletFlags[a] != 0 && m3Stands(world, b) ? m3_markRests : 0;
+        marks[b] |= world->bodies.bulletFlags[b] != 0 && m3Stands(world, a) ? m3_markRests : 0;
+    }
+}
+
 // Sweeps each bullet and notes what it met. Returns whether one lies on something
 // and was met by what moves.
 M3_NODISCARD static bool SweepAll(m3World* world, const m3Pos3* com0, const m3Quat* rot0,
@@ -214,7 +229,7 @@ M3_NODISCARD static bool SweepAll(m3World* world, const m3Pos3* com0, const m3Qu
         m3FindImpact(&sw);
         hit->met = sw.met;
         hit->fraction = sw.fraction;
-        hit->goes = Goes(world, sw.met);
+        hit->goes = sw.met >= 0 && !m3Stands(world, sw.met);
         if (hit->goes && (marks[i] & m3_markRests) != 0)
         {
             m3Transform own = world->bodies.transforms[i];
@@ -230,14 +245,20 @@ M3_NODISCARD static bool SweepAll(m3World* world, const m3Pos3* com0, const m3Qu
 }
 
 void m3SweepBullets(m3World* world, const m3Pos3* com0, const m3Quat* rot0,
-                    const m3ContactPlan* solved, const uint8_t* marks, m3BulletHit* hits)
+                    const m3ContactPlan* solved, uint8_t* marks, m3BulletHit* hits)
 {
     const m3Bodies* bodies = &world->bodies;
     int32_t count = bodies->bodyPool.maxIndex;
+    MarkResting(world, solved, marks);
     m3GrowStrays(world, com0, rot0, marks);
     if (SweepAll(world, com0, rot0, solved, marks, hits))
     {
-        AskContacts(world, solved, hits);
+        const int32_t looks = 8; // a groove of 60 degrees takes five of them at 40 m/s
+        bool again = true;
+        for (int32_t look = 1; again && look <= looks; ++look)
+        {
+            again = LookAtContacts(world, solved, hits, look == looks);
+        }
     }
     for (int32_t i = 0; i < count; ++i)
     {

@@ -17,8 +17,20 @@ enum
     m3_markDeep = 1,  // in a static shape further than half its thickness
     m3_markFast = 2,  // moved further than half its thinnest extent
     m3_markStray = 4, // may have been outside a box of its own in the tree
-    m3_markRests = 8, // had a contact with a static shape
+    m3_markRests = 8, // a bullet that had a contact with what stands
 };
+
+// Whether a body stays where it is in this step: a static one, one that sleeps, or a
+// kinematic one at rest.
+M3_NODISCARD static inline bool m3Stands(const m3World* world, int32_t body)
+{
+    const m3Bodies* bodies = &world->bodies;
+    m3Vec3 v = bodies->linearVelocities[body];
+    m3Vec3 w = bodies->angularVelocities[body];
+    return bodies->types[body] == (uint8_t)m3_staticBody || bodies->awake[body] == 0 ||
+           (bodies->types[body] == (uint8_t)m3_kinematicBody &&
+            m3Dot3(v, v) + m3Dot3(w, w) == 0.0f);
+}
 
 // A body's sweep over the step, relative to base so the kernels see small
 // floats.

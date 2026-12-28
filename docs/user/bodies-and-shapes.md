@@ -332,8 +332,9 @@ other's way, so that they still touch when the next step looks for their
 contact, which changes their velocities. With a kinematic body the bullet
 goes all the way. With a dynamic one they go as far as its momentum takes
 both: a truck carries a pebble along, and a pebble that hits a truck waits
-at it. What stands in the way stops them, and a bullet that lies on
-something is not pushed into it.
+at it. What stands in the way stops them: a static shape, a kinematic body
+at rest or a body that sleeps. A bullet that lies on something is not
+pushed into it.
 
 Some things still get past a bullet:
 

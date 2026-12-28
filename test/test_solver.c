@@ -1092,21 +1092,23 @@ static void TestSleepFreezesAndWakes(void)
 typedef struct PlateShot
 {
     const char* what;
-    float speed; // of the ball
-    float up;    // the speed of the plate
-    m3Vec3 half; // of the plate
-    bool wall;   // a thin wall 0.2 above the way
-    bool locked; // the ball cannot move up
-    bool edge;   // a small ball passes the edge of a large box instead
+    float speed;  // of the ball
+    float up;     // the speed of the plate
+    m3Vec3 half;  // of the plate
+    int32_t wall; // 0.2 above the way: a thin wall (1), kinematic (2) or a crate that sleeps (3)
+    bool locked;  // the ball cannot move up
+    bool edge;    // a small ball passes the edge of a large box instead
 } PlateShot;
 
 static void TestBulletGoesOnWithWhatItMeets(void)
 {
     static const PlateShot shots[] = {
-        {"a plate runs over it", 0.0f, 40.0f, {0.5f, 0.02f, 0.5f}, false, false, false},
-        {"a ball passes its edge", 0.0f, 28.0f, {0.0f, 0.0f, 0.0f}, false, false, true},
-        {"it meets a plate below a wall", 200.0f, 40.0f, {0.02f, 0.5f, 0.5f}, true, false, false},
-        {"locked along y it meets a plate", 200.0f, 40.0f, {0.02f, 0.5f, 0.5f}, false, true, false},
+        {"a plate runs over it", 0.0f, 40.0f, {0.5f, 0.02f, 0.5f}, 0, false, false},
+        {"a ball passes its edge", 0.0f, 28.0f, {0.0f, 0.0f, 0.0f}, 0, false, true},
+        {"it meets a plate below a wall", 200.0f, 40.0f, {0.02f, 0.5f, 0.5f}, 1, false, false},
+        {"or below a door that stands", 200.0f, 40.0f, {0.02f, 0.5f, 0.5f}, 2, false, false},
+        {"or below a crate that sleeps", 200.0f, 40.0f, {0.02f, 0.5f, 0.5f}, 3, false, false},
+        {"locked along y it meets a plate", 200.0f, 40.0f, {0.02f, 0.5f, 0.5f}, 0, true, false},
     };
     const m3Sphere sphere = {{0.0f, 0.0f, 0.0f}, 0.05f};
     for (size_t i = 0; i < sizeof(shots) / sizeof(shots[0]); ++i)
@@ -1117,10 +1119,16 @@ static void TestBulletGoesOnWithWhatItMeets(void)
         m3World* world = NewWorld(&def);
         m3ShapeDef sd = m3DefaultShapeDef();
         m3BodyDef bd = m3DefaultBodyDef();
-        if (shot->wall)
+        if (shot->wall != 0)
         {
             bd.position.y = 0.2;
-            NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){40.0f, 0.01f, 5.0f});
+            bd.type = shot->wall == 1 ? m3_staticBody : m3_kinematicBody;
+            bd.type = shot->wall == 3 ? m3_dynamicBody : bd.type;
+            m3BodyId wall = NewBody(world, &bd);
+            sd.categoryBits = 2; // the plate does not meet it, or would wake the crate
+            NewBoxShape(world, wall, &sd, (m3Vec3){40.0f, 0.01f, 5.0f});
+            sd.categoryBits = 1;
+            m3Body_SetAwake(world, wall, shot->wall != 3);
         }
         bd.type = m3_kinematicBody;
         bd.position = (m3Pos3){0.042 * (double)shot->speed, -0.045 * (double)shot->up, 0.0};
@@ -1141,7 +1149,9 @@ static void TestBulletGoesOnWithWhatItMeets(void)
         }
         else
         {
-            NewBoxShape(world, NewBody(world, &bd), &sd, shot->half);
+            m3ShapeDef plate = sd;
+            plate.maskBits = 1;
+            NewBoxShape(world, NewBody(world, &bd), &plate, shot->half);
             bullet = NewBody(world, &own);
             NewSphereShape(world, bullet, &sd, &sphere);
         }
@@ -1153,7 +1163,7 @@ static void TestBulletGoesOnWithWhatItMeets(void)
         }
         m3Vec3 v = m3Body_GetLinearVelocity(world, bullet);
         CHECK(fabsf(v.y) > 0.01f || fabsf(v.x - shot->speed) > 0.01f, shot->what);
-        CHECK(!shot->wall || highest < 0.2, "the plate does not carry it through the wall");
+        CHECK(shot->wall == 0 || highest < 0.2, "the plate does not carry it through the wall");
         CHECK(!shot->locked || highest == 0.0, "nor along an axis it is locked against");
         m3DestroyWorld(world);
     }
@@ -1260,30 +1270,49 @@ static void TestShareOfTheWay(void)
 
 static void TestBulletIsNotPushedIntoTheFloor(void)
 {
-    static const m3BodyType types[2] = {m3_dynamicBody, m3_kinematicBody};
-    for (int32_t i = 0; i < 2; ++i)
+    static const struct
+    {
+        m3BodyType type; // of what falls on it
+        bool groove;     // it lies in one of 60 degrees
+    } cases[] = {{m3_dynamicBody, false}, {m3_kinematicBody, false}, {m3_kinematicBody, true}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
     {
         m3WorldDef def = m3DefaultWorldDef();
         m3World* world = NewWorld(&def);
         m3ShapeDef sd = m3DefaultShapeDef();
         m3BodyDef bd = m3DefaultBodyDef();
-        const m3Plane plane = {{0.0f, 1.0f, 0.0f}, 0.0f};
-        NewPlaneShape(world, NewBody(world, &bd), &sd, &plane);
+        const m3Plane planes[3] = {{{0.0f, 1.0f, 0.0f}, 0.0f},
+                                   {{0.8660254f, 0.5f, 0.0f}, 0.0f},
+                                   {{-0.8660254f, 0.5f, 0.0f}, 0.0f}};
+        m3BodyId ground = NewBody(world, &bd);
+        for (int32_t k = cases[i].groove ? 1 : 0; k < (cases[i].groove ? 3 : 1); ++k)
+        {
+            NewPlaneShape(world, ground, &sd, &planes[k]);
+        }
         bd.type = m3_dynamicBody;
-        bd.position.y = 0.05;
+        bd.position.y = cases[i].groove ? 0.1366 : 0.05;
         bd.enableBullet = true;
         m3BodyId bullet = NewBody(world, &bd);
         const m3Sphere sphere = {{0.0f, 0.0f, 0.0f}, 0.05f};
-        NewSphereShape(world, bullet, &sd, &sphere);
+        if (cases[i].groove)
+        {
+            NewBoxShape(world, bullet, &sd, (m3Vec3){0.05f, 0.05f, 0.05f});
+        }
+        else
+        {
+            NewSphereShape(world, bullet, &sd, &sphere);
+        }
         StepN(world, 5);
-        bd.type = types[i];
+        double lay = m3Body_GetPosition(world, bullet).y;
+        bd.type = cases[i].type;
         bd.enableBullet = false;
-        bd.position.y = 0.9; // it comes to the bullet in the middle of a step
+        bd.position.y = lay + 0.85; // it comes to the bullet in the middle of a step
         bd.linearVelocity.y = -30.0f;
         const m3Sphere large = {{0.0f, 0.0f, 0.0f}, 0.5f};
         NewSphereShape(world, NewBody(world, &bd), &sd, &large);
-        StepN(world, 2);
-        CHECK(m3Body_GetPosition(world, bullet).y > 0.04, "what falls on it does not press it in");
+        StepN(world, cases[i].groove ? 1 : 2);
+        CHECK(m3Body_GetPosition(world, bullet).y > lay - 0.01,
+              "what falls on it does not press it in");
         m3DestroyWorld(world);
     }
 }
