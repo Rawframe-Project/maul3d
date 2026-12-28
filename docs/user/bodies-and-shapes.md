@@ -324,44 +324,9 @@ rolls or slides along the ground, so a fast ball gets as far as its
 velocity says over the triangles of a mesh or the cells of a height
 field. A ledge it can still catch on. A contact the
 pre-solve callback refuses lets it pass. A body with `enableBullet` also
-sweeps against dynamic and kinematic bodies, however fast either of the
-two is.
-
-When what a bullet meets moves too, the two go on together along the
-other's way, so that they still touch when the next step looks for their
-contact, which changes their velocities. With a kinematic body the bullet
-goes all the way. With a dynamic one they go as far as its momentum takes
-both: a truck carries a pebble along, and a pebble that hits a truck waits
-at it. What holds the bullet holds it on that way too:
-
-| What holds it | What the bullet does |
-|---|---|
-| Something ahead on that way | Stops at it, and a dynamic body it goes with stops too. |
-| A contact with the ground, a crate, a lift or another bullet | Goes along it, not into it, and does not turn. A lift takes it along. |
-| A lock against an axis | Moves only along the free ones. |
-| A sensor, a filtered pair, a joint that only filters | Goes on: these hold nothing. |
-
-A dynamic body on a joint of its own takes along a bullet no heavier than
-itself, and goes on past a heavier one.
-
-Some things still get past a bullet: another bullet, a kinematic body that
-goes on through a wall that holds it, a body that turns more than about 20
-degrees in a step, one that a wall stops in the same step, anything while it
-sleeps, and whatever flies at a bullet on a joint or with an anchor of a
-soft body, which is swept only while it is fast itself and not taken along:
-a fast body can go right through it. And some still go into each other:
-
-- What closely follows a body that waits at a bullet, for that step.
-- A second body that reaches the bullet in the same step, from any side.
-  The first one it meets counts. The other can run into it, or it into the
-  other, by what that one still moves in the step: at 30 m/s and 60 steps
-  a second up to half a meter, even past a thin one. Shorter steps make it
-  less.
-- A bullet and a soft body. The sweep does not see its particles, so a
-  bullet that lies on a trampoline can be carried through it.
-- A pair that the pre-solve callback refuses: it is asked once they touch.
-
-`m3World_EnableContinuous` turns the whole pass, on by default, off or on.
+sweeps against dynamic and kinematic bodies. Two bullets do not sweep
+against each other. `m3World_EnableContinuous` turns the whole pass off
+or on; it is on by default.
 
 ## World settings
 

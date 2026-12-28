@@ -45,11 +45,11 @@ extern "C"
         float linearDamping;
         float angularDamping;
         M3_ALIGN8 uint64_t userData; // opaque, carried unchanged
-        /// Every fast dynamic body is swept against static shapes. A
-        /// bullet is swept against dynamic and kinematic bodies too,
-        /// and is so while it is slow, but not while it sleeps, and
-        /// on a joint only while it is fast itself. Two bullets are
-        /// not swept against each other.
+        /// A high speed body that gets the full continuous pass
+        /// against static AND dynamic targets. Every fast
+        /// dynamic body already sweeps against statics; the bullet
+        /// flag buys the dynamic-target sweep. Bullet versus bullet
+        /// is not resolved (a documented limitation).
         bool enableBullet;
         m3MotionLocks motionLocks;
         bool enableSleep;        // false = this body never sleeps

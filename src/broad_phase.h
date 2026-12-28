@@ -93,9 +93,6 @@ void m3ShapeFatAabb(const m3World* world, int32_t shape, double lo[3], double hi
 // changes its shapes calls it, since every query finds a shape by its box: the
 // step, a teleport, a character's move and stance, a new geometry.
 void m3RefreshBodyProxies(m3World* world, int32_t body);
-
-// Gives a shape's leaf a new box, whether it has left the old one or not.
-void m3RenewProxy(m3World* world, int32_t shape);
 // The same for bodies in a list. leaves is scratch, a byte for each.
 void m3RefreshProxiesOf(m3World* world, const int32_t* bodies, int32_t count, uint8_t* leaves);
 
