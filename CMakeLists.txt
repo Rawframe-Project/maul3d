@@ -89,6 +89,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/distance_joint_params.c
     src/draw.c
     src/dynamic_tree.c
+    src/fast_bodies.c
     src/format_layout.c
     src/fpenv.c
     src/further.c

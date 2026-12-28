@@ -631,7 +631,8 @@ static void FinishMoves(m3World* world, const m3StepScratch* s, m3Profile* prof)
     double t0 = m3NowMs();
     if (world->continuousEnabled != 0)
     {
-        m3SolveContinuousPhase(world, s->com0, s->rot0, &s->contacts, (uint8_t*)s->deltaPos);
+        m3SolveContinuousPhase(world, s->com0, s->rot0, &s->contacts, (uint8_t*)s->deltaPos,
+                               (m3Stray*)s->deltaRot);
     }
     prof->continuous = (float)(m3NowMs() - t0);
     t0 = m3NowMs();

@@ -17,7 +17,7 @@ contact_seams: contact_constraint contact_surface further manifold narrowphase p
 contact_surface: raycast world_internal
 contact_solver: contact_constraint contact_kernel further parallel solver_math world_internal
 contact_update: allocator contact_meet further kept_contact narrowphase parallel world_internal
-continuous: contact_constraint distance further manifold pair_search parallel query raycast shape_state world_internal
+continuous: contact_constraint distance fast_bodies further manifold pair_search query raycast shape_state world_internal
 core:
 cpu:
 destruction: body body_state distance fpenv journal manifold misuse query shape_state voxel world_internal
@@ -26,6 +26,7 @@ distance: core
 distance_joint_params: fpenv joint joint_solver journal misuse world_internal
 draw: broad_phase fpenv further manifold misuse shape_state world_internal
 dynamic_tree: allocator
+fast_bodies: distance dynamic_tree parallel shape_bounds world_internal
 format_layout: heightfield_paint journal world_internal
 fpenv:
 further: allocator manifold state_table world_internal
