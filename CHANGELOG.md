@@ -45,6 +45,7 @@ a tape does not say which solver wrote it. Record tapes that you compare by hash
 
 - A body as fast as its cap can be one step of a float slower than before. That moves two of
   the hashes that the tests pin, `M3_WARM_CONTACTS_HASH` and `M3_WARM_JOINTS_HASH`.
+  `M3_ROLLBACK_SNAPSHOT_HASH` moves as well, since a snapshot carries the solver revision.
   ([#718](https://github.com/Rawframe-Project/maul3d/pull/718))
 - A static sphere or capsule that gets another size wakes a body whose shapes lie far from
   its origin, and a parked car with a wheel over it, even where no pair changes.
