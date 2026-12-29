@@ -373,8 +373,7 @@ static void SweepHeightField(m3Sweeper* sw, int32_t shape, int32_t body)
 // known yet.
 M3_NODISCARD static bool SkipsBullet(const m3Sweeper* sw, int32_t body)
 {
-    return sw->world->bodies.bulletFlags[body] != 0 &&
-           (sw->carrier < 0 || (sw->marks[body] & m3_markFree) != 0);
+    return m3IsBullet(sw->world, body) && (sw->carrier < 0 || (sw->marks[body] & m3_markFree) != 0);
 }
 
 // Whether the fast shape sweeps against shape at all: only a pair the
@@ -910,7 +909,7 @@ m3Sweeper m3MakeSweeper(m3World* world, int32_t body, const m3Pos3* com0, const 
     sw.carrier = -1;
     sw.fast = false;
     sw.marked = NULL;
-    sw.bullet = world->bodies.bulletFlags[body] != 0;
+    sw.bullet = m3IsBullet(world, body);
     sw.sweep = m3BodySweep(world, body, com0, rot0, sw.base);
     return sw;
 }

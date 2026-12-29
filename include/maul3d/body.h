@@ -49,9 +49,11 @@ extern "C"
         /// bullet is swept against dynamic and kinematic bodies too,
         /// but not while it sleeps, and while it is slow only when it
         /// flies free: it has no contact but with what strikes it, and
-        /// no joint but a filter joint. Then a body that is no lighter hardly passes it: the
-        /// guide "Bodies and shapes" has the few cases in which one
-        /// does. Two bullets are not swept against each other.
+        /// no joint but a filter joint. Then a body that is no lighter
+        /// hardly passes it: the guide "Bodies and shapes" has the few
+        /// cases in which one does. Two bullets are not swept against
+        /// each other. On a static or a kinematic body the flag does
+        /// nothing.
         bool enableBullet;
         m3MotionLocks motionLocks;
         bool enableSleep;        // false = this body never sleeps
@@ -427,7 +429,8 @@ extern "C"
     ///
     /// @param world  The world.
     /// @param body   The body.
-    /// @param flag   Whether the body is a bullet.
+    /// @param flag   Whether the body is a bullet. It counts only while the
+    ///               body is dynamic.
     /// @par Thread safety
     /// Safe from any thread; a world is used by one thread at a time.
     M3_API void m3Body_EnableBullet(m3World* world, m3BodyId body, bool flag);
