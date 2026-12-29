@@ -279,9 +279,21 @@ typedef struct Budget
 typedef struct Drift
 {
     m3LaneV3 drift; // B's translation minus A's
+    m3f8 rise;      // RiseOf of contact_solver.c
     m3LaneQuat qA;
     m3LaneQuat qB;
 } Drift;
+
+// Zero in a lane without a round shape, so a block without any skips it.
+static m3f8 RiseOf(const m3ContactBlock* b, m3LaneQuat qA, m3LaneQuat qB)
+{
+    m3LaneV3 n = m3LaneLoadV3(b->normal);
+    m3f8 one = m3F8Set1(1.0f);
+    m3f8 cosA = m3LaneDot3(n, m3LaneRotate(qA, n));
+    m3f8 cosB = m3LaneDot3(n, m3LaneRotate(qB, n));
+    return m3F8Add(m3F8Mul(m3F8Load(b->radiusA), m3F8Sub(one, cosA)),
+                   m3F8Mul(m3F8Load(b->radiusB), m3F8Sub(one, cosB)));
+}
 
 static Drift GatherDrift(const m3ContactPlan* plan, const m3ContactBlock* b)
 {
@@ -307,6 +319,7 @@ static Drift GatherDrift(const m3ContactPlan* plan, const m3ContactBlock* b)
                          m3LaneLoadV3((const float (*)[M3_LANES])pos[0]));
     d.qA = m3LaneLoadQuat((const float (*)[M3_LANES])rot[0]);
     d.qB = m3LaneLoadQuat((const float (*)[M3_LANES])rot[1]);
+    d.rise = b->rounds ? RiseOf(b, d.qA, d.qB) : m3F8Zero();
     return d;
 }
 
@@ -330,6 +343,7 @@ static inline Aim TakeAim(const m3World* world, const m3ContactPlan* plan, const
     m3LaneV3 turnedB = m3LaneRotate(d.qB, rB);
     m3f8 s = m3F8Add(m3F8Load(pt->baseSeparation),
                      m3LaneDot3(m3LaneAdd3(d.drift, m3LaneSub3(turnedB, turnedA)), n));
+    s = m3F8Sub(s, d.rise);
     m3f8 apart = m3F8GT(s, zero);
     m3f8 target = m3F8Mul(s, m3F8Set1(plan->invH));
     if (!soft)
@@ -557,6 +571,9 @@ void m3PackContactLane(const m3World* world, m3ContactBlock* block, int32_t lane
     block->frictionK22[lane] = c->frictionK22;
     block->frictionImpulse1[lane] = c->frictionImpulse1;
     block->frictionImpulse2[lane] = c->frictionImpulse2;
+    block->radiusA[lane] = c->radiusA;
+    block->radiusB[lane] = c->radiusB;
+    block->rounds = block->rounds || c->radiusA > 0.0f || c->radiusB > 0.0f;
     block->twistMass[lane] = c->twistMass;
     block->pressMass[lane] = c->pressMass;
     block->share[lane] = c->share;

@@ -127,6 +127,15 @@ typedef struct Aim
     float leak;
 } Aim;
 
+// How far the turned anchors rise from each other that are on round shapes, whose surface
+// stays where it was. Without this a ball that rolls fast counts as lifted, and sinks.
+static float RiseOf(const m3ContactPlan* plan, const m3ContactConstraint* c)
+{
+    float cosA = m3Dot3(c->normal, m3RotateVec3(plan->deltaRot[c->bodyA], c->normal));
+    float cosB = m3Dot3(c->normal, m3RotateVec3(plan->deltaRot[c->bodyB], c->normal));
+    return c->radiusA * (1.0f - cosA) + c->radiusB * (1.0f - cosB);
+}
+
 // The normal rows' aims. Rows keep their prepare-time anchors; the anchors
 // turned by each body's rotation since the step began only measure the
 // separation. A separated point lets the bodies close the gap in this
@@ -136,12 +145,14 @@ static void TakeAim(const m3World* world, const m3ContactPlan* plan, const m3Con
                     bool soft, Aim* aims)
 {
     m3Vec3 drift = m3Sub3(plan->deltaPos[c->bodyB], plan->deltaPos[c->bodyA]);
+    float rise = RiseOf(plan, c);
     for (int32_t k = 0; k < c->pointCount; ++k)
     {
         const m3ConstraintPoint* cp = &c->points[k];
         m3Vec3 turnedA = m3RotateVec3(plan->deltaRot[c->bodyA], cp->rA);
         m3Vec3 turnedB = m3RotateVec3(plan->deltaRot[c->bodyB], cp->rB);
         float s = cp->baseSeparation + m3Dot3(m3Add3(drift, m3Sub3(turnedB, turnedA)), c->normal);
+        s -= rise;
         aims[k] = (Aim){0.0f, 1.0f, 0.0f};
         if (s > 0.0f)
         {

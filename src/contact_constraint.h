@@ -53,6 +53,8 @@ typedef struct m3ContactConstraint
     // at each corner of a box gives gravity a false pitching lever.
     m3Vec3 originA;
     m3Vec3 originB;
+    float radiusA; // of a ball or a capsule, else zero
+    float radiusB;
     float frictionK11; // inverse of the 2x2 tangent mass, symmetric
     float frictionK12;
     float frictionK22;
