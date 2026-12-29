@@ -9,17 +9,49 @@ API, and an entry says what each changed result changes.
 
 ## [1.16.1](https://github.com/Rawframe-Project/maul3d/compare/v1.16.0...v1.16.1) (2026-12-29)
 
+A patch for games with rollback. A restored world now keeps the same pairs of sleeping
+bodies as the one that ran on, and a world no longer writes a snapshot that it refuses
+itself. The API stays, and a step costs what it did, with many joints up to 0.1 % more.
 
-### Added
+**Update all players of a session together.** 1.16.1 refuses the snapshots of 1.16.0 with
+`m3_errorVersion`, and a replay container of 1.16.0 at the snapshot it holds. A game that
+keeps snapshots as saves meets that too: build the world anew from what the game itself
+knows, as for a new minor version, and save again.
 
-* **solver:** a bullet meets fast bodies that cross its way ([#711](https://github.com/Rawframe-Project/maul3d/issues/711)) ([9c5908e](https://github.com/Rawframe-Project/maul3d/commit/9c5908e46705d64c9e2125388a2d25558faf344c))
-
+**A bare journal tape of 1.16.0 is still taken, and can end otherwise without a sign**, since
+a tape does not say which solver wrote it. Record tapes that you compare by hash anew.
 
 ### Fixed
 
-* **body:** no speed leaves a step past the limit ([#718](https://github.com/Rawframe-Project/maul3d/issues/718)) ([9646ab7](https://github.com/Rawframe-Project/maul3d/commit/9646ab7c5eec6ca61c80b3b8b067501c30989e85))
-* **solver:** take out how bullets meet bodies that cross their way ([#716](https://github.com/Rawframe-Project/maul3d/issues/716)) ([d6fb57d](https://github.com/Rawframe-Project/maul3d/commit/d6fb57d4e4c7c2b304baf4e83fbfcd664452eb9f))
-* **world:** a restored world keeps the same pairs of sleeping bodies ([#717](https://github.com/Rawframe-Project/maul3d/issues/717)) ([948fe58](https://github.com/Rawframe-Project/maul3d/commit/948fe5800a3783449ac9f88be032bfefe1c21c4c))
+- **A body that was moved with `m3Body_SetTransform` and put to sleep again before the next
+  step kept the contacts of the place it had left**, so a restored world parted from the one
+  that ran on. That happened in any world, also with room for all pairs. Three rarer ways to
+  the same fault are gone too: a static sphere or capsule that gets another size beside a
+  sleeping body, a step of half a second or more in which a body wakes and falls asleep
+  again, and a sleeping pair that found no room in `pairCapacity`.
+  ([#717](https://github.com/Rawframe-Project/maul3d/pull/717))
+- **A world could write a snapshot that `m3World_Restore` refuses** with `m3_errorFormat`,
+  when a body came past `M3_SPEED_LIMIT`: a disabled one that a joint or
+  `leanStabilization` went on pushing, or any body as fast as it may be, by rounding.
+  ([#718](https://github.com/Rawframe-Project/maul3d/pull/718))
+- **A fast body with a locked axis could leave a slope with many times its speed**, since the
+  sweep that lifts it off a face turned the speed on the locked axis into the free ones.
+  ([#718](https://github.com/Rawframe-Project/maul3d/pull/718))
+- `m3Counters.pairsDropped` counts a pair that finds no room once in every step, in a
+  restored world as in the one that ran on. It counted some of them twice.
+  ([#717](https://github.com/Rawframe-Project/maul3d/pull/717))
+
+### Changed results
+
+- A body as fast as its cap can be one step of a float slower than before. That moves two of
+  the hashes that the tests pin, `M3_WARM_CONTACTS_HASH` and `M3_WARM_JOINTS_HASH`.
+  ([#718](https://github.com/Rawframe-Project/maul3d/pull/718))
+- A static sphere or capsule that gets another size wakes a body whose shapes lie far from
+  its origin, and a parked car with a wheel over it, even where no pair changes.
+  ([#717](https://github.com/Rawframe-Project/maul3d/pull/717))
+- A world without room for its pairs searches around each sleeping body in every step until
+  `pairCapacity` is raised. `m3Counters.pairsDropped` tells whether yours is one.
+  ([#717](https://github.com/Rawframe-Project/maul3d/pull/717))
 
 ## [1.16.0](https://github.com/Rawframe-Project/maul3d/compare/v1.15.1...v1.16.0) (2026-12-27)
 
