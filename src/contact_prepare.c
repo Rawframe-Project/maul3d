@@ -147,6 +147,13 @@ static inline float RowMass(const m3ContactConstraint* c, m3Vec3 rA, m3Vec3 rB, 
     return k > 0.0f ? 1.0f / k : 0.0f;
 }
 
+static float RadiusOf(const m3World* world, int32_t shape)
+{
+    uint8_t type = world->shapes.shapeType[shape];
+    bool isRound = type == (uint8_t)m3_sphereShape || type == (uint8_t)m3_capsuleShape;
+    return isRound ? world->shapes.shapeGeom[shape].s : 0.0f;
+}
+
 // The normal rows. The solver measures separation as the base plus the
 // normal part of the anchors' drift, so the anchors' normal gap at
 // prepare is taken out of the base here once.
@@ -338,6 +345,8 @@ static void PrepareConstraint(const PrepareTask* task, m3ContactConstraint* c, i
     // stores energy under a tall stack.
     c->softness = task->soft[c->invMassA == 0.0f || c->invMassB == 0.0f ? 1 : 0];
     PrepareMaterial(world, c, manifold, shapeA, shapeB);
+    c->radiusA = RadiusOf(world, shapeA);
+    c->radiusB = RadiusOf(world, shapeB);
     PreparePoints(world, c, manifold);
     PrepareCenterRows(c, manifold);
     HoldWarmStart(c);

@@ -39,6 +39,7 @@ typedef struct m3ContactBlock
     int32_t pointCount; // the most points of any lane
     bool rolls;         // any lane has rolling resistance
     bool lands;         // any lane has a contact that lands
+    bool rounds;        // any lane has a ball or a capsule
     int32_t bodyA[M3_LANES];
     int32_t bodyB[M3_LANES];
     int32_t constraint[M3_LANES];
@@ -49,6 +50,8 @@ typedef struct m3ContactBlock
     float t2[3][M3_LANES];
     float originA[3][M3_LANES];
     float originB[3][M3_LANES];
+    float radiusA[M3_LANES];
+    float radiusB[M3_LANES];
     float frictionK11[M3_LANES];
     float frictionK12[M3_LANES];
     float frictionK22[M3_LANES];

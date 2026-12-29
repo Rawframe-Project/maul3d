@@ -422,35 +422,59 @@ static void TestCapsulesWhereFourTilesMeet(void)
     m3DestroyWorld(world);
 }
 
-// A small ball that rolls at 40 m/s lies deeper than half its radius, and
-// still rolls over the seams.
-static void TestFastBallRollsOverSeams(void)
+// What is round and rolls fast over seams lies on the ground, and does not stop there while
+// it keeps its speed. Its touching point turns up with it, which must not count as a way
+// up. The ground is the first body of the pair or the second.
+static void TestFastRollersOnSeams(float radius, float speed, bool capsule, bool groundLast)
 {
     m3World* world = MakeWorld();
+    m3BodyId bodies[2];
     m3BodyDef bd = m3DefaultBodyDef();
-    m3BodyId floor = NewBody(world, &bd);
-    m3ShapeDef sd = m3DefaultShapeDef();
-    for (int32_t i = 0; i < 24; ++i)
+    for (int32_t i = 0; i < 2; ++i)
     {
-        sd.localPosition = (m3Vec3){2.0f * (float)i, -0.5f, 0.0f};
-        NewBoxShape(world, floor, &sd, (m3Vec3){1.0f, 0.5f, 1.0f});
+        m3ShapeDef sd = m3DefaultShapeDef();
+        bool ground = (i == 1) == groundLast;
+        bd = m3DefaultBodyDef();
+        if (ground)
+        {
+            bodies[i] = NewBody(world, &bd);
+            for (int32_t k = 0; k < 24; ++k)
+            {
+                sd.localPosition = (m3Vec3){2.0f * (float)k, -0.5f, 0.0f};
+                NewBoxShape(world, bodies[i], &sd, (m3Vec3){1.0f, 0.5f, 1.0f});
+            }
+            continue;
+        }
+        bd.type = m3_dynamicBody;
+        bd.position = (m3Pos3){0.0, (double)radius, 0.0};
+        bd.linearVelocity = (m3Vec3){speed, 0.0f, 0.0f};
+        bd.angularVelocity = (m3Vec3){0.0f, 0.0f, -speed / radius};
+        bodies[i] = NewBody(world, &bd);
+        const m3Sphere ball = {{0.0f, 0.0f, 0.0f}, radius};
+        const m3Capsule roll = {{0.0f, 0.0f, -0.3f}, {0.0f, 0.0f, 0.3f}, radius};
+        if (capsule)
+        {
+            NewCapsuleShape(world, bodies[i], &sd, &roll);
+        }
+        else
+        {
+            NewSphereShape(world, bodies[i], &sd, &ball);
+        }
     }
-    bd.type = m3_dynamicBody;
-    bd.position = (m3Pos3){0.0, 0.1, 0.0};
-    bd.linearVelocity = (m3Vec3){40.0f, 0.0f, 0.0f};
-    bd.angularVelocity = (m3Vec3){0.0f, 0.0f, -400.0f};
-    m3BodyId body = NewBody(world, &bd);
-    sd = m3DefaultShapeDef();
-    m3Sphere ball = {{0.0f, 0.0f, 0.0f}, 0.1f};
-    NewSphereShape(world, body, &sd, &ball);
-    double top = 0.0;
-    for (int32_t i = 0; i < 65; ++i)
+    m3BodyId body = bodies[groundLast ? 0 : 1];
+    double low = 0.0;
+    double high = 0.0;
+    int32_t steps = (int32_t)(42.0f * 60.0f / speed);
+    for (int32_t i = 0; i < steps; ++i)
     {
         StepN(world, 1);
-        top = fmax(top, m3Body_GetPosition(world, body).y);
+        double up = m3Body_GetPosition(world, body).y - (double)radius;
+        low = fmin(low, up);
+        high = fmax(high, up);
     }
-    CHECK(top < 0.11 && m3Body_GetPosition(world, body).y > 0.0, "it stays on the ground");
-    CHECK(m3Body_GetLinearVelocity(world, body).x > 36.0f, "and keeps its speed");
+    CHECK(low > -0.005 && high < 0.01, "what rolls fast stays on the ground");
+    CHECK(m3Body_GetPosition(world, body).x > 0.9 * (double)(speed * (float)steps) / 60.0,
+          "and gets as far as its speed says");
     m3DestroyWorld(world);
 }
 
@@ -619,7 +643,9 @@ int main(void)
     TestPaintedBeltBesideABall();
     TestCapsuleRestsOnTwoGrounds();
     TestCapsulesWhereFourTilesMeet();
-    TestFastBallRollsOverSeams();
+    TestFastRollersOnSeams(0.1f, 40.0f, false, false);
+    TestFastRollersOnSeams(0.25f, 160.0f, false, true);
+    TestFastRollersOnSeams(0.1f, 10.0f, true, false);
     TestHitBesideASeam();
     TestStepsAndWallsStayInTheWay();
     TestThinBoardStopsAtALowStep();
