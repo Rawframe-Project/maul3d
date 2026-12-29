@@ -435,6 +435,17 @@ void m3TreeMove(m3Tree* tree, int32_t nodeId, const double lo[3], const double h
     Wear(tree);
 }
 
+void m3TreeGrow(m3Tree* tree, int32_t nodeId, const double lo[3], const double hi[3])
+{
+    ASSERT_LEAF(tree, nodeId);
+    for (int32_t id = nodeId; id != M3_TREE_NULL && !m3TreeContains(tree, id, lo, hi);
+         id = tree->nodes[id].parent)
+    {
+        m3TreeNode* node = tree->nodes + id;
+        Union(node, lo, hi, node->lo, node->hi);
+    }
+}
+
 void m3TreeSetMask(m3Tree* tree, int32_t nodeId, uint32_t mask)
 {
     ASSERT_LEAF(tree, nodeId);

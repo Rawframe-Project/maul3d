@@ -324,9 +324,43 @@ rolls or slides along the ground, so a fast ball gets as far as its
 velocity says over the triangles of a mesh or the cells of a height
 field. A ledge it can still catch on. A contact the
 pre-solve callback refuses lets it pass. A body with `enableBullet` also
-sweeps against dynamic and kinematic bodies. Two bullets do not sweep
-against each other. `m3World_EnableContinuous` turns the whole pass off
-or on; it is on by default.
+sweeps against dynamic and kinematic bodies.
+
+**A bullet that flies free is not passed by a body that is no lighter
+than it,** if nothing is in the bullet's way in that step. It flies free
+when it has no contact as the step begins, or one with that body alone,
+no joint but a filter joint, and no anchor of a soft body. What the
+other body touches or hangs on does not matter: a car on a road, a
+ragdoll, a door, a ball that rolls. A limb of a ragdoll counts by its
+own mass. The bullet goes along with the body it met to the end of the
+step, and turns with it unless it is a ball. The next step's contact
+then changes their velocities.
+
+In every other case the bullet stops where it met the other, and the other
+goes all its way, so it can be past the bullet when the step ends:
+
+- when the bullet touches something else, hangs on a joint or is locked along the
+  way it would go. A slow one like that is not swept against what moves.
+- when the bullet is the heavier of the two. A small fast body that must not
+  pass a heavy one needs the flag itself.
+- when something is ahead on the way it would go: a wall, a crate, the ground.
+
+Two free bullets do not see each other. Where one body meets both in one
+step, one behind the other, it can take them to the same place, and the next
+step pushes them apart.
+
+These can still pass a free bullet: another bullet, a body that turns by more
+than 10 degrees in the step, unless it is a ball, a second body that reaches
+the bullet in the same step, the corner between two jointed parts that turn, a
+kinematic body that goes on through a wall that holds the bullet, and a pair
+that the pre-solve callback refuses. A sleeping bullet is not swept, and
+particles of a soft body are not seen.
+
+A blow that lands can press a small bullet through a thin plate that moves or
+can move: a heavy body hits the bullet in the air, and both reach the plate in
+the next steps. Give such a plate some thickness, or let it stand.
+
+`m3World_EnableContinuous` turns the whole pass, on by default, off or on.
 
 ## World settings
 

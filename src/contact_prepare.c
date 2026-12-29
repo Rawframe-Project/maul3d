@@ -19,6 +19,7 @@
 #include "further.h"
 #include "manifold.h"
 #include "parallel.h"
+#include "shape_state.h"
 #include "solver_math.h"
 #include "world_internal.h"
 
@@ -309,7 +310,36 @@ typedef struct PrepareTask
     m3ContactConstraint* constraints;
     const m3Softness* soft;
     const m3Mat3* inertia; // of each body, in the world
+    float h;
 } PrepareTask;
+
+// Holds a bullet's contact with a body that may move without any give, in a step in which
+// the give would let the two far into each other. A soft contact takes away all but some
+// 6 % of the speed at which they close in, and at 280 m/s the rest is 7 cm in a substep:
+// the bullet is past the middle of a thin plate then, and pushed out at its back.
+static void HoldBullet(const m3World* world, m3ContactConstraint* c, int32_t pair, float h)
+{
+    const m3Bodies* bodies = &world->bodies;
+    if ((bodies->bulletFlags[c->bodyA] == 0 && bodies->bulletFlags[c->bodyB] == 0) ||
+        bodies->types[c->bodyA] == (uint8_t)m3_staticBody ||
+        bodies->types[c->bodyB] == (uint8_t)m3_staticBody)
+    {
+        return;
+    }
+    float closing = 0.0f;
+    for (int32_t k = 0; k < c->pointCount; ++k)
+    {
+        closing = m3MaxF(closing, -c->points[k].relativeVelocity);
+    }
+    uint64_t key = m3ContactKey(world, pair);
+    float thin = m3MinF(m3ShapeThickness(world, (int32_t)(key >> 32)),
+                        m3ShapeThickness(world, (int32_t)(key & 0xFFFFFFFFu)));
+    if ((1.0f - c->softness.massScale) * closing * h > 0.25f * thin)
+    {
+        c->softness.massScale = 1.0f;
+        c->softness.impulseScale = 0.0f;
+    }
+}
 
 static void PrepareConstraint(const PrepareTask* task, m3ContactConstraint* c, int32_t pair)
 {
@@ -348,6 +378,7 @@ static void PrepareConstraint(const PrepareTask* task, m3ContactConstraint* c, i
     c->radiusA = RadiusOf(world, shapeA);
     c->radiusB = RadiusOf(world, shapeB);
     PreparePoints(world, c, manifold);
+    HoldBullet(world, c, pair, task->h);
     PrepareCenterRows(c, manifold);
     HoldWarmStart(c);
 }
@@ -493,7 +524,7 @@ int32_t m3PrepareContacts(m3World* world, m3ContactConstraint* constraints, cons
     }
     int32_t count = PutAsideLast(world, constraints, *listed);
     // Each constraint is made from its manifold and its bodies alone.
-    PrepareTask task = {world, constraints, soft, inertia};
+    PrepareTask task = {world, constraints, soft, inertia, h};
     const int32_t least = 64;
     if (world->enqueueTask != NULL && count > 2 * least)
     {
