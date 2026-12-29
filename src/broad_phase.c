@@ -496,27 +496,38 @@ void m3ForgetFrozenPairs(m3World* world, int32_t shape)
     }
 }
 
-// Moves a shape's leaf once its bounds have left the leaf's box. It goes in
+// Gives a shape's leaf a new box around its bounds. It goes in
 // FAT, like creation does: a tight box would make every moving shape leave
 // its own again the very next step (a remove, an insert, and a rebalance
 // per shape per step), and approaching bodies could not pair until their
 // exact boxes touched, without the speculative window the solver is built
 // around.
-static void RefreshProxy(m3World* world, int32_t shape, const m3Aabb3d* tight)
+static void PutProxy(m3World* world, int32_t shape, const m3Aabb3d* tight)
 {
-    int32_t proxy = world->broadphase.proxyIds[shape];
-    if (m3TreeContains(&world->broadphase.tree, proxy, tight->lo, tight->hi))
-    {
-        return;
-    }
     m3Aabb3d fat = *tight;
     for (int32_t k = 0; k < 3; ++k)
     {
         fat.lo[k] -= (double)M3_TREE_MARGIN;
         fat.hi[k] += (double)M3_TREE_MARGIN;
     }
-    m3TreeMove(&world->broadphase.tree, proxy, fat.lo, fat.hi);
+    m3TreeMove(&world->broadphase.tree, world->broadphase.proxyIds[shape], fat.lo, fat.hi);
     world->broadphase.moved[shape] = 1;
+}
+
+// Moves a shape's leaf once its bounds have left the leaf's box.
+static void RefreshProxy(m3World* world, int32_t shape, const m3Aabb3d* tight)
+{
+    int32_t proxy = world->broadphase.proxyIds[shape];
+    if (!m3TreeContains(&world->broadphase.tree, proxy, tight->lo, tight->hi))
+    {
+        PutProxy(world, shape, tight);
+    }
+}
+
+void m3RenewProxy(m3World* world, int32_t shape)
+{
+    m3Aabb3d tight = m3ShapeBounds(world, shape);
+    PutProxy(world, shape, &tight);
 }
 
 void m3RefreshBodyProxies(m3World* world, int32_t body)
