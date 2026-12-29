@@ -37,7 +37,7 @@ jobs:
   # documentation, or is the release pull request and changes only the notes
   # and its version lines, whose code main's own run has tested.
   changes:
-    uses: Rawframe-Project/.github/.github/workflows/changes.yml@97b2dd6af3fda3b01c3f151b77f942bcfd5f54da # v0.0.80
+    uses: Rawframe-Project/.github/.github/workflows/changes.yml@00f704173ae565f693f25f7c7fcdf646c75d0cc4 # v0.0.81
     permissions:
       pull-requests: read
 
@@ -51,10 +51,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: Rawframe-Project/.github/.github/actions/docs-check@97b2dd6af3fda3b01c3f151b77f942bcfd5f54da # v0.0.80
+      - uses: Rawframe-Project/.github/.github/actions/docs-check@00f704173ae565f693f25f7c7fcdf646c75d0cc4 # v0.0.81
 
   zizmor:
-    uses: Rawframe-Project/.github/.github/workflows/zizmor.yml@97b2dd6af3fda3b01c3f151b77f942bcfd5f54da # v0.0.80
+    uses: Rawframe-Project/.github/.github/workflows/zizmor.yml@00f704173ae565f693f25f7c7fcdf646c75d0cc4 # v0.0.81
     permissions:
       contents: read
 
@@ -154,9 +154,9 @@ jobs:
           - { preset: linux-i686-gcc-14 }
           - { preset: linux-i686-clang-20 }
           - { preset: macos-clang, runner: macos-15 }
-          - { preset: windows-clang-cl, runner: windows-2025 }
-          - { preset: windows-arm64-clang-cl, runner: windows-11-arm }
-    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@97b2dd6af3fda3b01c3f151b77f942bcfd5f54da # v0.0.80
+          - { preset: windows-ninja, runner: windows-2025 }
+          - { preset: windows-ninja, runner: windows-11-arm }
+    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@00f704173ae565f693f25f7c7fcdf646c75d0cc4 # v0.0.81
     permissions:
       contents: read
     with:
@@ -170,6 +170,8 @@ jobs:
   # on every native platform. Each cell adds a Release build and about
   # twenty seconds of scenes, so they run on main and every night, never in
   # the pull request check.
+  # The two on Windows build through Visual Studio's generator, as users do;
+  # those of the build job take Ninja, since that generator calls no ccache.
   bench:
     if: github.event_name != 'pull_request'
     strategy:
@@ -182,7 +184,7 @@ jobs:
           - { preset: macos-clang-bench, runner: macos-15 }
           - { preset: windows-clang-cl-bench, runner: windows-2025 }
           - { preset: windows-arm64-clang-cl-bench, runner: windows-11-arm }
-    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@97b2dd6af3fda3b01c3f151b77f942bcfd5f54da # v0.0.80
+    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@00f704173ae565f693f25f7c7fcdf646c75d0cc4 # v0.0.81
     permissions:
       contents: read
     with:
@@ -611,7 +613,7 @@ jobs:
   prune-caches:
     needs: [build, bench, web, fuzz, fuzz-nightly, testbed]
     if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    uses: Rawframe-Project/.github/.github/workflows/cache-prune.yml@97b2dd6af3fda3b01c3f151b77f942bcfd5f54da # v0.0.80
+    uses: Rawframe-Project/.github/.github/workflows/cache-prune.yml@00f704173ae565f693f25f7c7fcdf646c75d0cc4 # v0.0.81
     permissions:
       actions: write
 

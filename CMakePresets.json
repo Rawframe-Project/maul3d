@@ -172,6 +172,22 @@
       }
     },
     {
+      "name": "windows-ninja",
+      "displayName": "The clang-cl on PATH through Ninja, Release, for the machine it runs on",
+      "inherits": "base",
+      "generator": "Ninja",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER": "clang-cl",
+        "CMAKE_CXX_COMPILER": "clang-cl"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
       "name": "windows",
       "hidden": true,
       "inherits": "base",
@@ -292,6 +308,10 @@
     {
       "name": "macos-clang",
       "configurePreset": "macos-clang"
+    },
+    {
+      "name": "windows-ninja",
+      "configurePreset": "windows-ninja"
     },
     {
       "name": "windows-clang-cl",
@@ -426,6 +446,11 @@
       "name": "macos-clang",
       "inherits": "base",
       "configurePreset": "macos-clang"
+    },
+    {
+      "name": "windows-ninja",
+      "inherits": "base",
+      "configurePreset": "windows-ninja"
     },
     {
       "name": "windows-clang-cl",
