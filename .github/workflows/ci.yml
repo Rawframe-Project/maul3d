@@ -11,7 +11,7 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    - cron: "37 4 * * *"
+    - cron: "52 17 * * *"
   workflow_dispatch:
 
 # A new push to a pull request cancels its running CI. On main a running
