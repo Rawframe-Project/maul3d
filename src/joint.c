@@ -661,6 +661,47 @@ static void UnlinkJoint(m3World* world, int32_t body, int32_t index)
     }
 }
 
+static void DropLoad(m3Joints* joints, int32_t j)
+{
+    const m3Vec3 zero = {0.0f, 0.0f, 0.0f};
+    joints->jointImpulse[j] = zero;
+    joints->jointPerpImpulse[j] = zero;
+    joints->jointLimitImpulse[j] = zero;
+    joints->jointAngularImpulse[j] = zero;
+    joints->jointSpringImpulse[j] = zero;
+}
+
+void m3DropIdleLoadsOf(m3World* world, int32_t body)
+{
+    m3Joints* joints = &world->joints;
+    for (int32_t j = joints->bodyJointHead[body]; j != -1;
+         j = joints->jointBodyA[j] == body ? joints->jointNextA[j] : joints->jointNextB[j])
+    {
+        if (world->bodies.types[joints->jointBodyA[j]] != (uint8_t)m3_dynamicBody &&
+            world->bodies.types[joints->jointBodyB[j]] != (uint8_t)m3_dynamicBody)
+        {
+            DropLoad(joints, j);
+        }
+    }
+}
+
+void m3RestartJointsOf(m3World* world, int32_t body)
+{
+    m3Joints* joints = &world->joints;
+    for (int32_t j = joints->bodyJointHead[body]; j != -1;
+         j = joints->jointBodyA[j] == body ? joints->jointNextA[j] : joints->jointNextB[j])
+    {
+        DropLoad(joints, j);
+        int32_t other =
+            joints->jointBodyA[j] == body ? joints->jointBodyB[j] : joints->jointBodyA[j];
+        if (world->bodies.types[other] == (uint8_t)m3_dynamicBody)
+        {
+            world->bodies.awake[other] = 1;
+            world->bodies.sleepTimes[other] = 0.0f;
+        }
+    }
+}
+
 void m3DestroyJointInternal(m3World* world, int32_t index)
 {
     int32_t bodyA = world->joints.jointBodyA[index];

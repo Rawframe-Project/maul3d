@@ -141,9 +141,9 @@ int32_t m3PrepareJoints(m3World* world, m3JointConstraint* joints, const m3Mat3*
     for (int32_t j = 0; j < world->joints.jointPool.maxIndex; ++j)
     {
         if (world->joints.jointPool.alive[j] == 0 ||
-            world->joints.jointType[j] == (uint8_t)m3_filterJoint)
+            world->joints.jointType[j] == (uint8_t)m3_filterJoint || m3JointRests(world, j))
         {
-            continue; // gone, or the filter joint, which has no rows
+            continue; // gone, resting, or the filter joint, which has no rows
         }
         if (!AwakeDynamic(world, world->joints.jointBodyA[j]) &&
             !AwakeDynamic(world, world->joints.jointBodyB[j]))

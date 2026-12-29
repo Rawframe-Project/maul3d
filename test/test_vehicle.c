@@ -741,33 +741,28 @@ static void TestAWheelInTheAirDoesNotPull(void)
     CHECK(fabsf(after[0] - after[1]) < 1.0e-3f, "a car that lands at speed is not braked by it");
 }
 
-// A car that leans itself upright is disabled while it lies on its side. It goes on
-// turning, and may not turn faster than a snapshot holds.
-static void TestADisabledLeaningCarIsSavable(void)
+// A car on a wide crate is disabled at full throttle. It does not drive, and its wheels do
+// not push the crate.
+static void TestADisabledCarRests(void)
 {
-    static uint8_t saved[1 << 20];
     m3World* world = PlaneWorld();
     m3BodyDef bd = m3DefaultBodyDef();
     bd.type = m3_dynamicBody;
-    bd.position.y = 2.0;
-    bd.rotation = (m3Quat){0.7071068f, 0.0f, 0.0f, 0.7071068f};
-    bd.enable = false;
-    m3BodyId chassis = NewBody(world, &bd);
+    bd.position.y = 0.5;
+    m3BodyId crate = NewBody(world, &bd);
     m3ShapeDef sd = m3DefaultShapeDef();
-    NewBoxShape(world, chassis, &sd, (m3Vec3){1.0f, 0.25f, 0.5f});
-    m3VehicleDef vd = m3DefaultVehicleDef();
-    vd.chassisId = chassis;
-    vd.wheelCount = 2;
-    vd.wheels[0].anchor = (m3Vec3){-0.8f, -0.25f, 0.0f};
-    vd.wheels[1].anchor = (m3Vec3){0.8f, -0.25f, 0.0f};
-    vd.leanStabilization = 1.0e4f;
-    NewVehicle(world, &vd);
-    for (int32_t i = 0; i < 60; ++i)
+    NewBoxShape(world, crate, &sd, (m3Vec3){2.0f, 0.5f, 2.0f});
+    m3BodyId chassis;
+    m3VehicleId car = MakeCar(world, (m3Pos3){0.0, 1.6, 0.0}, &chassis);
+    m3Vehicle_SetCommands(world, car, 1.0f, 0.0f, 0.0f);
+    m3Body_Enable(world, chassis, false);
+    for (int32_t i = 0; i < 30; ++i)
     {
         (void)m3World_Step(world, 1.0f / 60.0f, 4);
     }
-    int64_t size = Snapshot(world, saved, (int64_t)sizeof(saved));
-    CHECK(size > 0 && Restore(world, saved, size), "a disabled car that leans can be saved");
+    m3Vec3 v = m3Body_GetLinearVelocity(world, chassis);
+    CHECK(m3Length3(v) == 0.0f, "a disabled car gets no speed");
+    CHECK(fabs(m3Body_GetPosition(world, crate).x) < 1.0e-3, "and does not push what is under it");
     m3DestroyWorld(world);
 }
 
@@ -781,7 +776,7 @@ int main(void)
     TestVoxelDeckAndSeam();
     TestRampClimbAndWall();
     TestCarveUnderParkedCar();
-    TestADisabledLeaningCarIsSavable();
+    TestADisabledCarRests();
     TestHeightfieldDrive();
     TestFerryRideAndChurn();
     TestDriveOnFragment();

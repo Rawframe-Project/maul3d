@@ -69,7 +69,9 @@ spacing are not read, and `bendCompliance` and `pressure` must be 0.
   particle's current position in the body's frame. The particle then
   moves with the body, and the pull of the rest of the soft body acts
   on a dynamic body at that point, so cloth hung from a swinging beam
-  slows the beam. If the body is destroyed, the anchor lets go.
+  slows the beam. If the body is destroyed, the anchor lets go. While it
+  is only disabled, the anchor holds: the cloth hangs from where the
+  body is, though a joint would let go.
 - `m3SoftBody_AnchorToSoftBody` joins a particle of one soft body to a
   particle of another. It lets go when either soft body is destroyed.
 

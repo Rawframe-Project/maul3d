@@ -144,7 +144,7 @@ static void CoupleAll(const m3World* world, int32_t* parent, uint8_t* forced, bo
         ASSERT_LIVE_BODY(world, bodyA);
         ASSERT_LIVE_BODY(world, bodyB);
         M3_ASSERT(bodyA != bodyB);
-        if (!stirring || Stirs(world, bodyA) || Stirs(world, bodyB))
+        if (!m3JointRests(world, j) && (!stirring || Stirs(world, bodyA) || Stirs(world, bodyB)))
         {
             IslandCouple(world, parent, forced, bodyA, bodyB);
         }

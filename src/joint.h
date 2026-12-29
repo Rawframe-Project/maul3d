@@ -176,6 +176,14 @@ m3Result m3CreateJointFromDef(m3World* world, const m3JointDef* def, m3JointId* 
 
 int32_t m3CreateJointInternal(m3World* world, const m3JointDef* def, int32_t bodyA, int32_t bodyB);
 
+// Lets the joints of a body that is enabled or disabled begin anew: from no stored impulse,
+// and with the bodies at their other ends awake.
+void m3RestartJointsOf(m3World* world, int32_t body);
+
+// Drops the stored impulse of the joints of a body that have no dynamic one at either end:
+// they push nothing, so they must not break by what they last bore.
+void m3DropIdleLoadsOf(m3World* world, int32_t body);
+
 void m3DestroyJointInternal(m3World* world, int32_t index);
 
 #endif // MAUL3D_SRC_JOINT_H
