@@ -559,7 +559,7 @@ void m3RestoreDrop(m3World* world, m3RestoreStage* stage)
 // need no memory.
 M3_NODISCARD static bool StageArray(m3Heap* heap, void** out, int32_t count, int32_t elementSize)
 {
-    *out = count > 0 ? m3AllocZeroed(heap, count * elementSize) : NULL;
+    *out = count > 0 ? m3AllocArray(heap, count, elementSize) : NULL;
     return count <= 0 || *out != NULL;
 }
 

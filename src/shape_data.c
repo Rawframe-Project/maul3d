@@ -165,7 +165,7 @@ bool m3HeightFieldDataAlloc(m3Heap* heap, m3HeightFieldData* hf)
     {
         return hf->nx == 0 && hf->nz == 0; // an empty slot is legal
     }
-    hf->heights = (float*)m3AllocZeroed(heap, hf->nx * hf->nz * (int32_t)sizeof(float));
+    hf->heights = (float*)m3AllocArray(heap, (int64_t)hf->nx * hf->nz, (int64_t)sizeof(float));
     hf->cellMaterials = (uint8_t*)m3AllocZeroed(heap, m3HeightFieldCellCount(hf));
     if (hf->heights == NULL || hf->cellMaterials == NULL)
     {
