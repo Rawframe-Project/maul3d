@@ -162,7 +162,7 @@ static void FastRange(int32_t begin, int32_t end, void* context)
             task->marks[i] |= m3_markFast;
         }
         task->marks[i] |= reach > M3_AABB_MARGIN ? m3_markMoved : 0;
-        if (task->bullets && world->bodies.bulletFlags[i] == 0 &&
+        if (task->bullets && !m3IsBullet(world, i) &&
             StraysNear(world, i, task->com0[i], way, turn, &task->ways))
         {
             task->marks[i] |= m3_markStray;
@@ -177,10 +177,10 @@ enum
     SEVERAL = -2,
 };
 
-M3_NODISCARD static bool IsAwakeBullet(const m3Bodies* bodies, int32_t body)
+M3_NODISCARD static bool IsAwakeBullet(const m3World* world, int32_t body)
 {
-    return bodies->bulletFlags[body] != 0 && bodies->bodyPool.alive[body] != 0 &&
-           bodies->awake[body] != 0 && bodies->types[body] == (uint8_t)m3_dynamicBody;
+    return m3IsBullet(world, body) && world->bodies.bodyPool.alive[body] != 0 &&
+           world->bodies.awake[body] != 0;
 }
 
 // Whether something ties a body to another: a joint, but for one that only keeps
@@ -209,7 +209,7 @@ M3_NODISCARD static bool IsTied(const m3World* world, int32_t body)
 // Notes for a bullet that it touches a body.
 static void NoteTouch(const m3World* world, m3BulletHit* hits, int32_t bullet, int32_t body)
 {
-    if (world->bodies.bulletFlags[bullet] != 0)
+    if (m3IsBullet(world, bullet))
     {
         int32_t before = hits[bullet].touches;
         hits[bullet].touches = before == NO_BODY || before == body ? body : SEVERAL;
@@ -240,7 +240,7 @@ M3_NODISCARD static bool MarkFreeBullets(const m3World* world, const m3ContactPl
     bool any = false;
     for (int32_t i = 0; i < count; ++i)
     {
-        if (IsAwakeBullet(bodies, i) && hits[i].touches != SEVERAL &&
+        if (IsAwakeBullet(world, i) && hits[i].touches != SEVERAL &&
             (hits[i].touches == NO_BODY || !m3Stands(world, hits[i].touches)) &&
             (soft[i] & M3_SOFT_TOUCHED) == 0 && !IsTied(world, i))
         {

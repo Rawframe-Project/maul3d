@@ -320,7 +320,7 @@ typedef struct PrepareTask
 static void HoldBullet(const m3World* world, m3ContactConstraint* c, int32_t pair, float h)
 {
     const m3Bodies* bodies = &world->bodies;
-    if ((bodies->bulletFlags[c->bodyA] == 0 && bodies->bulletFlags[c->bodyB] == 0) ||
+    if ((!m3IsBullet(world, c->bodyA) && !m3IsBullet(world, c->bodyB)) ||
         bodies->types[c->bodyA] == (uint8_t)m3_staticBody ||
         bodies->types[c->bodyB] == (uint8_t)m3_staticBody)
     {

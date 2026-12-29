@@ -289,6 +289,29 @@ static void TestABulletStaysInFront(bool flies)
     m3DestroyWorld(world);
 }
 
+// The flag means nothing on a wall: it stops a fast ball all the same, bullet or not.
+static void TestAWallWithTheFlagIsAWall(void)
+{
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        m3WorldDef def = m3DefaultWorldDef();
+        def.gravity = (m3Vec3){0.0f, 0.0f, 0.0f};
+        m3World* world = NewWorld(&def);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        m3BodyId wall = Body(world, m3_staticBody, (m3Vec3){0.0f, 0.0f, 0.0f});
+        NewBoxShape(world, wall, &sd, (m3Vec3){0.02f, 2.0f, 2.0f});
+        m3Body_EnableBullet(world, wall, true);
+        m3BodyId ball = Body(world, m3_dynamicBody, (m3Vec3){-0.8f, 0.0f, 0.0f});
+        const m3Sphere sphere = {{0.0f, 0.0f, 0.0f}, 0.05f};
+        NewSphereShape(world, ball, &sd, &sphere);
+        m3Body_EnableBullet(world, ball, i == 1);
+        m3Body_SetLinearVelocity(world, ball, (m3Vec3){100.0f, 0.0f, 0.0f});
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        CHECK(m3Body_GetPosition(world, ball).x < 0.0, "a wall with the flag stops a ball");
+        m3DestroyWorld(world);
+    }
+}
+
 int main(void)
 {
     for (size_t i = 0; i < sizeof(s_rows) / sizeof(s_rows[0]); ++i)
@@ -300,6 +323,7 @@ int main(void)
     TestAHeldBodyIsMetWhereItEnds();
     TestABulletStaysInFront(false);
     TestABulletStaysInFront(true);
+    TestAWallWithTheFlagIsAWall();
     if (s_failures == 0)
     {
         printf("test_bullets: all checks passed\n");

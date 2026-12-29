@@ -1298,6 +1298,14 @@ static inline void m3RestartStillness(m3World* world, int32_t body)
     memset(&world->bodies.stillPose[body], 0xFF, sizeof(m3Transform));
 }
 
+// Whether a body is a bullet. The flag says so of a dynamic body only: a wall or a platform
+// that has it is what it would be without.
+M3_NODISCARD static inline bool m3IsBullet(const m3World* world, int32_t body)
+{
+    return world->bodies.bulletFlags[body] != 0 &&
+           world->bodies.types[body] == (uint8_t)m3_dynamicBody;
+}
+
 // Whether the body in slot index is a live character's own. A character
 // owns its body and the capsule on it: they go with the character, and no
 // call may destroy, retype, reshape or add to them on their own.
