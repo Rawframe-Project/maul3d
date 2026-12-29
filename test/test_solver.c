@@ -1493,6 +1493,82 @@ static void TestNothingRollsByItself(void)
     }
 }
 
+// How deep the lower end of a long rod is below the middle of a wall of 2 cm after one step.
+// The rod lies nearly flat over the wall and turns fast, so its sweep nears by small steps.
+static float EndBelow(float halfLength, float wall, float slope, float speed, m3Vec3 spin)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    def.gravity = (m3Vec3){0.0f, 0.0f, 0.0f};
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    sd.density = 1000.0f;
+    NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){wall, 0.01f, wall});
+    bd.type = m3_dynamicBody;
+    bd.enableFastRotation = true;
+    bd.linearVelocity.y = -speed;
+    bd.angularVelocity = spin;
+    bd.rotation = (m3Quat){0.0f, 0.0f, sinf(0.5f * slope), cosf(0.5f * slope)};
+    bd.position.y = 0.03 + (double)(halfLength * sinf(slope));
+    m3BodyId rod = NewBody(world, &bd);
+    NewBoxShape(world, rod, &sd, (m3Vec3){halfLength, 0.01f, 0.01f});
+    (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    m3Vec3 half = m3RotateVec3(m3Body_GetRotation(world, rod), (m3Vec3){halfLength, 0.0f, 0.0f});
+    float below = fabsf(half.y) - (float)m3Body_GetPosition(world, rod).y;
+    m3DestroyWorld(world);
+    return below;
+}
+
+static void TestATurningRodLandsOnTheWall(void)
+{
+    const m3Vec3 flat = {0.0f, 20.0f, 0.0f};
+    CHECK(EndBelow(0.5f, 60.0f, 0.032f, 8.0f, flat) < 0.01f, "one of 1 m stays above");
+    CHECK(EndBelow(0.5f, 60.0f, 0.032f, 32.0f, flat) < 0.01f, "at 32 m/s too");
+    CHECK(EndBelow(100.0f, 500.0f, 0.012f, 32.0f, (m3Vec3){6.0f, 120.0f, 0.0f}) < 0.01f,
+          "and one of 200 m that reels");
+}
+
+// A small ball and a small crate at 200 m/s come at a wall of 2 cm, from nearly along it to
+// straight on. The flatter the angle, the longer the way on which the wall is near.
+static void TestAThinWallStopsAtEveryAngle(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    def.gravity = (m3Vec3){0.0f, 0.0f, 0.0f};
+    m3World* world = NewWorld(&def);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3BodyDef bd = m3DefaultBodyDef();
+    NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){100.0f, 0.01f, 100.0f});
+    const m3Sphere ball = {{0.0f, 0.0f, 0.0f}, 0.01f};
+    bd.type = m3_dynamicBody;
+    int32_t past = 0;
+    const float degrees[8] = {1.0f, 2.0f, 4.0f, 6.0f, 10.0f, 20.0f, 45.0f, 90.0f};
+    for (int32_t i = 0; i < 64; ++i)
+    {
+        float angle = degrees[i % 8] * 3.14159265f / 180.0f;
+        bd.linearVelocity = (m3Vec3){200.0f * cosf(angle), -200.0f * sinf(angle), 0.0f};
+        // The first step ends before the wall, in it or past it.
+        double way = (double)(200.0f * sinf(angle)) / 60.0;
+        bd.position = (m3Pos3){-50.0, 0.05 + way * (double)(i / 16) / 4.0, 0.0};
+        m3BodyId body = NewBody(world, &bd);
+        if (i / 8 % 2 == 0)
+        {
+            NewSphereShape(world, body, &sd, &ball);
+        }
+        else
+        {
+            NewBoxShape(world, body, &sd, (m3Vec3){0.02f, 0.01f, 0.01f});
+        }
+        for (int32_t step = 0; step < 4; ++step)
+        {
+            (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        }
+        past += m3Body_GetPosition(world, body).y < 0.0 ? 1 : 0;
+        (void)m3DestroyBody(world, body);
+    }
+    CHECK(past == 0, "none passes a thin wall at any angle");
+    m3DestroyWorld(world);
+}
+
 int main(void)
 {
     TestNothingRollsByItself();
@@ -1527,6 +1603,8 @@ int main(void)
     TestBulletStopsAtMeshWall();
     TestBoxOnRoofRidge();
     TestHeightFieldBowl();
+    TestATurningRodLandsOnTheWall();
+    TestAThinWallStopsAtEveryAngle();
     if (s_failures == 0)
     {
         printf("test_solver: all checks passed\n");

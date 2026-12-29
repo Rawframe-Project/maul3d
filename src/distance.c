@@ -375,16 +375,31 @@ float m3SweepAngularRateBound(const m3Sweep* sweep)
     return 4.0f * s / (1.0f + c);
 }
 
-// How far any core point of the proxy lies from the body's center of
-// mass.
-static float Reach(const m3DistanceProxy* proxy, m3Vec3 localCenter)
+// How fast the turn of a sweep takes a core point along: the axis, which stays the same all
+// the way, times the most that any point goes in a unit of sweep time. Along a direction n
+// no point goes faster than the length of its cross product with n: a rod that spins flat
+// over the ground does not come nearer to it by that.
+static m3Vec3 TurnOf(const m3Sweep* sweep, const m3DistanceProxy* proxy)
 {
-    float reach = 0.0f;
+    m3Quat a = sweep->q1;
+    m3Quat b = sweep->q2;
+    m3Quat back = {-a.x, -a.y, -a.z, a.w};
+    m3Quat own = m3MulQuat(back, b);  // the turn in the body's frame
+    m3Quat turn = m3MulQuat(b, back); // and in the world's
+    m3Vec3 axis = {own.x, own.y, own.z};
+    float sine = m3Length3(axis);
+    if (sine == 0.0f)
+    {
+        return (m3Vec3){0.0f, 0.0f, 0.0f};
+    }
+    float most = 0.0f;
     for (int32_t i = 0; i < proxy->count; ++i)
     {
-        reach = m3MaxF(reach, m3Length3(m3Sub3(proxy->points[i], localCenter)));
+        m3Vec3 arm = m3Sub3(proxy->points[i], sweep->localCenter);
+        most = m3MaxF(most, m3Length3(m3Cross3(axis, arm)));
     }
-    return reach;
+    float scale = m3SweepAngularRateBound(sweep) * most / (sine * sine);
+    return m3MulSV3(scale, (m3Vec3){turn.x, turn.y, turn.z});
 }
 
 // A sweep's frame for one time of impact. A sweep whose two rotations
@@ -446,6 +461,10 @@ static m3DistanceOutput DistanceAt(const m3TOIInput* input, const m3Sweep* sweep
     return out;
 }
 
+// How often a sweep looks before it gives up. Two or three times are enough for one that does
+// not turn. One that turns fast and comes near slowly goes by small steps.
+#define LOOKS 512
+
 m3TOIOutput m3TimeOfImpact(const m3TOIInput* input)
 {
     m3TOIOutput output;
@@ -469,15 +488,13 @@ m3TOIOutput m3TimeOfImpact(const m3TOIInput* input)
     float target = m3MaxF(linearSlop, input->proxyA.radius + input->proxyB.radius - linearSlop);
     float tolerance = 0.25f * linearSlop;
     m3Vec3 velocity = m3Sub3(m3Sub3(sweepB.c2, sweepB.c1), m3Sub3(sweepA.c2, sweepA.c1));
-    // A rate of exactly zero contributes +0 whatever the reach, so the
-    // reach is measured only for a sweep that turns.
-    float rateA = m3SweepAngularRateBound(&sweepA);
-    float rateB = m3SweepAngularRateBound(&sweepB);
-    float spin = (rateA != 0.0f ? rateA * Reach(&input->proxyA, sweepA.localCenter) : 0.0f) +
-                 (rateB != 0.0f ? rateB * Reach(&input->proxyB, sweepB.localCenter) : 0.0f);
     SweepFrame frames[2] = {MakeSweepFrame(&sweepA), MakeSweepFrame(&sweepB)};
+    const m3Vec3 none = {0.0f, 0.0f, 0.0f};
+    const bool turns = !frames[0].still || !frames[1].still;
+    m3Vec3 turnA = frames[0].still ? none : TurnOf(&sweepA, &input->proxyA);
+    m3Vec3 turnB = frames[1].still ? none : TurnOf(&sweepB, &input->proxyB);
     float t = 0.0f;
-    for (int32_t iteration = 0; iteration < 64; ++iteration)
+    for (int32_t iteration = 0; iteration < LOOKS; ++iteration)
     {
         m3DistanceOutput d = DistanceAt(input, &sweepA, &sweepB, frames, t);
         if (d.distance < target + tolerance)
@@ -487,6 +504,9 @@ m3TOIOutput m3TimeOfImpact(const m3TOIInput* input)
             output.normal = d.normal;
             return output;
         }
+        float spin =
+            turns ? m3Length3(m3Cross3(turnA, d.normal)) + m3Length3(m3Cross3(turnB, d.normal))
+                  : 0.0f;
         float bound = spin - m3Dot3(velocity, d.normal);
         if (!(bound > 0.0f))
         {
