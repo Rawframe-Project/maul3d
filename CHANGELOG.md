@@ -7,6 +7,53 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.16.1](https://github.com/Rawframe-Project/maul3d/compare/v1.16.0...v1.16.1) (2026-12-29)
+
+A patch for games with rollback. A restored world now keeps the same pairs of sleeping
+bodies as the one that ran on, and a world no longer writes a snapshot that it refuses
+itself. The API stays, and a step costs what it did, with many joints up to 0.1 % more.
+
+**Update all players of a session together.** 1.16.1 refuses the snapshots of 1.16.0 with
+`m3_errorVersion`, and a replay container of 1.16.0 at the snapshot it holds. A game that
+keeps snapshots as saves meets that too: build the world anew from what the game itself
+knows, as for a new minor version, and save again.
+
+**A bare journal tape of 1.16.0 is still taken, and can end otherwise without a sign**, since
+a tape does not say which solver wrote it. Record tapes that you compare by hash anew.
+
+### Fixed
+
+- **A body that was moved with `m3Body_SetTransform` and put to sleep again before the next
+  step kept the contacts of the place it had left**, so a restored world parted from the one
+  that ran on. That happened in any world, also with room for all pairs. Three rarer ways to
+  the same fault are gone too: a static sphere or capsule that gets another size beside a
+  sleeping body, a step of half a second or more in which a body wakes and falls asleep
+  again, and a sleeping pair that found no room in `pairCapacity`.
+  ([#717](https://github.com/Rawframe-Project/maul3d/pull/717))
+- **A world could write a snapshot that `m3World_Restore` refuses** with `m3_errorFormat`,
+  when a body came past `M3_SPEED_LIMIT`: a disabled one that a joint or
+  `leanStabilization` went on pushing, or any body as fast as it may be, by rounding.
+  ([#718](https://github.com/Rawframe-Project/maul3d/pull/718))
+- **A fast body with a locked axis could leave a slope with many times its speed**, since the
+  sweep that lifts it off a face turned the speed on the locked axis into the free ones.
+  ([#718](https://github.com/Rawframe-Project/maul3d/pull/718))
+- `m3Counters.pairsDropped` counts a pair that finds no room once in every step, in a
+  restored world as in the one that ran on. It counted some of them twice.
+  ([#717](https://github.com/Rawframe-Project/maul3d/pull/717))
+
+### Changed results
+
+- A body as fast as its cap can be one step of a float slower than before. That moves two of
+  the hashes that the tests pin, `M3_WARM_CONTACTS_HASH` and `M3_WARM_JOINTS_HASH`.
+  `M3_ROLLBACK_SNAPSHOT_HASH` moves as well, since a snapshot carries the solver revision.
+  ([#718](https://github.com/Rawframe-Project/maul3d/pull/718))
+- A static sphere or capsule that gets another size wakes a body whose shapes lie far from
+  its origin, and a parked car with a wheel over it, even where no pair changes.
+  ([#717](https://github.com/Rawframe-Project/maul3d/pull/717))
+- A world without room for its pairs searches around each sleeping body in every step until
+  `pairCapacity` is raised. `m3Counters.pairsDropped` tells whether yours is one.
+  ([#717](https://github.com/Rawframe-Project/maul3d/pull/717))
+
 ## [1.16.0](https://github.com/Rawframe-Project/maul3d/compare/v1.15.1...v1.16.0) (2026-12-27)
 
 Soft bodies cost much less. Jellies take about a third of the time they took in 1.15,
