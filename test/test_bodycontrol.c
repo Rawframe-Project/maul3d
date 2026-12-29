@@ -452,37 +452,71 @@ static void TestStaticTakesNoVelocity(void)
     m3DestroyWorld(world);
 }
 
-// A fast body is joined to a small one that is disabled, by an anchor beside its center. The
-// joint gives the disabled one more spin than a snapshot may hold, so the step holds it.
-static void TestAJointKeepsADisabledBodySavable(void)
+// A crate hangs asleep from another one in the air, which is disabled: the joint rests, so
+// the free crate falls as if there were none, the disabled one gets no speed, and the load
+// that the joint bore before does not break it. Enabled again, it holds the two together.
+static void TestJointsOfADisabledBodyRest(void)
 {
-    static uint8_t saved[1 << 20];
-    m3WorldDef def = m3DefaultWorldDef();
-    def.maximumLinearSpeed = M3_SPEED_LIMIT;
-    def.maximumAngularSpeed = M3_SPEED_LIMIT;
-    m3World* world = NewWorld(&def);
-    m3BodyDef bd = m3DefaultBodyDef();
-    bd.type = m3_dynamicBody;
-    m3ShapeDef sd = m3DefaultShapeDef();
-    bd.enable = false;
-    m3BodyId small = NewBody(world, &bd);
-    NewBoxShape(world, small, &sd, (m3Vec3){0.1f, 0.1f, 0.1f});
-    bd.enable = true;
-    bd.linearVelocity.y = 0.9f * M3_SPEED_LIMIT;
-    bd.position.x = 2.0;
-    m3BodyId fast = NewBody(world, &bd);
-    NewBoxShape(world, fast, &sd, (m3Vec3){1.0f, 1.0f, 1.0f});
+    m3World* world = PlaneWorld();
+    m3BodyId crates[3]; // the one to disable, the one that hangs, and one with no joint
+    for (int32_t i = 0; i < 3; ++i)
+    {
+        crates[i] = Crate(world, (m3Pos3){i == 2 ? 9.0 : 0.0, i == 0 ? 60.0 : 58.0, 0.0});
+    }
+    m3Body_SetGravityScale(world, crates[0], 0.0f);
     m3SphericalJointDef jd = m3DefaultSphericalJointDef();
-    jd.bodyIdA = small;
-    jd.bodyIdB = fast;
-    jd.localAnchorA.x = 0.1f;
-    jd.localAnchorB.x = -1.9f;
-    NewJoint(world, &jd);
-    CHECK(m3World_Step(world, 1.0f / 60.0f, 4) == m3_success, "a pair with a disabled end steps");
-    m3Vec3 spin = m3Body_GetAngularVelocity(world, small);
-    CHECK(m3Length3(spin) > 0.9f * M3_SPEED_LIMIT, "the disabled one is turned as fast as it can");
-    int64_t size = Snapshot(world, saved, (int64_t)sizeof(saved));
-    CHECK(size > 0 && Restore(world, saved, size), "and the world restores what it saved");
+    jd.bodyIdA = crates[0];
+    jd.bodyIdB = crates[1];
+    jd.localAnchorA.y = -1.0f;
+    jd.localAnchorB.y = 1.0f;
+    m3JointId joint = NewJoint(world, &jd);
+    (void)m3World_Step(world, 1.0f / 60.0f, 4); // the joint bears the lower one now
+    m3Joint_SetBreakLimits(world, joint, 1.0f, 1.0f);
+    m3Body_SetAwake(world, crates[0], false);
+    m3Body_SetAwake(world, crates[1], false);
+    m3Pos3 below = m3Body_GetPosition(world, crates[1]);
+    m3Body_SetTransform(world, crates[2], (m3Pos3){9.0, below.y, 0.0},
+                        (m3Quat){0.0f, 0.0f, 0.0f, 1.0f});
+    m3Body_SetLinearVelocity(world, crates[2], (m3Vec3){0.0f, 0.0f, 0.0f});
+    m3Body_Enable(world, crates[0], false);
+    for (int32_t i = 0; i < 60; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    }
+    CHECK(m3Body_GetPosition(world, crates[1]).y == m3Body_GetPosition(world, crates[2]).y,
+          "the crate on a joint falls like the free one");
+    m3Vec3 v = m3Body_GetLinearVelocity(world, crates[0]);
+    CHECK(m3Length3(v) == 0.0f, "the disabled one gets no speed");
+    CHECK(m3Joint_IsValid(world, joint), "and the joint does not break");
+    m3Joint_SetBreakLimits(world, joint, 0.0f, 0.0f);
+    m3Body_SetTransform(world, crates[1], (m3Pos3){0.0, 58.0, 0.0},
+                        (m3Quat){0.0f, 0.0f, 0.0f, 1.0f});
+    m3Body_Enable(world, crates[0], true);
+    (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    v = m3Body_GetLinearVelocity(world, crates[0]);
+    CHECK(v.y < -1.0f, "enabled again, the joint pulls");
+    m3DestroyWorld(world);
+}
+
+// A crate hangs from the ceiling until it is made static. The joint holds nothing from then
+// on, so a limit below the crate's weight does not break it.
+static void TestAJointOfTwoStaticBodiesBearsNothing(void)
+{
+    m3World* world = PlaneWorld();
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.position.y = 60.0;
+    m3BodyId crate = Crate(world, (m3Pos3){0.0, 58.0, 0.0});
+    m3SphericalJointDef jd = m3DefaultSphericalJointDef();
+    jd.bodyIdA = NewBody(world, &bd);
+    jd.bodyIdB = crate;
+    jd.localAnchorA.y = -1.0f;
+    jd.localAnchorB.y = 1.0f;
+    m3JointId joint = NewJoint(world, &jd);
+    (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    CHECK(m3Body_SetType(world, crate, m3_staticBody) == m3_success, "the crate becomes static");
+    m3Joint_SetBreakLimits(world, joint, 1.0f, 1.0f);
+    (void)m3World_Step(world, 1.0f / 60.0f, 4);
+    CHECK(m3Joint_IsValid(world, joint), "the joint does not break by its last load");
     m3DestroyWorld(world);
 }
 
@@ -535,7 +569,8 @@ int main(void)
     TestDefsCarrySettings();
     TestAwakeCountSkipsDisabled();
     TestStaticTakesNoVelocity();
-    TestAJointKeepsADisabledBodySavable();
+    TestJointsOfADisabledBodyRest();
+    TestAJointOfTwoStaticBodiesBearsNothing();
     TestTheSweepLeavesALockedAxis();
     if (s_failures == 0)
     {

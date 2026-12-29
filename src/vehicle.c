@@ -310,7 +310,7 @@ void m3VehicleApplySuspension(m3World* world, float dt)
         if (chassis < 0 || world->bodies.bodyPool.alive[chassis] == 0 ||
             world->bodies.bodyPool.generations[chassis] != world->vehicles.vehChassisGen[slot] ||
             world->bodies.types[chassis] != (uint8_t)m3_dynamicBody ||
-            world->bodies.awake[chassis] == 0)
+            world->bodies.awake[chassis] == 0 || world->bodies.bodyEnabled[chassis] == 0)
         {
             continue;
         }
@@ -724,7 +724,7 @@ void m3VehicleApplySuspension(m3World* world, float dt)
             }
             hubDrop /= (float)world->vehicles.vehWheelCount[slot];
             m3Vec3 side = m3RotateVec3(xf->q, (m3Vec3){0.0f, 0.0f, 1.0f});
-            // Held here, since the solver holds no chassis that is disabled.
+            // Held like every push the step lands on a body.
             m3Vec3 spin = m3Add3(world->bodies.angularVelocities[chassis], m3MulSV3(drr, fwd));
             m3Vec3 speed =
                 m3Add3(world->bodies.linearVelocities[chassis], m3MulSV3(drr * hubDrop, side));

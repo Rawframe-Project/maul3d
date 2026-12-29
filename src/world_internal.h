@@ -1320,4 +1320,12 @@ static inline const m3HullData* m3ShapeHull(const m3World* world, int32_t shape)
     return world->hulls.hullData[world->shapes.shapeHullIndex[shape]];
 }
 
+// Whether a joint rests: one of its bodies is disabled, so it neither pushes nor couples
+// the two, nor breaks.
+M3_NODISCARD static inline bool m3JointRests(const m3World* world, int32_t joint)
+{
+    return world->bodies.bodyEnabled[world->joints.jointBodyA[joint]] == 0 ||
+           world->bodies.bodyEnabled[world->joints.jointBodyB[joint]] == 0;
+}
+
 #endif // MAUL3D_SRC_WORLD_INTERNAL_H

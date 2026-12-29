@@ -6,6 +6,11 @@ create; a def of another type is refused. Anchors and axes are given in
 each body's frame. By default the two bodies of a joint do not collide
 with each other; `enableConnectedCollision` lets them.
 
+A joint rests while one of its bodies is disabled with `m3Body_Enable`: it
+neither pushes nor breaks, and what hung on it falls. Once both bodies are
+enabled it works again, from no stored impulse. A joint with no dynamic body
+at either end has nothing to hold either, and lets its load go.
+
 ## A door on a hinge
 
 ```c

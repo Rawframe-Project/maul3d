@@ -342,6 +342,7 @@ void m3SetTypeInternal(m3World* world, int32_t index, uint8_t type)
     if (type != (uint8_t)m3_dynamicBody)
     {
         m3DropForcesInternal(world, index); // only a dynamic body takes one
+        m3DropIdleLoadsOf(world, index);
     }
     for (int32_t s = world->bodies.bodyShapeHead[index]; s != -1; s = world->shapes.shapeNext[s])
     {
@@ -385,6 +386,7 @@ void m3SetEnabledInternal(m3World* world, int32_t index, int enabled)
     BodyRegion(world, index, lo, hi);
     m3WakeRegionAabb(world, lo, hi);
     WakeAroundStatic(world, index);
+    m3RestartJointsOf(world, index);
     if (want)
     {
         world->bodies.awake[index] = 1;

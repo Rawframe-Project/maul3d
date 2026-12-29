@@ -589,7 +589,10 @@ extern "C"
     /// A disabled body vanishes from simulation AND queries without
     /// being destroyed, and drops a pending force and torque; enabling
     /// wakes its neighborhood, and enabling or disabling a static body
-    /// wakes every sleeping body its shapes overlap. Journaled.
+    /// wakes every sleeping body its shapes overlap. The joints of a
+    /// disabled body rest: they neither push nor break until both their
+    /// bodies are enabled, and then start from no stored impulse. A
+    /// vehicle on it rests as well. Journaled.
     /// A stale or null id, a refused value, or a call from host code the
     /// world is running changes nothing, is not journaled and counts one
     /// misuse.
