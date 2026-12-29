@@ -452,6 +452,79 @@ static void TestStaticTakesNoVelocity(void)
     m3DestroyWorld(world);
 }
 
+// A fast body is joined to a small one that is disabled, by an anchor beside its center. The
+// joint gives the disabled one more spin than a snapshot may hold, so the step holds it.
+static void TestAJointKeepsADisabledBodySavable(void)
+{
+    static uint8_t saved[1 << 20];
+    m3WorldDef def = m3DefaultWorldDef();
+    def.maximumLinearSpeed = M3_SPEED_LIMIT;
+    def.maximumAngularSpeed = M3_SPEED_LIMIT;
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.type = m3_dynamicBody;
+    m3ShapeDef sd = m3DefaultShapeDef();
+    bd.enable = false;
+    m3BodyId small = NewBody(world, &bd);
+    NewBoxShape(world, small, &sd, (m3Vec3){0.1f, 0.1f, 0.1f});
+    bd.enable = true;
+    bd.linearVelocity.y = 0.9f * M3_SPEED_LIMIT;
+    bd.position.x = 2.0;
+    m3BodyId fast = NewBody(world, &bd);
+    NewBoxShape(world, fast, &sd, (m3Vec3){1.0f, 1.0f, 1.0f});
+    m3SphericalJointDef jd = m3DefaultSphericalJointDef();
+    jd.bodyIdA = small;
+    jd.bodyIdB = fast;
+    jd.localAnchorA.x = 0.1f;
+    jd.localAnchorB.x = -1.9f;
+    NewJoint(world, &jd);
+    CHECK(m3World_Step(world, 1.0f / 60.0f, 4) == m3_success, "a pair with a disabled end steps");
+    m3Vec3 spin = m3Body_GetAngularVelocity(world, small);
+    CHECK(m3Length3(spin) > 0.9f * M3_SPEED_LIMIT, "the disabled one is turned as fast as it can");
+    int64_t size = Snapshot(world, saved, (int64_t)sizeof(saved));
+    CHECK(size > 0 && Restore(world, saved, size), "and the world restores what it saved");
+    m3DestroyWorld(world);
+}
+
+// A ball that may not move up or down flies at a slope, and a heavy one comes down on it. The
+// sweep that lifts it off the slope counts only the speed it may have, and gives it no more.
+static void TestTheSweepLeavesALockedAxis(void)
+{
+    static uint8_t saved[1 << 20];
+    const float tilt = 0.121f;
+    const m3Sphere sphere = {{0.0f, 0.0f, 0.0f}, 0.2f};
+    m3WorldDef def = m3DefaultWorldDef();
+    def.maximumLinearSpeed = M3_SPEED_LIMIT;
+    m3World* world = NewWorld(&def);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.rotation = (m3Quat){0.0f, 0.0f, sinf(0.5f * tilt), cosf(0.5f * tilt)};
+    NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){20.0f, 0.073f, 20.0f});
+    bd = m3DefaultBodyDef();
+    bd.type = m3_dynamicBody;
+    bd.position.y = (double)((0.2f + 0.073f) / cosf(tilt) + 0.004f);
+    bd.linearVelocity.x = 38072.8f;
+    bd.motionLocks.linearY = true;
+    m3BodyId ball = NewBody(world, &bd);
+    NewSphereShape(world, ball, &sd, &sphere);
+    bd.motionLocks.linearY = false;
+    bd.position.x = -0.055;
+    bd.position.y += 0.41;
+    bd.linearVelocity.y = -43858.0f;
+    sd.density = 168800.0f;
+    NewSphereShape(world, NewBody(world, &bd), &sd, &sphere);
+    float fastest = 0.0f;
+    for (int32_t i = 0; i < 3; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 60.0f, 4);
+        fastest = fmaxf(fastest, fabsf(m3Body_GetLinearVelocity(world, ball).x));
+        int64_t size = Snapshot(world, saved, (int64_t)sizeof(saved));
+        CHECK(size > 0 && Restore(world, saved, size), "a ball swept off a slope can be saved");
+    }
+    CHECK(fastest < 60000.0f, "it gets no speed from the axis it may not move on");
+    m3DestroyWorld(world);
+}
+
 int main(void)
 {
     TestTeleportWakes();
@@ -462,6 +535,8 @@ int main(void)
     TestDefsCarrySettings();
     TestAwakeCountSkipsDisabled();
     TestStaticTakesNoVelocity();
+    TestAJointKeepsADisabledBodySavable();
+    TestTheSweepLeavesALockedAxis();
     if (s_failures == 0)
     {
         printf("test_bodycontrol: all green\n");

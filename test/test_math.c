@@ -103,12 +103,29 @@ static void TestQuaternions(void)
     CHECK(fixedq.w == 1.0f, "degenerate quat normalizes to identity");
 }
 
+// A speed near an axis is scaled down to the cap, and no component rounds past it.
+static void TestCappedSpeedStaysWithin(void)
+{
+    const float cap = 1.0e5f;
+    int32_t past = 0;
+    for (int32_t i = 1; i <= 1000; ++i)
+    {
+        float over = 1.0f + 0.001f * (float)i;
+        m3Vec3 x = m3CapSpeed((m3Vec3){cap * over, 0.5f, 0.0f}, cap);
+        m3Vec3 z = m3CapSpeed((m3Vec3){0.0f, 0.5f, -1.0e18f * over * cap}, cap);
+        past += x.x > cap || z.z < -cap ? 1 : 0;
+        CHECK(x.x > 0.9999f * cap && z.z < -0.9999f * cap, "it is as fast as the cap lets it");
+    }
+    CHECK(past == 0, "no component is past the cap");
+}
+
 int main(void)
 {
     TestScalarOps();
     TestVectors();
     TestTrig();
     TestQuaternions();
+    TestCappedSpeedStaysWithin();
     if (s_failures == 0)
     {
         printf("test_math: all checks passed\n");
