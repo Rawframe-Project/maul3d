@@ -11,7 +11,7 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    - cron: "37 4 * * *"
+    - cron: "52 17 * * *"
   workflow_dispatch:
 
 # A new push to a pull request cancels its running CI. On main a running
@@ -37,7 +37,7 @@ jobs:
   # documentation, or is the release pull request and changes only the notes
   # and its version lines, whose code main's own run has tested.
   changes:
-    uses: Rawframe-Project/.github/.github/workflows/changes.yml@ef02237a814935727577e0854a58554434f11f6c # v0.0.72
+    uses: Rawframe-Project/.github/.github/workflows/changes.yml@97b2dd6af3fda3b01c3f151b77f942bcfd5f54da # v0.0.80
     permissions:
       pull-requests: read
 
@@ -51,10 +51,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: Rawframe-Project/.github/.github/actions/docs-check@ef02237a814935727577e0854a58554434f11f6c # v0.0.72
+      - uses: Rawframe-Project/.github/.github/actions/docs-check@97b2dd6af3fda3b01c3f151b77f942bcfd5f54da # v0.0.80
 
   zizmor:
-    uses: Rawframe-Project/.github/.github/workflows/zizmor.yml@ef02237a814935727577e0854a58554434f11f6c # v0.0.72
+    uses: Rawframe-Project/.github/.github/workflows/zizmor.yml@97b2dd6af3fda3b01c3f151b77f942bcfd5f54da # v0.0.80
     permissions:
       contents: read
 
@@ -65,7 +65,7 @@ jobs:
   checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    container: ghcr.io/rawframe-project/ci-cpp:2026.11.29@sha256:bc912e6ce199afc5d12923497dbf6cd56150823713bd97658b5e340cf036f7d8
+    container: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
     permissions:
       contents: read
     steps:
@@ -156,7 +156,7 @@ jobs:
           - { preset: macos-clang, runner: macos-15 }
           - { preset: windows-clang-cl, runner: windows-2025 }
           - { preset: windows-arm64-clang-cl, runner: windows-11-arm }
-    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@ef02237a814935727577e0854a58554434f11f6c # v0.0.72
+    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@97b2dd6af3fda3b01c3f151b77f942bcfd5f54da # v0.0.80
     permissions:
       contents: read
     with:
@@ -182,7 +182,7 @@ jobs:
           - { preset: macos-clang-bench, runner: macos-15 }
           - { preset: windows-clang-cl-bench, runner: windows-2025 }
           - { preset: windows-arm64-clang-cl-bench, runner: windows-11-arm }
-    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@ef02237a814935727577e0854a58554434f11f6c # v0.0.72
+    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@97b2dd6af3fda3b01c3f151b77f942bcfd5f54da # v0.0.80
     permissions:
       contents: read
     with:
@@ -216,7 +216,7 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    container: ghcr.io/rawframe-project/ci-cpp:2026.11.29@sha256:bc912e6ce199afc5d12923497dbf6cd56150823713bd97658b5e340cf036f7d8
+    container: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
     permissions:
       contents: read
     steps:
@@ -237,7 +237,7 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    container: ghcr.io/rawframe-project/ci-cpp:2026.11.29@sha256:bc912e6ce199afc5d12923497dbf6cd56150823713bd97658b5e340cf036f7d8
+    container: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
     permissions:
       contents: read
     env:
@@ -300,9 +300,12 @@ jobs:
           export CCACHE_COMPILERCHECK="%compiler% --version"
           export EM_COMPILER_WRAPPER=ccache
           ccache --zero-stats >/dev/null
+          since=$(date +%s)
           cmake --preset wasm-node
           cmake --build --preset wasm-node -j 4
           ccache --show-stats
+          # What this build did not use goes, or the entry grows with every commit.
+          ccache --evict-older-than "$(($(date +%s) - since + 1))s"
       - name: Save ccache
         if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -336,7 +339,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     container:
-      image: ghcr.io/rawframe-project/ci-cpp:2026.11.29@sha256:bc912e6ce199afc5d12923497dbf6cd56150823713bd97658b5e340cf036f7d8
+      image: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
       options: --init
     permissions:
       contents: read
@@ -359,11 +362,14 @@ jobs:
         run: |
           export CCACHE_DIR="$GITHUB_WORKSPACE/.cache/ccache" CCACHE_BASEDIR="$GITHUB_WORKSPACE"
           ccache --zero-stats >/dev/null
+          since=$(date +%s)
           cmake -B out/fuzz -G Ninja -DCMAKE_C_COMPILER=clang-20 -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -D${PREFIX}_FUZZ=ON -D${PREFIX}_BUILD_TESTS=OFF -D${PREFIX}_BUILD_SAMPLES=OFF \
             -D${PREFIX}_BUILD_BENCH=OFF -D${PREFIX}_BUILD_TOOLS=OFF -D${PREFIX}_WERROR=ON
           cmake --build out/fuzz
           ccache --show-stats
+          # What this build did not use goes, or the entry grows with every commit.
+          ccache --evict-older-than "$(($(date +%s) - since + 1))s"
           out/fuzz/fuzz_seeds out/seeds
       - name: Save ccache
         if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -474,7 +480,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     container:
-      image: ghcr.io/rawframe-project/ci-cpp:2026.11.29@sha256:bc912e6ce199afc5d12923497dbf6cd56150823713bd97658b5e340cf036f7d8
+      image: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
       options: --init
     permissions:
       contents: read
@@ -566,7 +572,7 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    container: ghcr.io/rawframe-project/ci-cpp:2026.11.29@sha256:bc912e6ce199afc5d12923497dbf6cd56150823713bd97658b5e340cf036f7d8
+    container: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
     permissions:
       contents: read
     steps:
@@ -583,11 +589,14 @@ jobs:
         run: |
           export CCACHE_DIR="$GITHUB_WORKSPACE/.cache/ccache" CCACHE_BASEDIR="$GITHUB_WORKSPACE"
           ccache --zero-stats >/dev/null
+          since=$(date +%s)
           cmake -B out/testbed -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc-14 \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -D${PREFIX}_WERROR=ON -D${PREFIX}_BUILD_TESTBED=ON \
             -D${PREFIX}_BUILD_TESTS=OFF
           cmake --build out/testbed --target testbed
           ccache --show-stats
+          # What this build did not use goes, or the entry grows with every commit.
+          ccache --evict-older-than "$(($(date +%s) - since + 1))s"
       - name: Save ccache
         if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -602,7 +611,7 @@ jobs:
   prune-caches:
     needs: [build, bench, web, fuzz, fuzz-nightly, testbed]
     if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    uses: Rawframe-Project/.github/.github/workflows/cache-prune.yml@ef02237a814935727577e0854a58554434f11f6c # v0.0.72
+    uses: Rawframe-Project/.github/.github/workflows/cache-prune.yml@97b2dd6af3fda3b01c3f151b77f942bcfd5f54da # v0.0.80
     permissions:
       actions: write
 
