@@ -7,6 +7,20 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.16.1](https://github.com/Rawframe-Project/maul3d/compare/v1.16.0...v1.16.1) (2026-12-29)
+
+
+### Added
+
+* **solver:** a bullet meets fast bodies that cross its way ([#711](https://github.com/Rawframe-Project/maul3d/issues/711)) ([9c5908e](https://github.com/Rawframe-Project/maul3d/commit/9c5908e46705d64c9e2125388a2d25558faf344c))
+
+
+### Fixed
+
+* **body:** no speed leaves a step past the limit ([#718](https://github.com/Rawframe-Project/maul3d/issues/718)) ([9646ab7](https://github.com/Rawframe-Project/maul3d/commit/9646ab7c5eec6ca61c80b3b8b067501c30989e85))
+* **solver:** take out how bullets meet bodies that cross their way ([#716](https://github.com/Rawframe-Project/maul3d/issues/716)) ([d6fb57d](https://github.com/Rawframe-Project/maul3d/commit/d6fb57d4e4c7c2b304baf4e83fbfcd664452eb9f))
+* **world:** a restored world keeps the same pairs of sleeping bodies ([#717](https://github.com/Rawframe-Project/maul3d/issues/717)) ([948fe58](https://github.com/Rawframe-Project/maul3d/commit/948fe5800a3783449ac9f88be032bfefe1c21c4c))
+
 ## [1.16.0](https://github.com/Rawframe-Project/maul3d/compare/v1.15.1...v1.16.0) (2026-12-27)
 
 Soft bodies cost much less. Jellies take about a third of the time they took in 1.15,
