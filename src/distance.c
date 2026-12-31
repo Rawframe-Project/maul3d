@@ -405,13 +405,12 @@ m3Transform m3GetSweepTransform(const m3Sweep* sweep, float time)
 // sweep, and the body by twice that; tan(a / 2) = sin a / (1 + cos a).
 float m3SweepAngularRateBound(const m3Sweep* sweep)
 {
-    m3Quat q1 = sweep->q1;
-    m3Quat q2 = sweep->q2;
-    float c = q1.x * q2.x + q1.y * q2.y + q1.z * q2.z + q1.w * q2.w;
-    c = c < 0.0f ? -c : c;
-    c = c > 1.0f ? 1.0f : c;
-    float s = sqrtf(1.0f - c * c);
-    return 4.0f * s / (1.0f + c);
+    m3Quat a = sweep->q1;
+    m3Quat b = sweep->q2;
+    float c = m3AbsF(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w);
+    // From the turn itself: one minus the cosine of a small one rounds to nothing.
+    m3Quat turn = m3MulQuat((m3Quat){-a.x, -a.y, -a.z, a.w}, b);
+    return 4.0f * m3Length3((m3Vec3){turn.x, turn.y, turn.z}) / (1.0f + c);
 }
 
 m3Vec3 m3SweepTurn(const m3Sweep* sweep, const m3DistanceProxy* proxy)
