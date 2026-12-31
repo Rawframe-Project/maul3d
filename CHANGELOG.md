@@ -7,6 +7,19 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.17.1](https://github.com/Rawframe-Project/maul3d/compare/v1.17.0...v1.17.1) (2026-12-31)
+
+
+### Fixed
+
+* **query:** a cast from far away meets the ground plane ([#744](https://github.com/Rawframe-Project/maul3d/issues/744)) ([a94c417](https://github.com/Rawframe-Project/maul3d/commit/a94c41759e6ff9e6415bb26dba3b07d224ff2f0e)), refs [#743](https://github.com/Rawframe-Project/maul3d/issues/743)
+* **query:** a sharp cast from far away has a normal ([#742](https://github.com/Rawframe-Project/maul3d/issues/742)) ([276bed5](https://github.com/Rawframe-Project/maul3d/commit/276bed57cb43d077862f59948a16f8b177e1921f)), refs [#741](https://github.com/Rawframe-Project/maul3d/issues/741)
+
+
+### Changed
+
+* **query:** a ray goes through the tree by its line, nearest first ([#740](https://github.com/Rawframe-Project/maul3d/issues/740)) ([11a0c45](https://github.com/Rawframe-Project/maul3d/commit/11a0c45f05acb03b30ba9ffe96be7a57c254e3d4))
+
 ## [1.17.0](https://github.com/Rawframe-Project/maul3d/compare/v1.16.1...v1.17.0) (2026-12-31)
 
 Fast bodies are held better, and what sleeps costs next to nothing. A bullet is no longer
