@@ -414,11 +414,7 @@ float m3SweepAngularRateBound(const m3Sweep* sweep)
     return 4.0f * s / (1.0f + c);
 }
 
-// How fast the turn of a sweep takes a core point along: the axis, which stays the same all
-// the way, times the most that any point goes in a unit of sweep time. Along a direction n
-// no point goes faster than the length of its cross product with n: a rod that spins flat
-// over the ground does not come nearer to it by that.
-static m3Vec3 TurnOf(const m3Sweep* sweep, const m3DistanceProxy* proxy)
+m3Vec3 m3SweepTurn(const m3Sweep* sweep, const m3DistanceProxy* proxy)
 {
     m3Quat a = sweep->q1;
     m3Quat b = sweep->q2;
@@ -500,10 +496,6 @@ static m3DistanceOutput DistanceAt(const m3TOIInput* input, const m3Sweep* sweep
     return out;
 }
 
-// How often a sweep looks before it gives up. Two or three times are enough for one that does
-// not turn. One that turns fast and comes near slowly goes by small steps.
-#define LOOKS 512
-
 m3TOIOutput m3TimeOfImpact(const m3TOIInput* input)
 {
     m3TOIOutput output;
@@ -530,10 +522,10 @@ m3TOIOutput m3TimeOfImpact(const m3TOIInput* input)
     SweepFrame frames[2] = {MakeSweepFrame(&sweepA), MakeSweepFrame(&sweepB)};
     const m3Vec3 none = {0.0f, 0.0f, 0.0f};
     const bool turns = !frames[0].still || !frames[1].still;
-    m3Vec3 turnA = frames[0].still ? none : TurnOf(&sweepA, &input->proxyA);
-    m3Vec3 turnB = frames[1].still ? none : TurnOf(&sweepB, &input->proxyB);
+    m3Vec3 turnA = frames[0].still ? none : m3SweepTurn(&sweepA, &input->proxyA);
+    m3Vec3 turnB = frames[1].still ? none : m3SweepTurn(&sweepB, &input->proxyB);
     float t = 0.0f;
-    for (int32_t iteration = 0; iteration < LOOKS; ++iteration)
+    for (int32_t iteration = 0; iteration < M3_SWEEP_LOOKS; ++iteration)
     {
         m3DistanceOutput d = DistanceAt(input, &sweepA, &sweepB, frames, t);
         if (d.distance < target + tolerance)

@@ -519,16 +519,15 @@ static void SweepPlane(const m3World* world, m3Sweeper* sw, int32_t planeShape)
     const float linearSlop = 0.005f;
     float target = m3MaxF(linearSlop, proxy.radius - linearSlop);
     float tolerance = 0.25f * linearSlop;
-    // The gap closes no faster than the travel plus the fastest turn of
-    // the farthest point.
-    float rate = m3Length3(m3Sub3(sw->sweep.c2, sw->sweep.c1)) +
-                 m3SweepAngularRateBound(&sw->sweep) * world->bodies.maxExtents[sw->body];
+    // The gap closes no faster than the way and the turn go against the normal.
+    m3Vec3 way = m3Sub3(sw->sweep.c2, sw->sweep.c1);
+    float rate = m3Length3(m3Cross3(m3SweepTurn(&sw->shapeSweep, &proxy), n)) - m3Dot3(way, n);
     if (!(rate > 0.0f))
     {
         return;
     }
     float t = 0.0f;
-    for (int32_t iteration = 0; iteration < 25; ++iteration)
+    for (int32_t iteration = 0; iteration < M3_SWEEP_LOOKS; ++iteration)
     {
         m3Transform xf = m3GetSweepTransform(&sw->shapeSweep, t);
         float lowest = FLT_MAX;
@@ -546,7 +545,7 @@ static void SweepPlane(const m3World* world, m3Sweeper* sw, int32_t planeShape)
         if (gap <= target + tolerance)
         {
             // What is near already holds a body that is taken into it.
-            bool into = sw->carrier >= 0 && m3Dot3(m3Sub3(sw->sweep.c2, sw->sweep.c1), n) < -0.001f;
+            bool into = sw->carrier >= 0 && m3Dot3(way, n) < -0.001f;
             if ((t > 0.0f || into) && t < sw->fraction)
             {
                 sw->fraction = t;
@@ -560,11 +559,8 @@ static void SweepPlane(const m3World* world, m3Sweeper* sw, int32_t planeShape)
             return;
         }
     }
-    if (sw->carrier >= 0)
-    {
-        sw->fraction = t; // up to there it is surely clear
-        sw->met = world->shapes.shapeBody[planeShape];
-    }
+    sw->fraction = t; // up to there it is surely clear
+    sw->met = world->shapes.shapeBody[planeShape];
 }
 
 // Sweeps one shape of the fast body against the tree and the planes it
