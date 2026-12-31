@@ -866,6 +866,38 @@ static void TestCastsAgainstMeshAndPlane(void)
     m3DestroyWorld(world);
 }
 
+// A cast stops 5 mm short of a plane, less than a float's step from 64 km on: one that lands
+// under the plane for that still hits it.
+static void TestCastsFromFarAwayMeetThePlane(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3Plane floor = {{0.0f, 1.0f, 0.0f}, 0.0f};
+    NewPlaneShape(world, NewBody(world, &bd), &sd, &floor);
+    int32_t boxes = 0;
+    int32_t balls = 0;
+    for (int32_t i = 0; i < 40; ++i)
+    {
+        float from = 128000.0f + 90.0f * (float)i;
+        m3CastHit hit;
+        bool met = m3World_CastBoxClosest(
+            world, (m3Pos3){0.0, (double)from, 0.0}, (m3Vec3){0.3f, 0.3f, 0.3f},
+            (m3Quat){0.0f, 0.0f, 0.0f, 1.0f}, (m3Vec3){from, -2.0f * from, 0.0f},
+            m3DefaultQueryFilter(), &hit);
+        boxes += met && hit.normal.y > 0.99f && fabsf(hit.fraction - 0.5f) < 1.0e-5f ? 1 : 0;
+        from *= 8.0f;
+        met = m3World_CastSphereClosest(world, (m3Pos3){0.0, (double)from, 0.0}, 0.3f,
+                                        (m3Vec3){0.0f, -2.0f * from, 0.0f}, m3DefaultQueryFilter(),
+                                        &hit);
+        balls += met && hit.normal.y > 0.99f && fabsf(hit.fraction - 0.5f) < 1.0e-5f ? 1 : 0;
+    }
+    CHECK(boxes == 40, "a box cast from 128 km away meets the ground plane");
+    CHECK(balls == 40, "a sphere cast from 1,024 km away does as well");
+    m3DestroyWorld(world);
+}
+
 static void TestOverlapAndInsideFamilies(void)
 {
     m3WorldDef def = m3DefaultWorldDef();
@@ -2085,6 +2117,7 @@ int main(void)
     TestMultiHitSorted();
     TestPointAndOverlaps();
     TestCastsAgainstMeshAndPlane();
+    TestCastsFromFarAwayMeetThePlane();
     TestOverlapAndInsideFamilies();
     TestFarPointsMissVoxels();
     TestPointTakesFilter();

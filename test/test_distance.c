@@ -370,6 +370,33 @@ static void TestACharactersCastFindsAWideFloor(void)
     m3DestroyWorld(world);
 }
 
+// A step that a float's rounding takes into the shape leaves no gap to tell the normal by.
+static void TestAFarImpactHasANormal(void)
+{
+    static m3HullData slab;
+    static m3HullData cube;
+    m3BuildBoxHull(&slab, (m3Vec3){0.5f, 0.5f, 0.5f});
+    m3BuildBoxHull(&cube, (m3Vec3){0.3f, 0.3f, 0.3f});
+    int32_t up = 0;
+    for (int32_t i = 0; i < 40; ++i)
+    {
+        m3TOIInput in;
+        memset(&in, 0, sizeof(in));
+        in.proxyA = (m3DistanceProxy){slab.vertices, slab.vertexCount, 0.0f};
+        in.proxyB = (m3DistanceProxy){cube.vertices, cube.vertexCount, 0.0f};
+        in.sweepA.q1 = (m3Quat){0.0f, 0.0f, 0.0f, 1.0f};
+        in.sweepA.q2 = in.sweepA.q1;
+        in.sweepB.q1 = in.sweepA.q1;
+        in.sweepB.q2 = in.sweepA.q1;
+        in.sweepB.c1 = (m3Vec3){0.0f, 128000.0f + 90.0f * (float)i, 0.0f};
+        in.sweepB.c2 = m3Neg3(in.sweepB.c1);
+        in.maxFraction = 1.0f;
+        m3TOIOutput out = m3TimeOfImpact(&in);
+        up += out.state == m3_toiStateHit && out.normal.y > 0.99f ? 1 : 0;
+    }
+    CHECK(up == 40, "a box that falls 128 km lands on a face that looks up");
+}
+
 // m3ProxyIsBox knows m3BuildBoxHull's box and nothing else: a box with
 // any one coordinate's sign flipped, two corners swapped or a radius is
 // not one.
@@ -409,6 +436,7 @@ static void TestProxyIsBox(void)
 int main(void)
 {
     TestProxyIsBox();
+    TestAFarImpactHasANormal();
     TestOriginOnSimplex();
     TestAnalytic();
     TestOracle();
