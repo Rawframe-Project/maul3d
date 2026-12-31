@@ -2069,8 +2069,43 @@ static void TestCastsAtAWideFloor(void)
     m3DestroyWorld(world);
 }
 
+// How many of 40 box casts from 128 km above a box of a meter, each going aside by a share of
+// its height, land after the start on the face that looks up.
+static int32_t FarCastsOnTop(const m3World* world, float aside)
+{
+    int32_t up = 0;
+    for (int32_t i = 0; i < 40; ++i)
+    {
+        double from = 128000.0 + 90.0 * i;
+        m3Pos3 start = {0.005 * i - (double)aside * (from - 0.8), from, 0.05};
+        m3CastHit hit;
+        bool met = m3World_CastBoxClosest(
+            world, start, (m3Vec3){0.3f, 0.3f, 0.3f}, (m3Quat){0.0f, 0.0f, 0.0f, 1.0f},
+            (m3Vec3){aside * 256000.0f, -256000.0f, 0.0f}, m3DefaultQueryFilter(), &hit);
+        up += met && hit.fraction > 0.0f && hit.normal.y > 0.99f ? 1 : 0;
+    }
+    return up;
+}
+
+// From tens of kilometers away a float's step is as wide as the gap in which a sharp cast
+// stops, so the cast can land with none. It still tells which way the face looks, and that is
+// not the way the cast came.
+static void TestASharpCastFromFarAwayHasANormal(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3ShapeDef sd = m3DefaultShapeDef();
+    NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
+    CHECK(FarCastsOnTop(world, 0.0f) == 40, "a box cast down from 128 km lands on the top");
+    CHECK(FarCastsOnTop(world, 0.25f) == 40, "one at an angle has the top's normal, not its way");
+    CHECK(FarCastsOnTop(world, 1.0f) == 40, "nor one at 45 degrees");
+    m3DestroyWorld(world);
+}
+
 int main(void)
 {
+    TestASharpCastFromFarAwayHasANormal();
     TestOverlapBeyondTwoHundredFiftySix();
     TestOverlapsSkipHiddenPlanes();
     TestLongPathsMeetFarPieces();
