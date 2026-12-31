@@ -1493,9 +1493,11 @@ static void TestNothingRollsByItself(void)
     }
 }
 
-// How deep the lower end of a long rod is below the middle of a wall of 2 cm after one step.
-// The rod lies nearly flat over the wall and turns fast, so its sweep nears by small steps.
-static float EndBelow(float halfLength, float wall, float slope, float speed, m3Vec3 spin)
+// How deep the lower end of a long rod is below the middle of a wall of 2 cm, or below the
+// surface of a plane where the wall has no width, after one step that its lower end begins at a
+// height above.
+static float EndBelow(float halfLength, float wall, float above, float slope, float speed,
+                      m3Vec3 spin)
 {
     m3WorldDef def = m3DefaultWorldDef();
     def.gravity = (m3Vec3){0.0f, 0.0f, 0.0f};
@@ -1503,13 +1505,22 @@ static float EndBelow(float halfLength, float wall, float slope, float speed, m3
     m3BodyDef bd = m3DefaultBodyDef();
     m3ShapeDef sd = m3DefaultShapeDef();
     sd.density = 1000.0f;
-    NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){wall, 0.01f, wall});
+    m3BodyId ground = NewBody(world, &bd);
+    const m3Plane plane = {{0.0f, 1.0f, 0.0f}, 0.0f};
+    if (wall > 0.0f)
+    {
+        NewBoxShape(world, ground, &sd, (m3Vec3){wall, 0.01f, wall});
+    }
+    else
+    {
+        NewPlaneShape(world, ground, &sd, &plane);
+    }
     bd.type = m3_dynamicBody;
     bd.enableFastRotation = true;
     bd.linearVelocity.y = -speed;
     bd.angularVelocity = spin;
     bd.rotation = (m3Quat){0.0f, 0.0f, sinf(0.5f * slope), cosf(0.5f * slope)};
-    bd.position.y = 0.03 + (double)(halfLength * sinf(slope));
+    bd.position.y = (double)(above + halfLength * sinf(slope));
     m3BodyId rod = NewBody(world, &bd);
     NewBoxShape(world, rod, &sd, (m3Vec3){halfLength, 0.01f, 0.01f});
     (void)m3World_Step(world, 1.0f / 60.0f, 4);
@@ -1519,13 +1530,19 @@ static float EndBelow(float halfLength, float wall, float slope, float speed, m3
     return below;
 }
 
+// The rods lie nearly flat and turn fast, so their sweeps go by small steps.
 static void TestATurningRodLandsOnTheWall(void)
 {
     const m3Vec3 flat = {0.0f, 20.0f, 0.0f};
-    CHECK(EndBelow(0.5f, 60.0f, 0.032f, 8.0f, flat) < 0.01f, "one of 1 m stays above");
-    CHECK(EndBelow(0.5f, 60.0f, 0.032f, 32.0f, flat) < 0.01f, "at 32 m/s too");
-    CHECK(EndBelow(100.0f, 500.0f, 0.012f, 32.0f, (m3Vec3){6.0f, 120.0f, 0.0f}) < 0.01f,
+    const m3Vec3 reels = {6.0f, 120.0f, 0.0f};
+    CHECK(EndBelow(0.5f, 60.0f, 0.03f, 0.032f, 8.0f, flat) < 0.01f, "one of 1 m stays above");
+    CHECK(EndBelow(0.5f, 60.0f, 0.03f, 0.032f, 32.0f, flat) < 0.01f, "at 32 m/s too");
+    CHECK(EndBelow(100.0f, 500.0f, 0.03f, 0.012f, 32.0f, reels) < 0.01f,
           "and one of 200 m that reels");
+    CHECK(EndBelow(0.5f, 0.0f, 0.03f, 0.032f, 8.0f, flat) < 0.01f, "nor does it sink into a plane");
+    // One that hardly turns: its ends go 7.5 cm in the step.
+    const m3Vec3 slow = {0.0f, 0.0f, 0.018f};
+    CHECK(EndBelow(250.0f, 500.0f, 0.07f, 0.0f, 0.0f, slow) < 0.0f, "one of 500 m stays above");
 }
 
 // A small ball and a small crate at 200 m/s come at a wall of 2 cm, from nearly along it to

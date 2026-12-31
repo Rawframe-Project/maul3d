@@ -182,37 +182,40 @@ static m3DistanceOutput CoreGapAt(const m3TOIInput* in, float t)
     return out;
 }
 
-// A segment level above a wide box: rounding can send the search around in
-// a circle at the answer until its last round, which must not spoil it.
+// A segment level above a box, from 20 m to a kilometer wide. The corners lie so far apart
+// and the segment so near that float alone picks the wrong face for it.
 static void TestLevelAboveAWideBox(void)
 {
-    const m3Vec3 half = {10.0f, 0.5f, 10.0f};
-    m3Vec3 box[8];
-    for (int32_t k = 0; k < 8; ++k)
+    const float widths[3] = {10.0f, 50.0f, 500.0f};
+    for (int32_t w = 0; w < 3; ++w)
     {
-        box[k] = (m3Vec3){(k & 1) != 0 ? half.x : -half.x, (k & 2) != 0 ? half.y : -half.y,
-                          (k & 4) != 0 ? half.z : -half.z};
+        const m3Vec3 half = {widths[w], 0.5f, widths[w]};
+        m3Vec3 box[8];
+        for (int32_t k = 0; k < 8; ++k)
+        {
+            box[k] = (m3Vec3){(k & 1) != 0 ? half.x : -half.x, (k & 2) != 0 ? half.y : -half.y,
+                              (k & 4) != 0 ? half.z : -half.z};
+        }
+        int32_t wrong = 0;
+        for (int32_t i = 0; i < 20000; ++i)
+        {
+            const float to = half.x - 1.0f;
+            float y = half.y + NextF(0.01f, 0.5f);
+            float rise = i % 2 == 0 ? 0.0f : NextF(0.0f, 0.3f);
+            m3Vec3 a = {NextF(-to, to), y, NextF(-to, to)};
+            m3Vec3 ends[2] = {a, {a.x + NextF(-1.0f, 1.0f), y + rise, a.z + NextF(-1.0f, 1.0f)}};
+            m3DistanceInput input;
+            memset(&input, 0, sizeof(input));
+            input.q = (m3Quat){0.0f, 0.0f, 0.0f, 1.0f};
+            input.proxyA.points = box;
+            input.proxyA.count = 8;
+            input.proxyB.points = ends;
+            input.proxyB.count = 2;
+            m3DistanceOutput out = m3ShapeDistance(&input);
+            wrong += !NearF(out.distance, y - half.y, 0.001f) || !(out.normal.y > 0.999f);
+        }
+        CHECK(wrong == 0, "every answer is the height above the box");
     }
-    int32_t wrong = 0;
-    int32_t limit = 0;
-    for (int32_t i = 0; i < 20000; ++i)
-    {
-        float y = half.y + NextF(0.01f, 0.5f);
-        m3Vec3 a = {NextF(-9.0f, 9.0f), y, NextF(-9.0f, 9.0f)};
-        m3Vec3 ends[2] = {a, {a.x + NextF(-1.0f, 1.0f), y, a.z + NextF(-1.0f, 1.0f)}};
-        m3DistanceInput input;
-        memset(&input, 0, sizeof(input));
-        input.q = (m3Quat){0.0f, 0.0f, 0.0f, 1.0f};
-        input.proxyA.points = box;
-        input.proxyA.count = 8;
-        input.proxyB.points = ends;
-        input.proxyB.count = 2;
-        m3DistanceOutput out = m3ShapeDistance(&input);
-        wrong += !NearF(out.distance, y - half.y, 1.0e-4f) || !(out.normal.y > 0.999f);
-        limit += out.iterations == M3_MAX_GJK_ITERATIONS - 1;
-    }
-    CHECK(limit > 0, "some searches last to the last round");
-    CHECK(wrong == 0, "and every answer is the height above the box");
 }
 
 // A shape cast's time of impact by ray cast against conservative

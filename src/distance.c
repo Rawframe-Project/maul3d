@@ -33,10 +33,10 @@
 
 typedef struct Vertex
 {
-    m3Vec3 a;     // support point of A, frame A
-    m3Vec3 b;     // support point of B, frame A
-    m3Vec3 w;     // b - a
-    float weight; // barycentric weight in the nearest point
+    m3Vec3 a;      // support point of A, frame A
+    m3Vec3 b;      // support point of B, frame A
+    m3Vec3 w;      // b - a
+    double weight; // barycentric weight in the nearest point
     int32_t ia;
     int32_t ib;
 } Vertex;
@@ -69,58 +69,85 @@ static Vertex MakeVertex(const m3DistanceInput* in, int32_t ia, int32_t ib)
     v.a = in->proxyA.points[ia];
     v.b = m3Add3(m3RotateVec3(in->q, in->proxyB.points[ib]), in->p);
     v.w = m3Sub3(v.b, v.a);
-    v.weight = 1.0f;
+    v.weight = 1.0;
     v.ia = ia;
     v.ib = ib;
     return v;
 }
 
-static float Keep1(Vertex p, Simplex* out)
+// The points of a simplex may lie a hundred meters apart and the origin a centimeter from it.
+// Worked out in float, the way to it leans by that ratio and the search ends at the wrong
+// face, up to centimeters off. So the points stay float and what is made of them is double.
+static m3Pos3 Wide(m3Vec3 v)
 {
-    p.weight = 1.0f;
+    return (m3Pos3){(double)v.x, (double)v.y, (double)v.z};
+}
+
+static m3Pos3 Less(m3Pos3 a, m3Pos3 b)
+{
+    return (m3Pos3){a.x - b.x, a.y - b.y, a.z - b.z};
+}
+
+static double Dot(m3Pos3 a, m3Pos3 b)
+{
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+static m3Pos3 Cross(m3Pos3 a, m3Pos3 b)
+{
+    return (m3Pos3){a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+
+static double Keep1(Vertex p, Simplex* out)
+{
+    p.weight = 1.0;
     out->v[0] = p;
     out->count = 1;
-    return m3Dot3(p.w, p.w);
+    return Dot(Wide(p.w), Wide(p.w));
 }
 
 // The feature of segment p, q nearest the origin. Returns the squared
 // distance.
-static float ReduceSegment(Vertex p, Vertex q, Simplex* out)
+static double ReduceSegment(Vertex p, Vertex q, Simplex* out)
 {
-    m3Vec3 e = m3Sub3(q.w, p.w);
-    float ee = m3Dot3(e, e);
-    float t = ee > 0.0f ? -m3Dot3(p.w, e) / ee : 0.0f;
-    if (t <= 0.0f)
+    m3Pos3 from = Wide(p.w);
+    m3Pos3 e = Less(Wide(q.w), from);
+    double ee = Dot(e, e);
+    double t = ee > 0.0 ? -Dot(from, e) / ee : 0.0;
+    if (t <= 0.0)
     {
         return Keep1(p, out);
     }
-    if (t >= 1.0f)
+    if (t >= 1.0)
     {
         return Keep1(q, out);
     }
-    p.weight = 1.0f - t;
+    p.weight = 1.0 - t;
     q.weight = t;
     out->v[0] = p;
     out->v[1] = q;
     out->count = 2;
-    m3Vec3 c = m3Add3(p.w, m3MulSV3(t, e));
-    return m3Dot3(c, c);
+    m3Pos3 c = {from.x + t * e.x, from.y + t * e.y, from.z + t * e.z};
+    return Dot(c, c);
 }
 
 // The feature of triangle a, b, c nearest the origin: the face when the
 // origin projects inside it, else the nearest of the edges the origin
 // lies beyond, those opposite a negative barycentric weight, the first
 // on ties. A degenerate triangle tries all three edges.
-static float ReduceTriangle(Vertex a, Vertex b, Vertex c, Simplex* out)
+static double ReduceTriangle(Vertex a, Vertex b, Vertex c, Simplex* out)
 {
-    m3Vec3 n = m3Cross3(m3Sub3(b.w, a.w), m3Sub3(c.w, a.w));
-    float nn = m3Dot3(n, n);
+    m3Pos3 pa = Wide(a.w);
+    m3Pos3 pb = Wide(b.w);
+    m3Pos3 pc = Wide(c.w);
+    m3Pos3 n = Cross(Less(pb, pa), Less(pc, pa));
+    double nn = Dot(n, n);
     // Barycentric weights of the origin's projection, times |n|^2, from
     // the sub-triangles it forms with each edge.
-    float wa = nn > 0.0f ? m3Dot3(n, m3Cross3(b.w, c.w)) : -1.0f;
-    float wb = nn > 0.0f ? m3Dot3(n, m3Cross3(c.w, a.w)) : -1.0f;
-    float wc = nn > 0.0f ? m3Dot3(n, m3Cross3(a.w, b.w)) : -1.0f;
-    if (wa >= 0.0f && wb >= 0.0f && wc >= 0.0f)
+    double wa = nn > 0.0 ? Dot(n, Cross(pb, pc)) : -1.0;
+    double wb = nn > 0.0 ? Dot(n, Cross(pc, pa)) : -1.0;
+    double wc = nn > 0.0 ? Dot(n, Cross(pa, pb)) : -1.0;
+    if (wa >= 0.0 && wb >= 0.0 && wc >= 0.0)
     {
         a.weight = wa / nn;
         b.weight = wb / nn;
@@ -129,35 +156,35 @@ static float ReduceTriangle(Vertex a, Vertex b, Vertex c, Simplex* out)
         out->v[1] = b;
         out->v[2] = c;
         out->count = 3;
-        float h = m3Dot3(n, a.w);
+        double h = Dot(n, pa);
         return h * h / nn;
     }
     // Start from vertex a, so even non-finite input leaves a valid
     // simplex behind.
     Simplex edge;
     memset(&edge, 0, sizeof(edge)); // gcc cannot see each use follows a write
-    float best = Keep1(a, out);
-    if (wc < 0.0f)
+    double best = Keep1(a, out);
+    if (wc < 0.0)
     {
-        float d = ReduceSegment(a, b, &edge);
+        double d = ReduceSegment(a, b, &edge);
         if (d <= best)
         {
             *out = edge;
             best = d;
         }
     }
-    if (wa < 0.0f)
+    if (wa < 0.0)
     {
-        float d = ReduceSegment(b, c, &edge);
+        double d = ReduceSegment(b, c, &edge);
         if (d < best)
         {
             *out = edge;
             best = d;
         }
     }
-    if (wb < 0.0f)
+    if (wb < 0.0)
     {
-        float d = ReduceSegment(c, a, &edge);
+        double d = ReduceSegment(c, a, &edge);
         if (d < best)
         {
             *out = edge;
@@ -168,26 +195,27 @@ static float ReduceTriangle(Vertex a, Vertex b, Vertex c, Simplex* out)
 }
 
 // Six times the signed volume of the tetrahedron o, a, b, c.
-static float Volume6(m3Vec3 o, m3Vec3 a, m3Vec3 b, m3Vec3 c)
+static double Volume6(m3Pos3 o, m3Pos3 a, m3Pos3 b, m3Pos3 c)
 {
-    return m3Dot3(m3Sub3(a, o), m3Cross3(m3Sub3(b, o), m3Sub3(c, o)));
+    return Dot(Less(a, o), Cross(Less(b, o), Less(c, o)));
 }
 
 // A tetrahedron holding the origin stays whole with its barycentric
 // weights, the signed volumes the origin forms with each face; otherwise
 // the nearest of its faces wins, the first on ties. Returns the squared
 // distance, zero when enclosed.
-static float ReduceTetrahedron(Simplex* s)
+static double ReduceTetrahedron(Simplex* s)
 {
     Vertex* v = s->v;
-    m3Vec3 o = {0.0f, 0.0f, 0.0f};
-    float total = Volume6(v[0].w, v[1].w, v[2].w, v[3].w);
-    float part[4] = {Volume6(o, v[1].w, v[2].w, v[3].w), Volume6(v[0].w, o, v[2].w, v[3].w),
-                     Volume6(v[0].w, v[1].w, o, v[3].w), Volume6(v[0].w, v[1].w, v[2].w, o)};
-    bool inside = total != 0.0f;
+    const m3Pos3 o = {0.0, 0.0, 0.0};
+    const m3Pos3 w[4] = {Wide(v[0].w), Wide(v[1].w), Wide(v[2].w), Wide(v[3].w)};
+    double total = Volume6(w[0], w[1], w[2], w[3]);
+    double part[4] = {Volume6(o, w[1], w[2], w[3]), Volume6(w[0], o, w[2], w[3]),
+                      Volume6(w[0], w[1], o, w[3]), Volume6(w[0], w[1], w[2], o)};
+    bool inside = total != 0.0;
     for (int32_t i = 0; i < 4 && inside; ++i)
     {
-        inside = total > 0.0f ? part[i] >= 0.0f : part[i] <= 0.0f;
+        inside = total > 0.0 ? part[i] >= 0.0 : part[i] <= 0.0;
     }
     if (inside)
     {
@@ -195,7 +223,7 @@ static float ReduceTetrahedron(Simplex* s)
         {
             v[i].weight = part[i] / total;
         }
-        return 0.0f;
+        return 0.0;
     }
     // Only faces the origin lies beyond, those opposite a vertex whose
     // volume has the wrong sign, can hold the nearest point.
@@ -203,16 +231,16 @@ static float ReduceTetrahedron(Simplex* s)
     // Start from vertex 0, so even non-finite input leaves a valid
     // simplex behind; the first face tried replaces it.
     Simplex best;
-    float bestDist = Keep1(v[0], &best);
+    double bestDist = Keep1(v[0], &best);
     bool tried = false;
     for (int32_t f = 0; f < 4; ++f)
     {
-        if (total > 0.0f ? part[f] >= 0.0f : (total < 0.0f ? part[f] <= 0.0f : false))
+        if (total > 0.0 ? part[f] >= 0.0 : (total < 0.0 ? part[f] <= 0.0 : false))
         {
             continue;
         }
         Simplex face;
-        float d = ReduceTriangle(v[faces[f][0]], v[faces[f][1]], v[faces[f][2]], &face);
+        double d = ReduceTriangle(v[faces[f][0]], v[faces[f][1]], v[faces[f][2]], &face);
         if (!tried || d < bestDist)
         {
             tried = true;
@@ -224,12 +252,12 @@ static float ReduceTetrahedron(Simplex* s)
     return bestDist;
 }
 
-static float Reduce(Simplex* s)
+static double Reduce(Simplex* s)
 {
     switch (s->count)
     {
     case 1:
-        return m3Dot3(s->v[0].w, s->v[0].w);
+        return Dot(Wide(s->v[0].w), Wide(s->v[0].w));
     case 2:
         return ReduceSegment(s->v[0], s->v[1], s);
     case 3:
@@ -239,15 +267,22 @@ static float Reduce(Simplex* s)
     }
 }
 
-static m3Vec3 Blend(const Simplex* s, int32_t which)
+// A point of the simplex by its weights: of A, of B, or of the difference of the two.
+static m3Pos3 Blend(const Simplex* s, int32_t which)
 {
-    m3Vec3 p = {0.0f, 0.0f, 0.0f};
+    m3Pos3 p = {0.0, 0.0, 0.0};
     for (int32_t i = 0; i < s->count; ++i)
     {
-        m3Vec3 q = which == 0 ? s->v[i].a : (which == 1 ? s->v[i].b : s->v[i].w);
-        p = m3Add3(p, m3MulSV3(s->v[i].weight, q));
+        m3Pos3 q = Wide(which == 0 ? s->v[i].a : (which == 1 ? s->v[i].b : s->v[i].w));
+        double weight = s->v[i].weight;
+        p = (m3Pos3){p.x + weight * q.x, p.y + weight * q.y, p.z + weight * q.z};
     }
     return p;
+}
+
+static m3Vec3 Narrow(m3Pos3 v)
+{
+    return (m3Vec3){(float)v.x, (float)v.y, (float)v.z};
 }
 
 M3_NODISCARD static bool Repeats(const Simplex* s, int32_t ia, int32_t ib)
@@ -274,14 +309,15 @@ m3DistanceOutput m3ShapeDistance(const m3DistanceInput* input)
     for (; iteration < M3_MAX_GJK_ITERATIONS; ++iteration)
     {
         Simplex before = s;
-        float vv = Reduce(&s);
-        float scale = 0.0f;
+        double vv = Reduce(&s);
+        double scale = 0.0;
         for (int32_t i = 0; i < s.count; ++i)
         {
-            scale = m3MaxF(scale, m3Dot3(s.v[i].w, s.v[i].w));
+            double size = Dot(Wide(s.v[i].w), Wide(s.v[i].w));
+            scale = size > scale ? size : scale;
         }
         // The origin on the simplex, up to rounding against its own size.
-        if (s.count == 4 || vv <= 1.0e-12f * scale)
+        if (s.count == 4 || vv <= 1.0e-12 * scale)
         {
             // The origin is enclosed or lies on the simplex: the cores
             // overlap or touch, and either way their distance is zero.
@@ -290,7 +326,8 @@ m3DistanceOutput m3ShapeDistance(const m3DistanceInput* input)
         }
         // The support point opposite the nearest point v: A's farthest
         // along v, B's farthest against it.
-        m3Vec3 v = Blend(&s, 2);
+        m3Pos3 gap = Blend(&s, 2);
+        m3Vec3 v = Narrow(gap);
         int32_t ia = Support(&input->proxyA, v);
         m3Vec3 backInB = m3InvRotateVec3(input->q, m3Neg3(v));
         int32_t ib = Support(&input->proxyB, backInB);
@@ -298,7 +335,7 @@ m3DistanceOutput m3ShapeDistance(const m3DistanceInput* input)
         // Rounding can send the search around in a circle at the answer. The
         // last round adds no point, as one that Reduce has not weighed would
         // spoil the answer.
-        if (Repeats(&before, ia, ib) || vv - m3Dot3(v, w.w) <= 1.0e-6f * vv ||
+        if (Repeats(&before, ia, ib) || vv - Dot(gap, Wide(w.w)) <= 1.0e-6 * vv ||
             iteration == M3_MAX_GJK_ITERATIONS - 1)
         {
             break; // no further gain
@@ -310,9 +347,11 @@ m3DistanceOutput m3ShapeDistance(const m3DistanceInput* input)
     {
         output.featureA |= s.v[i].ia < 32 ? 1u << s.v[i].ia : 0u;
     }
-    output.pointA = Blend(&s, 0);
-    output.pointB = enclosed ? output.pointA : Blend(&s, 1);
-    m3Vec3 gap = m3Sub3(output.pointB, output.pointA);
+    m3Pos3 onA = Blend(&s, 0);
+    m3Pos3 onB = enclosed ? onA : Blend(&s, 1);
+    m3Vec3 gap = Narrow(Less(onB, onA));
+    output.pointA = Narrow(onA);
+    output.pointB = Narrow(onB);
     float distance = m3Length3(gap);
     if (enclosed || !(distance > 0.0f))
     {
@@ -366,20 +405,15 @@ m3Transform m3GetSweepTransform(const m3Sweep* sweep, float time)
 // sweep, and the body by twice that; tan(a / 2) = sin a / (1 + cos a).
 float m3SweepAngularRateBound(const m3Sweep* sweep)
 {
-    m3Quat q1 = sweep->q1;
-    m3Quat q2 = sweep->q2;
-    float c = q1.x * q2.x + q1.y * q2.y + q1.z * q2.z + q1.w * q2.w;
-    c = c < 0.0f ? -c : c;
-    c = c > 1.0f ? 1.0f : c;
-    float s = sqrtf(1.0f - c * c);
-    return 4.0f * s / (1.0f + c);
+    m3Quat a = sweep->q1;
+    m3Quat b = sweep->q2;
+    float c = m3AbsF(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w);
+    // From the turn itself: one minus the cosine of a small one rounds to nothing.
+    m3Quat turn = m3MulQuat((m3Quat){-a.x, -a.y, -a.z, a.w}, b);
+    return 4.0f * m3Length3((m3Vec3){turn.x, turn.y, turn.z}) / (1.0f + c);
 }
 
-// How fast the turn of a sweep takes a core point along: the axis, which stays the same all
-// the way, times the most that any point goes in a unit of sweep time. Along a direction n
-// no point goes faster than the length of its cross product with n: a rod that spins flat
-// over the ground does not come nearer to it by that.
-static m3Vec3 TurnOf(const m3Sweep* sweep, const m3DistanceProxy* proxy)
+m3Vec3 m3SweepTurn(const m3Sweep* sweep, const m3DistanceProxy* proxy)
 {
     m3Quat a = sweep->q1;
     m3Quat b = sweep->q2;
@@ -461,10 +495,6 @@ static m3DistanceOutput DistanceAt(const m3TOIInput* input, const m3Sweep* sweep
     return out;
 }
 
-// How often a sweep looks before it gives up. Two or three times are enough for one that does
-// not turn. One that turns fast and comes near slowly goes by small steps.
-#define LOOKS 512
-
 m3TOIOutput m3TimeOfImpact(const m3TOIInput* input)
 {
     m3TOIOutput output;
@@ -491,10 +521,10 @@ m3TOIOutput m3TimeOfImpact(const m3TOIInput* input)
     SweepFrame frames[2] = {MakeSweepFrame(&sweepA), MakeSweepFrame(&sweepB)};
     const m3Vec3 none = {0.0f, 0.0f, 0.0f};
     const bool turns = !frames[0].still || !frames[1].still;
-    m3Vec3 turnA = frames[0].still ? none : TurnOf(&sweepA, &input->proxyA);
-    m3Vec3 turnB = frames[1].still ? none : TurnOf(&sweepB, &input->proxyB);
+    m3Vec3 turnA = frames[0].still ? none : m3SweepTurn(&sweepA, &input->proxyA);
+    m3Vec3 turnB = frames[1].still ? none : m3SweepTurn(&sweepB, &input->proxyB);
     float t = 0.0f;
-    for (int32_t iteration = 0; iteration < LOOKS; ++iteration)
+    for (int32_t iteration = 0; iteration < M3_SWEEP_LOOKS; ++iteration)
     {
         m3DistanceOutput d = DistanceAt(input, &sweepA, &sweepB, frames, t);
         if (d.distance < target + tolerance)
@@ -630,7 +660,7 @@ static Vertex CastVertex(const RayCast* rc, int32_t ia, int32_t ib)
     v.a = rc->in.proxyA.points[ia];
     v.b = rc->placedB[ib];
     v.w = m3Sub3(v.b, v.a);
-    v.weight = 1.0f;
+    v.weight = 1.0;
     v.ia = ia;
     v.ib = ib;
     return v;
@@ -693,7 +723,7 @@ static m3Vec3 SettleGap(const RayCast* rc, Simplex* s, m3Vec3 v, m3Vec3 offset)
         }
         s->v[s->count++] = w;
         (void)Reduce(s);
-        v = Blend(s, 2);
+        v = Narrow(Blend(s, 2));
     }
     return s->count == 4 ? (m3Vec3){0.0f, 0.0f, 0.0f} : v;
 }
@@ -809,7 +839,7 @@ static m3TOIOutput CastRay(const RayCast* rc)
             s.v[s.count++] = w;
         }
         (void)Reduce(&s);
-        v = Blend(&s, 2);
+        v = Narrow(Blend(&s, 2));
     }
     output.fraction = lambda;
     return output;

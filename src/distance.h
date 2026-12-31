@@ -64,6 +64,16 @@ m3Transform m3GetSweepTransform(const m3Sweep* sweep, float time);
 // time.
 float m3SweepAngularRateBound(const m3Sweep* sweep);
 
+// How often a sweep looks before it gives up. Two or three times are enough for one that does
+// not turn. One that turns fast and comes near slowly goes by small steps.
+#define M3_SWEEP_LOOKS 512
+
+// How fast the turn of a sweep takes a core point along: the axis, which stays the same all
+// the way, times the most that any point goes in a unit of sweep time. Along a direction n
+// no point goes faster than the length of its cross product with n: a rod that spins flat
+// over the ground does not come nearer to it by that.
+m3Vec3 m3SweepTurn(const m3Sweep* sweep, const m3DistanceProxy* proxy);
+
 typedef struct m3TOIInput
 {
     m3DistanceProxy proxyA; // the target shape

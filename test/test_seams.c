@@ -624,14 +624,22 @@ static void TestWallsStopWhatIsWidestAtItsBase(void)
         sd.friction = 0.05f;
         NewHullShape(world, body, &sd, corners, wall ? 6 : 5);
         float push = wall ? 15.0f * m3Body_GetMass(world, body) : 0.0f;
-        double furthest = 0.0;
+        double deepest = 0.0; // how far a corner of its base is behind the wall or the bank
         for (int32_t k = 0; k < 150; ++k)
         {
             m3Body_ApplyForce(world, body, (m3Vec3){push, 0.0f, 0.0f});
             StepN(world, 1);
-            furthest = fmax(furthest, m3Body_GetPosition(world, body).x);
+            m3Transform at = m3Body_GetTransform(world, body);
+            for (int32_t c = 0; c < 4; ++c)
+            {
+                m3Vec3 corner = m3RotateVec3(at.q, corners[c]);
+                double x = at.p.x + (double)corner.x - 1.03;
+                double y = at.p.y + (double)corner.y;
+                double behind = wall ? x : (x * 0.8 - y * (double)run) / hypot(0.8, (double)run);
+                deepest = fmax(deepest, behind);
+            }
         }
-        CHECK(furthest < 1.05, "a wall and a bank stop what meets them with its base");
+        CHECK(deepest < 0.02, "a wall and a bank stop what meets them with its base");
         m3DestroyWorld(world);
     }
 }
