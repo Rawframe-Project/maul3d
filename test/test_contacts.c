@@ -11,6 +11,7 @@
 #include "contact_update.h"
 #include "helpers.h"
 #include "manifold.h"
+#include "pair_list.h"
 #include "quickhull.h"
 #include "solver_math.h"
 #include "test_harness.h"
@@ -107,24 +108,19 @@ static void TestWarmStartCarry(void)
     m3Sphere sphere = {{0.0f, 0.0f, 0.0f}, 0.5f};
     NewSphereShape(world, ball, &sd, &sphere);
 
-    m3OldContacts old = {NULL, NULL, 0, NULL};
-    CHECK(m3UpdatePairs(w, 1.0f / 60.0f), "the pairs are found");
-    CHECK(m3UpdateContacts(w, &old, 1.0f / 60.0f) == m3_success, "first contact build");
+    m3PairChanges changes;
+    m3StackReset(&w->scratch);
+    CHECK(m3FindStepPairs(w, 1.0f / 60.0f, &changes), "the pairs are found");
+    CHECK(m3UpdateContacts(w, &changes, 1.0f / 60.0f) == m3_success, "first contact build");
     CHECK(w->contacts.pairCount == 1 && w->contacts.manifolds[0].pointCount == 1,
           "one plane contact");
     CHECK((w->contacts.manifolds[0].points[0].flags & 1) == 0, "a fresh contact is not persisted");
 
-    // Inject a solved impulse, then run the full stash-scan-rebuild
-    // cycle the step will use (stash BEFORE the pair scan overwrites).
+    // Inject a solved impulse, then find and rebuild as the next step does.
     w->contacts.manifolds[0].points[0].normalImpulse = 3.5f;
-    uint64_t stashKeys[4];
-    m3Manifold stashManifolds[4];
-    int32_t stashCount = w->contacts.pairCount;
-    old = (m3OldContacts){stashKeys, stashManifolds, stashCount, NULL};
-    memcpy(stashKeys, w->contacts.pairKeys, (size_t)stashCount * sizeof(uint64_t));
-    memcpy(stashManifolds, w->contacts.manifolds, (size_t)stashCount * sizeof(m3Manifold));
-    CHECK(m3UpdatePairs(w, 1.0f / 60.0f), "the pairs are found");
-    CHECK(m3UpdateContacts(w, &old, 1.0f / 60.0f) == m3_success, "rebuild");
+    m3StackReset(&w->scratch);
+    CHECK(m3FindStepPairs(w, 1.0f / 60.0f, &changes), "the pairs are found");
+    CHECK(m3UpdateContacts(w, &changes, 1.0f / 60.0f) == m3_success, "rebuild");
     CHECK(NearF(w->contacts.manifolds[0].points[0].normalImpulse, 3.5f, 1.0e-6f),
           "the warm-start impulse carries by feature id");
     CHECK((w->contacts.manifolds[0].points[0].flags & 1) == 1,
@@ -133,12 +129,9 @@ static void TestWarmStartCarry(void)
     // Separate the pair: the contact and its impulse vanish.
     m3Body_SetLinearVelocity(world, ball, (m3Vec3){0.0f, 0.0f, 0.0f});
     w->bodies.transforms[ball.index1 - 1].p.y = 10.0;
-    stashCount = w->contacts.pairCount;
-    old.count = stashCount;
-    memcpy(stashKeys, w->contacts.pairKeys, (size_t)stashCount * sizeof(uint64_t));
-    memcpy(stashManifolds, w->contacts.manifolds, (size_t)stashCount * sizeof(m3Manifold));
-    CHECK(m3UpdatePairs(w, 1.0f / 60.0f), "the pairs are found");
-    CHECK(m3UpdateContacts(w, &old, 1.0f / 60.0f) == m3_success, "rebuild after separation");
+    m3StackReset(&w->scratch);
+    CHECK(m3FindStepPairs(w, 1.0f / 60.0f, &changes), "the pairs are found");
+    CHECK(m3UpdateContacts(w, &changes, 1.0f / 60.0f) == m3_success, "rebuild after separation");
     int32_t contacts = 0;
     for (int32_t i = 0; i < w->contacts.pairCount; ++i)
     {

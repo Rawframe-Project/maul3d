@@ -12,6 +12,7 @@
 #include "integrate.h"
 
 #include "body_state.h"
+#include "moving.h"
 #include "rigid_flow.h"
 #include "rigid_flow_wide.h"
 #include "solver_math.h"
@@ -24,10 +25,10 @@ void m3TurnTargets(m3World* world, float dt)
 {
     float servoInvDt = 1.0f / dt;
     m3Bodies* bodies = &world->bodies;
-    for (int32_t i = 0; i < bodies->bodyPool.maxIndex; ++i)
+    M3_EACH_MOVING(world, i, 0, bodies->bodyPool.maxIndex)
     {
-        if (bodies->bodyPool.alive[i] == 0 || bodies->bodyEnabled[i] == 0 ||
-            bodies->types[i] != (uint8_t)m3_kinematicBody || bodies->bodyHasTarget[i] == 0)
+        if (bodies->bodyEnabled[i] == 0 || bodies->types[i] != (uint8_t)m3_kinematicBody ||
+            bodies->bodyHasTarget[i] == 0)
         {
             continue;
         }
@@ -50,17 +51,10 @@ void m3TurnTargets(m3World* world, float dt)
 // bodies the substep loops touch. Returns the mover count.
 int32_t m3BuildMovers(const m3World* world, int32_t* movers)
 {
-    int32_t maxBody = world->bodies.bodyPool.maxIndex;
     int32_t moverCount = 0;
-    for (int32_t i = 0; i < maxBody; ++i)
+    M3_EACH_MOVING(world, i, 0, world->bodies.bodyPool.maxIndex)
     {
-        if (world->bodies.bodyPool.alive[i] == 0 || world->bodies.bodyEnabled[i] == 0)
-        {
-            continue; // disabled bodies vanish from the step
-        }
-        uint8_t type = world->bodies.types[i];
-        if (type == (uint8_t)m3_kinematicBody ||
-            (type == (uint8_t)m3_dynamicBody && world->bodies.awake[i] != 0))
+        if (world->bodies.bodyEnabled[i] != 0) // disabled bodies vanish from the step
         {
             movers[moverCount] = i;
             moverCount += 1;

@@ -10,7 +10,7 @@
 
 // Rebuilds the manifolds of the current pairs in pair order, carrying warm-start impulses forward
 // by feature id from those of the last step.
-m3Result m3UpdateContacts(m3World* world, const m3OldContacts* old, float dt);
+m3Result m3UpdateContacts(m3World* world, m3PairChanges* changes, float dt);
 
 // The scratch m3UpdateContacts takes, for m3StepScratchBytes.
 int64_t m3ContactUpdateScratchBytes(int64_t pairs);

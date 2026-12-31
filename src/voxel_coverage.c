@@ -273,8 +273,22 @@ void m3VoxelCoverageBuild(m3World* world, int32_t slot)
     }
 }
 
+// Lets the contacts of every chunk be made anew. What one touches also follows the cells
+// and the places of those around it, so a change of one is taken as a change of all.
+static void RestartChunks(m3World* world)
+{
+    for (int32_t v = 0; v < world->voxels.voxelPool.maxIndex; ++v)
+    {
+        if (world->voxels.voxelPool.alive[v] != 0)
+        {
+            m3RestartStillness(world, world->shapes.shapeBody[world->voxels.voxelShape[v]]);
+        }
+    }
+}
+
 void m3VoxelCoverageRefreshAround(m3World* world, int32_t slot)
 {
+    RestartChunks(world);
     m3VoxelCoverageBuild(world, slot);
     for (int32_t a = 0; a < world->voxels.voxelPool.maxIndex; ++a)
     {
@@ -306,6 +320,7 @@ void m3VoxelCoverageRefreshAll(m3World* world)
 
 void m3VoxelRelink(m3World* world, int32_t slot)
 {
+    RestartChunks(world);
     ChunkPlace place = PlaceOf(world, slot);
     for (int32_t a = 0; a < world->voxels.voxelPool.maxIndex; ++a)
     {

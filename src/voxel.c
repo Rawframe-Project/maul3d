@@ -289,6 +289,7 @@ static void VoxelWakeRegion(m3World* world, int32_t shape, const int32_t lo[3], 
     int32_t slot = world->shapes.shapeVoxelIndex[shape];
     float cell = world->voxels.voxelData[slot].cellSize;
     m3Transform xf = m3ShapeWorldTransform(world, shape);
+    m3RestartStillness(world, world->shapes.shapeBody[shape]);
     // The region's eight corners in the chunk frame, rotated out,
     // padded by the speculative margin so grazing sleepers wake too.
     double wlo[3] = {1.0e30, 1.0e30, 1.0e30};

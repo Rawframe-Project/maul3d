@@ -414,7 +414,8 @@ void m3SoftBodySubstep(m3World* world, const m3SoftStep* step)
 
 void m3FinishSoftBodies(m3World* world, const uint8_t* marks)
 {
-    for (int32_t i = 0; i < world->bodies.bodyPool.maxIndex; ++i)
+    int32_t bodies = world->softBodies.softPool.maxIndex > 0 ? world->bodies.bodyPool.maxIndex : 0;
+    for (int32_t i = 0; i < bodies; ++i)
     {
         if ((marks[i] & M3_SOFT_TOUCHED) != 0u)
         {

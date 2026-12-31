@@ -55,8 +55,8 @@ float m3SweepReach(const m3World* world, int32_t body, const m3Sweep* sweep, m3V
 typedef struct FastTask
 {
     const m3World* world;
-    const m3Pos3* com0;
-    const m3Quat* rot0;
+    const int32_t* movers;
+    const m3Starts* starts;
     uint8_t* marks;
     bool bullets;  // a bullet is awake
     m3Aabb3d ways; // of all bullets that are
@@ -84,12 +84,13 @@ M3_NODISCARD static bool CanBeMet(const m3World* world, int32_t shape)
 }
 
 // Grows a box to hold a body's way, wherever it turned.
-static void HoldWay(const m3World* world, int32_t body, const m3Pos3* com0, m3Aabb3d* box)
+static void HoldWay(const m3World* world, int32_t body, const m3Starts* starts, m3Aabb3d* box)
 {
     double reach = (double)(world->bodies.maxExtents[body] + M3_AABB_MARGIN);
     m3Pos3 p = world->bodies.transforms[body].p;
     m3Vec3 r = m3RotateVec3(world->bodies.transforms[body].q, world->bodies.localCenters[body]);
-    const double from[3] = {com0[body].x, com0[body].y, com0[body].z};
+    m3Pos3 start = m3CenterBefore(world, body, starts);
+    const double from[3] = {start.x, start.y, start.z};
     const double to[3] = {p.x + (double)r.x, p.y + (double)r.y, p.z + (double)r.z};
     for (int32_t k = 0; k < 3; ++k)
     {
@@ -139,20 +140,21 @@ M3_NODISCARD static bool StraysNear(const m3World* world, int32_t body, m3Pos3 s
            MayStray(world, body, way, turn, ways);
 }
 
-// Marks the bodies of a range. A body reads its own move alone.
+// Marks the movers of a range. A body reads its own move alone.
 static void FastRange(int32_t begin, int32_t end, void* context)
 {
     const FastTask* task = (const FastTask*)context;
     const m3World* world = task->world;
-    for (int32_t i = begin; i < end; ++i)
+    for (int32_t m = begin; m < end; ++m)
     {
+        int32_t i = task->movers[m];
         bool dynamic = world->bodies.types[i] == (uint8_t)m3_dynamicBody;
-        if (world->bodies.bodyPool.alive[i] == 0 || world->bodies.awake[i] == 0 ||
-            (!dynamic && (!task->bullets || world->bodies.types[i] == (uint8_t)m3_staticBody)))
+        if (world->bodies.awake[i] == 0 || (!dynamic && !task->bullets))
         {
-            continue; // what sleeps has not moved
+            continue;
         }
-        m3Sweep sweep = m3BodySweep(world, i, task->com0, task->rot0, task->com0[i]);
+        m3Sweep sweep = m3SweepFrom(world, i, task->starts->centers[i], task->starts->rotations[i],
+                                    task->starts->centers[i]);
         m3Vec3 way = m3Sub3(sweep.c2, sweep.c1);
         float turn = m3SweepAngularRateBound(&sweep);
         turn *= dynamic || turn == 0.0f ? world->bodies.maxExtents[i] : ExtentOf(world, i);
@@ -163,7 +165,7 @@ static void FastRange(int32_t begin, int32_t end, void* context)
         }
         task->marks[i] |= reach > M3_AABB_MARGIN ? m3_markMoved : 0;
         if (task->bullets && !m3IsBullet(world, i) &&
-            StraysNear(world, i, task->com0[i], way, turn, &task->ways))
+            StraysNear(world, i, task->starts->centers[i], way, turn, &task->ways))
         {
             task->marks[i] |= m3_markStray;
         }
@@ -251,14 +253,14 @@ M3_NODISCARD static bool MarkFreeBullets(const m3World* world, const m3ContactPl
     return any;
 }
 
-bool m3MarkFastBodies(m3World* world, const m3Pos3* com0, const m3Quat* rot0,
-                      const m3ContactPlan* solved, const uint8_t* soft, uint8_t* marks,
-                      m3BulletHit* hits)
+bool m3MarkFastBodies(m3World* world, const int32_t* movers, int32_t moverCount,
+                      const m3Starts* starts, const m3ContactPlan* solved, const uint8_t* soft,
+                      uint8_t* marks, m3BulletHit* hits)
 {
     int32_t count = world->bodies.bodyPool.maxIndex;
-    FastTask task = {world, com0,
-                     rot0,  marks,
-                     false, {{HUGE_VAL, HUGE_VAL, HUGE_VAL}, {-HUGE_VAL, -HUGE_VAL, -HUGE_VAL}}};
+    FastTask task = {world,  movers,
+                     starts, marks,
+                     false,  {{HUGE_VAL, HUGE_VAL, HUGE_VAL}, {-HUGE_VAL, -HUGE_VAL, -HUGE_VAL}}};
     if (MarkFreeBullets(world, solved, soft, marks, hits))
     {
         for (int32_t i = 0; i < count; ++i)
@@ -266,18 +268,18 @@ bool m3MarkFastBodies(m3World* world, const m3Pos3* com0, const m3Quat* rot0,
             if ((marks[i] & m3_markFree) != 0)
             {
                 task.bullets = true;
-                HoldWay(world, i, com0, &task.ways);
+                HoldWay(world, i, starts, &task.ways);
             }
         }
     }
     const int32_t least = 512;
-    if (world->enqueueTask != NULL && count > 2 * least)
+    if (world->enqueueTask != NULL && moverCount > 2 * least)
     {
-        m3RunTasks(world, FastRange, &task, count, least);
+        m3RunTasks(world, FastRange, &task, moverCount, least);
     }
     else
     {
-        FastRange(0, count, &task);
+        FastRange(0, moverCount, &task);
     }
     return task.bullets;
 }
@@ -297,17 +299,17 @@ static void GrowBoxes(m3World* world, int32_t body, const m3Sweep* sweep)
     }
 }
 
-bool m3GrowStrays(m3World* world, const m3Pos3* com0, const m3Quat* rot0, const uint8_t* marks)
+bool m3GrowStrays(m3World* world, const m3Starts* starts, const uint8_t* marks)
 {
     bool any = false;
-    for (int32_t i = 0; i < world->bodies.bodyPool.maxIndex; ++i)
+    M3_EACH_MOVING(world, i, 0, world->bodies.bodyPool.maxIndex)
     {
         any = any || (marks[i] & (m3_markStray | m3_markStopped)) != 0;
         if ((marks[i] & m3_markStray) == 0)
         {
             continue;
         }
-        m3Sweep sweep = m3BodySweep(world, i, com0, rot0, com0[i]);
+        m3Sweep sweep = m3BodySweep(world, i, starts, starts->centers[i]);
         GrowBoxes(world, i, &sweep);
     }
     return any;
@@ -330,19 +332,18 @@ M3_NODISCARD static bool MayReach(const m3World* world, int32_t body, m3Pos3 sta
     return meets || world->bodies.types[body] != (uint8_t)m3_dynamicBody;
 }
 
-void m3GrowAcross(m3World* world, const m3Pos3* com0, const m3Quat* rot0, const m3Aabb3d* way,
-                  uint8_t* marks)
+void m3GrowAcross(m3World* world, const m3Starts* starts, const m3Aabb3d* way, uint8_t* marks)
 {
-    for (int32_t i = 0; i < world->bodies.bodyPool.maxIndex; ++i)
+    M3_EACH_MOVING(world, i, 0, world->bodies.bodyPool.maxIndex)
     {
         if ((marks[i] & (m3_markMoved | m3_markStray | m3_markFree)) != m3_markMoved)
         {
             continue;
         }
-        m3Sweep sweep = m3BodySweep(world, i, com0, rot0, com0[i]);
+        m3Sweep sweep = m3BodySweep(world, i, starts, starts->centers[i]);
         m3Vec3 its = m3Sub3(sweep.c2, sweep.c1);
-        if (MayReach(world, i, com0[i], its, way) &&
-            StraysNear(world, i, com0[i], its,
+        if (MayReach(world, i, starts->centers[i], its, way) &&
+            StraysNear(world, i, starts->centers[i], its,
                        m3SweepReach(world, i, &sweep, (m3Vec3){0.0f, 0.0f, 0.0f}), way))
         {
             marks[i] |= m3_markStray;
@@ -353,7 +354,7 @@ void m3GrowAcross(m3World* world, const m3Pos3* com0, const m3Quat* rot0, const 
 
 void m3RenewStrays(m3World* world, const uint8_t* marks)
 {
-    for (int32_t i = 0; i < world->bodies.bodyPool.maxIndex; ++i)
+    M3_EACH_MOVING(world, i, 0, world->bodies.bodyPool.maxIndex)
     {
         for (int32_t s = (marks[i] & m3_markStray) != 0 ? world->bodies.bodyShapeHead[i] : -1;
              s != -1; s = world->shapes.shapeNext[s])

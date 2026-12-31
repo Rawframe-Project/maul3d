@@ -386,6 +386,7 @@ const m3StateArray m3_stateTable[] = {
     M3_STATE_ARRAY(bodies.bodyIsland, int32_t, body, M3_STATE_LINK),
     M3_STATE_ARRAY(bodies.stillPasses, uint8_t, body, 0),
     M3_STATE_ARRAY(bodies.stillPose, m3Transform, body, 0),
+    M3_STATE_ARRAY(bodies.wasHot, uint8_t, body, 0),
     M3_STATE_ARRAY(bodies.invMass, float, body, 0),
     M3_STATE_ARRAY(bodies.invInertiaLocal, m3Mat3, body, 0),
     M3_STATE_ARRAY(bodies.inertiaLocal, m3Mat3, body, 0),
@@ -422,8 +423,7 @@ const m3StateArray m3_stateTable[] = {
     M3_STATE_ARRAY(contacts.stepVetoKeys, uint64_t, pair, 0),
     M3_STATE_ARRAY(contacts.replayVetoKeys, uint64_t, pair, 0),
     M3_STATE_ARRAY(contacts.stashPairKeys, uint64_t, pair, 0),
-    M3_STATE_ARRAY(contacts.stashManifolds, m3Manifold, pair, 0),
-    M3_STATE_ARRAY(contacts.stashTests, m3FullTest, pair, 0),
+    M3_STATE_ARRAY(contacts.hotPairs, int32_t, pair, 0),
 };
 
 const int32_t m3_stateTableCount = (int32_t)(sizeof(m3_stateTable) / sizeof(m3_stateTable[0]));

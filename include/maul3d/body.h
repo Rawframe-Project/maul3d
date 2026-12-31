@@ -373,12 +373,13 @@ extern "C"
     /// several readers at once.
     M3_API float m3Body_GetAngularDamping(const m3World* world, m3BodyId body);
 
-    /// Returns whether the body is a bullet.
+    /// Returns whether the bullet flag is set, on a static or kinematic body
+    /// too, where it does nothing.
     ///
     /// @param world  The world.
     /// @param body   The body.
-    /// @return Whether it is; false for a null world, and for a stale or null
-    ///         id, which counts one misuse.
+    /// @return Whether it is set; false for a null world, and for a stale or
+    ///         null id, which counts one misuse.
     /// @par Thread safety
     /// Safe from any thread; a world is used by one thread at a time, or by
     /// several readers at once.

@@ -99,4 +99,8 @@ void m3RenewProxy(m3World* world, int32_t shape);
 // The same for bodies in a list. leaves is scratch, a byte for each.
 void m3RefreshProxiesOf(m3World* world, const int32_t* bodies, int32_t count, uint8_t* leaves);
 
+// Lists the places of the hot pairs (m3PairHot) by a look at every pair: when the wake
+// pass has woken somebody after the pair update listed them.
+void m3ListHotPairs(m3World* world);
+
 #endif // MAUL3D_SRC_BROAD_PHASE_H

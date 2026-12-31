@@ -81,8 +81,9 @@ static void PrepareCommon(const m3World* world, m3JointConstraint* c, int32_t j,
                               (float)(xfB->p.z + (double)rlcB.z - xfA->p.z - (double)rlcA.z)};
     c->invMassA = DynamicMass(world, c->bodyA);
     c->invMassB = DynamicMass(world, c->bodyB);
-    c->invIA = inertia[c->bodyA];
-    c->invIB = inertia[c->bodyB];
+    // Of one that cannot turn there is none to read.
+    c->invIA = AwakeDynamic(world, c->bodyA) ? inertia[c->bodyA] : m3MakeZeroMat3();
+    c->invIB = AwakeDynamic(world, c->bodyB) ? inertia[c->bodyB] : m3MakeZeroMat3();
     c->frameQA = m3MulQuat(xfA->q, joints->jointFrameQA[j]);
     c->frameQB = m3MulQuat(xfB->q, joints->jointFrameQB[j]);
     c->softness = m3StiffJointSoftness(h);

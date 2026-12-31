@@ -248,43 +248,26 @@ static void EmitPairChange(m3World* world, uint64_t key, bool began)
 
 // Serial, after the parallel narrow phase, so events append in pair
 // order.
-void m3EmitContactEvents(m3World* world, const m3OldContacts* old)
+void m3EmitContactEvents(m3World* world, const m3PairChanges* changes)
 {
-    if (old->turned != NULL)
+    const m3Contacts* contacts = &world->contacts;
+    int32_t gone = 0;
+    for (int32_t k = 0; k < changes->lookedCount; ++k)
     {
-        for (int32_t i = 0; i < old->count; ++i)
+        int32_t i = changes->looked != NULL ? changes->looked[k] : k;
+        uint32_t turn = changes->turned[i] & 3u;
+        if (turn != m3_turnNone)
         {
-            if (old->turned[i] != m3_turnNone)
+            for (; gone < changes->goneCount && changes->gone[gone] < contacts->pairKeys[i]; ++gone)
             {
-                EmitPairChange(world, world->contacts.pairKeys[i], old->turned[i] == m3_turnBegan);
+                EmitPairChange(world, changes->gone[gone], false);
             }
+            EmitPairChange(world, contacts->pairKeys[i], turn == m3_turnBegan);
         }
-        return;
     }
-    int32_t iNew = 0;
-    int32_t iOld = 0;
-    while (iNew < world->contacts.pairCount || iOld < old->count)
+    for (; gone < changes->goneCount; ++gone)
     {
-        uint64_t keyNew =
-            iNew < world->contacts.pairCount ? world->contacts.pairKeys[iNew] : UINT64_MAX;
-        uint64_t keyOld = iOld < old->count ? old->keys[iOld] : UINT64_MAX;
-        uint64_t key = keyNew < keyOld ? keyNew : keyOld;
-        bool touchNew = false;
-        bool touchOld = false;
-        if (keyNew == key)
-        {
-            touchNew = world->contacts.manifolds[iNew].pointCount > 0;
-            iNew += 1;
-        }
-        if (keyOld == key)
-        {
-            touchOld = old->manifolds[iOld].pointCount > 0;
-            iOld += 1;
-        }
-        if (touchNew != touchOld)
-        {
-            EmitPairChange(world, key, touchNew);
-        }
+        EmitPairChange(world, changes->gone[gone], false);
     }
 }
 

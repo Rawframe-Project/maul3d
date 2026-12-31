@@ -11,6 +11,7 @@
 
 #include "fpenv.h"
 #include "key_sort.h"
+#include "moving.h"
 #include "parallel.h"
 #include "shape_bounds.h"
 #include "shape_state.h"
@@ -529,10 +530,9 @@ static void ListMoving(const m3World* world, m3PairScan* scan)
 {
     int32_t shapes = world->shapes.shapePool.maxIndex;
     memset(scan->filled, 0, (size_t)shapes);
-    for (int32_t b = 0; b < world->bodies.bodyPool.maxIndex; ++b)
+    M3_EACH_MOVING(world, b, 0, world->bodies.bodyPool.maxIndex)
     {
-        if (world->bodies.types[b] == (uint8_t)m3_staticBody || world->bodies.awake[b] == 0 ||
-            world->bodies.bodyPool.alive[b] == 0)
+        if (world->bodies.awake[b] == 0)
         {
             continue;
         }
@@ -626,8 +626,11 @@ void m3FindTreePairs(m3World* world, m3PairScan* scan)
         return; // the leaves that changed stay marked
     }
     // The candidate list when it fits, else every awake shape queries the tree
-    // directly. Both yield the same pairs.
-    if (UpdateCandidates(world))
+    // directly, as it does when few move: to go through the list would cost more. Both
+    // yield the same pairs. The leaves that changed meanwhile stay marked for the list.
+    const int32_t aQuery = 64; // what one costs, in candidates looked at
+    bool few = scan->movingCount < world->broadphase.candidateCount / aQuery;
+    if (!few && UpdateCandidates(world))
     {
         EmitCandidates(world, scan);
     }

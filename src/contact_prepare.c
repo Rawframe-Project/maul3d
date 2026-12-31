@@ -426,8 +426,9 @@ static int32_t ListFurther(const m3World* world, m3ContactConstraint* constraint
 static int32_t ListContacts(m3World* world, m3ContactConstraint* constraints)
 {
     int32_t count = 0;
-    for (int32_t i = 0; i < world->contacts.pairCount; ++i)
+    for (int32_t p = 0; p < world->contacts.hotCount; ++p)
     {
+        int32_t i = world->contacts.hotPairs[p];
         m3Manifold* manifold = &world->contacts.manifolds[i];
         uint64_t key = world->contacts.pairKeys[i];
         int32_t shapeA = (int32_t)(key >> 32);
