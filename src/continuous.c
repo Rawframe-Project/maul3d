@@ -73,9 +73,9 @@ static void TakeImpact(m3Sweeper* sw, const m3TOIInput* input)
         }
         return;
     }
-    // After too many looks it is surely clear up to there, and nothing more is known.
-    bool stops =
-        out.state == m3_toiStateHit || (out.state == m3_toiStateFailed && sw->carrier >= 0);
+    // After too many looks it is surely clear up to there, and nothing more is known: it
+    // stops there, as the rest of its way may lead through a wall.
+    bool stops = out.state == m3_toiStateHit || out.state == m3_toiStateFailed;
     if (stops && 0.0f < out.fraction &&
         (out.fraction < sw->fraction || (out.fraction == sw->fraction && sw->asked < sw->met)))
     {
