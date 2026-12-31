@@ -9,10 +9,53 @@ API, and an entry says what each changed result changes.
 
 ## [1.17.2](https://github.com/Rawframe-Project/maul3d/compare/v1.17.1...v1.17.2) (2026-12-31)
 
+Joints and stacks hold still when a world takes fewer than 240 substeps a second: at 30 Hz with
+4 substeps, as many servers run, or at 60 Hz with 2. If you step at 60 Hz with 4 substeps, the
+default, or more often, no body moves differently, unless you made contacts much stiffer. That is
+a step of `1.0f / 60.0f`: 0.0167, or the time a frame took, can be a little longer, and then
+joints change a little.
+
+**Update all players of a session together.** 1.17.2 refuses the snapshots of 1.17.1 with
+`m3_errorVersion`, and a replay container of 1.17.1 at the snapshot it holds. A game that keeps
+snapshots as saves meets that too: build the world anew from what the game itself knows, and
+save again. The API stays.
+
+**A bare journal tape of 1.17 is still taken, and can end otherwise without a sign** if it
+stepped at fewer than 240 substeps a second, since a tape does not say which solver wrote it.
+Record such tapes anew if you compare them by hash.
 
 ### Fixed
 
-* **solver:** joints and contacts no stiffer than their substeps carry ([#752](https://github.com/Rawframe-Project/maul3d/issues/752)) ([9f5c0e3](https://github.com/Rawframe-Project/maul3d/commit/9f5c0e3731ee341e746ab5e409d72482871ce3a9))
+- **Bodies on joints were thrown about at fewer than 240 substeps a second**, for as long as the
+  world ran: twelve links of a hanging chain at 5 to 13 m/s at 30 Hz with 4 substeps. Every kind
+  of joint did it, from three links on. Now they hang still, since a joint takes at most a
+  quarter of the substeps' rate as its hertz. A chain of thin links that swings hard under a
+  heavy load can still tear at that rate
+  ([#754](https://github.com/Rawframe-Project/maul3d/issues/754)).
+  ([#750](https://github.com/Rawframe-Project/maul3d/issues/750),
+  [#752](https://github.com/Rawframe-Project/maul3d/pull/752))
+- **Low stacks shook for good there, and never slept.** Columns of four to seven boxes did, at
+  110 to 230 mm/s. Now columns of up to 14 come to rest. For that a contact takes at most 3/16 of
+  the substeps' rate, and **stacks sink a little more**: ten boxes of 1 m by 45 mm in all at 30 Hz
+  with 4 substeps, where it was 26, and the highest column that stands for 30 seconds is 15 boxes
+  instead of 16. At 60 Hz with a single substep five boxes sink by 42 mm.
+  ([#752](https://github.com/Rawframe-Project/maul3d/pull/752))
+
+### What to look at
+
+- **If you made contacts stiffer with `m3World_SetContactTuning`**, a step holds them to 3/16 of
+  its substeps' rate now: 45 Hz at 60 Hz with 4 substeps, 90 with 8. Take more substeps to go
+  higher.
+- If you took 8 substeps at 30 Hz to keep joints calm, 4 are enough again. For thin links under
+  a heavy load that swing, stay at 8: they hold there.
+
+### Changed results
+
+- Joints change below 240 substeps a second and contacts at their default below 160, so at 50 Hz
+  with 4 substeps the joints alone. Contacts tuned past 3/16 of the rate change at any rate.
+- Of the hashes that the tests pin, `M3_ROLLBACK_SNAPSHOT_HASH` alone moves, since a snapshot
+  carries the solver revision.
+  ([#752](https://github.com/Rawframe-Project/maul3d/pull/752))
 
 ## [1.17.1](https://github.com/Rawframe-Project/maul3d/compare/v1.17.0...v1.17.1) (2026-12-31)
 
