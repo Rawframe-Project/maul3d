@@ -7,6 +7,28 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.17.0](https://github.com/Rawframe-Project/maul3d/compare/v1.16.1...v1.17.0) (2026-12-31)
+
+
+### Added
+
+* **solver:** a bullet goes along with a fast body that meets it ([#727](https://github.com/Rawframe-Project/maul3d/issues/727)) ([6cbc071](https://github.com/Rawframe-Project/maul3d/commit/6cbc071a33847e6ae9d183b22e6ed106362c53a0)), refs [#710](https://github.com/Rawframe-Project/maul3d/issues/710)
+
+
+### Fixed
+
+* **body:** joints and a vehicle rest while their body is disabled ([#729](https://github.com/Rawframe-Project/maul3d/issues/729)) ([0e59e41](https://github.com/Rawframe-Project/maul3d/commit/0e59e41beaf7e0ab03bbc2bcf4b7f78b3d294ffd)), refs [#721](https://github.com/Rawframe-Project/maul3d/issues/721)
+* **body:** the bullet flag counts on dynamic bodies only ([#731](https://github.com/Rawframe-Project/maul3d/issues/731)) ([a78f9e7](https://github.com/Rawframe-Project/maul3d/commit/a78f9e77ba814d4d62c18fe169a5be7269ecd63a))
+* **collision:** the distance to a long shape is exact ([#737](https://github.com/Rawframe-Project/maul3d/issues/737)) ([fdc8d3b](https://github.com/Rawframe-Project/maul3d/commit/fdc8d3ba624aa3c9c527d39e4ba8ce4fcfd5a698))
+* **shape:** sizes of height fields and restores are made in 64 bits ([#728](https://github.com/Rawframe-Project/maul3d/issues/728)) ([ce01920](https://github.com/Rawframe-Project/maul3d/commit/ce019208599d9a2488103377e1816fe09303558d))
+* **solver:** a ball that rolls fast lies on the ground ([#723](https://github.com/Rawframe-Project/maul3d/issues/723)) ([fefea84](https://github.com/Rawframe-Project/maul3d/commit/fefea84ae146a240c5441a867cebd56a7ef98e65)), refs [#554](https://github.com/Rawframe-Project/maul3d/issues/554)
+* **solver:** a long body that turns does not land through a wall ([#733](https://github.com/Rawframe-Project/maul3d/issues/733)) ([24aaf83](https://github.com/Rawframe-Project/maul3d/commit/24aaf83782e5c4af46281fc78fdb221248fc3670))
+
+
+### Changed
+
+* **world:** a step goes through what moves ([#732](https://github.com/Rawframe-Project/maul3d/issues/732)) ([8376e83](https://github.com/Rawframe-Project/maul3d/commit/8376e83f2f7e2556f36f50ea2f146663acfaa86c)), refs [#725](https://github.com/Rawframe-Project/maul3d/issues/725)
+
 ## [1.16.1](https://github.com/Rawframe-Project/maul3d/compare/v1.16.0...v1.16.1) (2026-12-29)
 
 A patch for games with rollback. A restored world now keeps the same pairs of sleeping
