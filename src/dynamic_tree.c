@@ -509,37 +509,30 @@ void m3TreeQueryMask(const m3Tree* tree, const double lo[3], const double hi[3],
 // few ulps of a double, which m3SweepPad's margin covers.
 typedef struct SweepPath
 {
-    int32_t moving[3]; // the axes the path moves along
-    int32_t movingCount;
-    int32_t enterSide[3]; // 0 when it enters by the low face, 1 by the high
-    double enterFrom[3];  // the origin less or more the pad, by that face
+    double enterFrom[3]; // the origin less or more the pad, by the face it enters
     double leaveFrom[3];
     double inverse[3];
-    double lowest[3];  // a still axis' origin less the pad, else open
-    double highest[3]; // and more it
+    double lowest[3]; // the box around the whole path, with the pad
+    double highest[3];
+    bool down[3]; // it enters by the high face
 } SweepPath;
 
 static SweepPath MakeSweepPath(const double origin[3], const double delta[3], double pad)
 {
     SweepPath path;
-    memset(&path, 0, sizeof(path));
     for (int32_t k = 0; k < 3; ++k)
     {
         double below = origin[k] - pad;
         double above = origin[k] + pad;
-        path.lowest[k] = -DBL_MAX;
-        path.highest[k] = DBL_MAX;
-        if (delta[k] == 0.0)
-        {
-            path.lowest[k] = below;
-            path.highest[k] = above;
-            continue;
-        }
-        path.inverse[k] = 1.0 / delta[k];
-        path.enterSide[k] = delta[k] > 0.0 ? 0 : 1;
-        path.enterFrom[k] = delta[k] > 0.0 ? above : below;
-        path.leaveFrom[k] = delta[k] > 0.0 ? below : above;
-        path.moving[path.movingCount++] = k;
+        bool still = delta[k] == 0.0;
+        path.down[k] = delta[k] < 0.0;
+        path.lowest[k] = path.down[k] ? below + delta[k] : below;
+        path.highest[k] = path.down[k] ? above : above + delta[k];
+        // Along an axis it does not move on it is inside from before the start to after the
+        // end, for every node its box meets.
+        path.inverse[k] = still ? 1.0 : 1.0 / delta[k];
+        path.enterFrom[k] = still ? DBL_MAX : path.down[k] ? below : above;
+        path.leaveFrom[k] = still ? -DBL_MAX : path.down[k] ? above : below;
     }
     return path;
 }
@@ -548,8 +541,7 @@ static SweepPath MakeSweepPath(const double origin[3], const double delta[3], do
 // grown by the pad, or a value past limit when it never does.
 static inline double SweepEntry(const m3TreeNode* node, const SweepPath* path, double limit)
 {
-    // The axes the path does not move along, unrolled; a moving axis'
-    // bounds are open, so it passes.
+    // Most nodes lie beside the box around the path.
     bool outside = (node->lo[0] > path->highest[0]) | (node->hi[0] < path->lowest[0]) |
                    (node->lo[1] > path->highest[1]) | (node->hi[1] < path->lowest[1]) |
                    (node->lo[2] > path->highest[2]) | (node->hi[2] < path->lowest[2]);
@@ -557,17 +549,16 @@ static inline double SweepEntry(const m3TreeNode* node, const SweepPath* path, d
     {
         return limit + 1.0;
     }
-    const double* faces[2] = {node->lo, node->hi};
     double enter = 0.0;
     double leave = limit;
-    for (int32_t i = 0; i < path->movingCount; ++i)
+    for (int32_t k = 0; k < 3; ++k)
     {
-        int32_t k = path->moving[i];
-        int32_t side = path->enterSide[k];
-        double near = (faces[side][k] - path->enterFrom[k]) * path->inverse[k];
-        double far = (faces[1 - side][k] - path->leaveFrom[k]) * path->inverse[k];
-        enter = near > enter ? near : enter;
-        leave = far < leave ? far : leave;
+        double low = path->down[k] ? node->hi[k] : node->lo[k];
+        double high = path->down[k] ? node->lo[k] : node->hi[k];
+        double in = (low - path->enterFrom[k]) * path->inverse[k];
+        double out = (high - path->leaveFrom[k]) * path->inverse[k];
+        enter = in > enter ? in : enter;
+        leave = out < leave ? out : leave;
     }
     return enter <= leave ? enter : limit + 1.0;
 }

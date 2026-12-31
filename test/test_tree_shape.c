@@ -305,7 +305,7 @@ static m3World* BuildCrowd(void)
     return world;
 }
 
-// One cast of the kind given: a sphere, a turned box or a capsule.
+// One cast of the kind given: a sphere, a turned box, a capsule or a ray.
 static bool CastOne(const m3World* world, int32_t kind, m3Pos3 from, m3Vec3 along, float size,
                     m3Quat turn, m3QueryFilter filter, m3CastHit* hit)
 {
@@ -317,6 +317,10 @@ static bool CastOne(const m3World* world, int32_t kind, m3Pos3 from, m3Vec3 alon
     {
         return m3World_CastBoxClosest(world, from, (m3Vec3){size, 0.5f * size, 0.25f}, turn, along,
                                       filter, hit);
+    }
+    if (kind == 2)
+    {
+        return m3World_CastRayClosest(world, from, along, filter, hit);
     }
     return m3World_CastCapsuleClosest(world, from, (m3Vec3){0.0f, -size, 0.0f},
                                       (m3Vec3){0.0f, size, 0.0f}, 0.5f * size, along, filter, hit);
@@ -335,7 +339,7 @@ static void TestClosestCastsSkipOnlyWhatCannotWin(void)
     int32_t ties = 0;
     for (int32_t c = 0; c < k_crowdCasts; ++c)
     {
-        int32_t kind = c % 3;
+        int32_t kind = (c / 2) % 4;
         float size = Uniform(0.05f, 0.4f);
         m3Quat turn = RandomRotation();
         m3Pos3 from;
