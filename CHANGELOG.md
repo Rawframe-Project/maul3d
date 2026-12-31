@@ -9,16 +9,30 @@ API, and an entry says what each changed result changes.
 
 ## [1.17.1](https://github.com/Rawframe-Project/maul3d/compare/v1.17.0...v1.17.1) (2026-12-31)
 
-
-### Fixed
-
-* **query:** a cast from far away meets the ground plane ([#744](https://github.com/Rawframe-Project/maul3d/issues/744)) ([a94c417](https://github.com/Rawframe-Project/maul3d/commit/a94c41759e6ff9e6415bb26dba3b07d224ff2f0e)), refs [#743](https://github.com/Rawframe-Project/maul3d/issues/743)
-* **query:** a sharp cast from far away has a normal ([#742](https://github.com/Rawframe-Project/maul3d/issues/742)) ([276bed5](https://github.com/Rawframe-Project/maul3d/commit/276bed57cb43d077862f59948a16f8b177e1921f)), refs [#741](https://github.com/Rawframe-Project/maul3d/issues/741)
-
+Rays that go far through many bodies are fast now, and shapes cast from tens of kilometers
+away find the ground. No simulation moves: snapshots, tapes and containers of 1.17.0 are read
+as before. The API stays.
 
 ### Changed
 
-* **query:** a ray goes through the tree by its line, nearest first ([#740](https://github.com/Rawframe-Project/maul3d/issues/740)) ([11a0c45](https://github.com/Rawframe-Project/maul3d/commit/11a0c45f05acb03b30ba9ffe96be7a57c254e3d4))
+- **A ray goes through the world by its line, nearest first**, and no longer asks everything in
+  the box around its whole way. The longer and the more slanted it is, and the more bodies lie
+  in that box, the more it gains. In a pile of 10,000 boxes, 13 m wide, a slanted ray of 50 m
+  takes 0.13 microseconds instead of 51, which is 380 times less, one of 10 m 10 times less
+  and one of 2 m half. Among towers over 100 m a level or slanted ray of 50 m takes 16 to 22
+  times less, and one of 2 m what it took. A ray that meets nothing at all takes 8 nanoseconds
+  more. No answer changes. ([#740](https://github.com/Rawframe-Project/maul3d/pull/740))
+
+### Fixed
+
+- **A shape cast from 64 km or more fell through a ground plane.** Of the boxes 97 % did from
+  64 km and all from 128 km, of the spheres and capsules 97 % from 512 km. Now none does, up to
+  1,000 km. Rays always met it. ([#743](https://github.com/Rawframe-Project/maul3d/issues/743),
+  [#744](https://github.com/Rawframe-Project/maul3d/pull/744))
+- **A box or a hull cast from 32 km or more could hit without a normal**, and from 128 km
+  nearly always did. It gives the normal of the face it lands on.
+  ([#741](https://github.com/Rawframe-Project/maul3d/issues/741),
+  [#742](https://github.com/Rawframe-Project/maul3d/pull/742))
 
 ## [1.17.0](https://github.com/Rawframe-Project/maul3d/compare/v1.16.1...v1.17.0) (2026-12-31)
 
