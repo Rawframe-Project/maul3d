@@ -7,6 +7,33 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.17.1](https://github.com/Rawframe-Project/maul3d/compare/v1.17.0...v1.17.1) (2026-12-31)
+
+Rays that go far through many bodies are fast now, and shapes cast from tens of kilometers
+away find the ground. No simulation moves: snapshots, tapes and containers of 1.17.0 are read
+as before. The API stays.
+
+### Changed
+
+- **A ray goes through the world by its line, nearest first**, and no longer asks everything in
+  the box around its whole way. The longer and the more slanted it is, and the more bodies lie
+  in that box, the more it gains. In a pile of 10,000 boxes, 13 m wide, a slanted ray of 50 m
+  takes 0.13 microseconds instead of 51, which is 380 times less, one of 10 m 10 times less
+  and one of 2 m half. Among towers over 100 m a level or slanted ray of 50 m takes 16 to 22
+  times less, and one of 2 m what it took. A ray that meets nothing at all takes 8 nanoseconds
+  more. No answer changes. ([#740](https://github.com/Rawframe-Project/maul3d/pull/740))
+
+### Fixed
+
+- **A shape cast from 64 km or more fell through a ground plane.** Of the boxes 97 % did from
+  64 km and all from 128 km, of the spheres and capsules 97 % from 512 km. Now none does, up to
+  1,000 km. Rays always met it. ([#743](https://github.com/Rawframe-Project/maul3d/issues/743),
+  [#744](https://github.com/Rawframe-Project/maul3d/pull/744))
+- **A box or a hull cast from 32 km or more could hit without a normal**, and from 128 km
+  nearly always did. It gives the normal of the face it lands on.
+  ([#741](https://github.com/Rawframe-Project/maul3d/issues/741),
+  [#742](https://github.com/Rawframe-Project/maul3d/pull/742))
+
 ## [1.17.0](https://github.com/Rawframe-Project/maul3d/compare/v1.16.1...v1.17.0) (2026-12-31)
 
 Fast bodies are held better, and what sleeps costs next to nothing. A bullet is no longer
