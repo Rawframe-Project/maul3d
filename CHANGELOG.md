@@ -9,25 +9,93 @@ API, and an entry says what each changed result changes.
 
 ## [1.17.0](https://github.com/Rawframe-Project/maul3d/compare/v1.16.1...v1.17.0) (2026-12-31)
 
+Fast bodies are held better, and what sleeps costs next to nothing. A bullet is no longer
+passed by a fast body that crosses its way. A long body that spins no longer lands through
+a thin wall. A fast ball rolls on the ground and not in it. A world with 20,000 sleeping
+bodies and one awake takes about 20 microseconds a step instead of 440. The API stays.
+
+Results change: **snapshots, journal tapes and replay containers of 1.16 are refused**
+with `m3_errorVersion`, so record them anew. That holds for a bare tape too, which 1.16.1
+still took from 1.16.0.
+
+**Build your program again with these headers.** `m3CreateWorld` refuses a def made
+with those of another minor version.
 
 ### Added
 
-* **solver:** a bullet goes along with a fast body that meets it ([#727](https://github.com/Rawframe-Project/maul3d/issues/727)) ([6cbc071](https://github.com/Rawframe-Project/maul3d/commit/6cbc071a33847e6ae9d183b22e6ed106362c53a0)), refs [#710](https://github.com/Rawframe-Project/maul3d/issues/710)
-
-
-### Fixed
-
-* **body:** joints and a vehicle rest while their body is disabled ([#729](https://github.com/Rawframe-Project/maul3d/issues/729)) ([0e59e41](https://github.com/Rawframe-Project/maul3d/commit/0e59e41beaf7e0ab03bbc2bcf4b7f78b3d294ffd)), refs [#721](https://github.com/Rawframe-Project/maul3d/issues/721)
-* **body:** the bullet flag counts on dynamic bodies only ([#731](https://github.com/Rawframe-Project/maul3d/issues/731)) ([a78f9e7](https://github.com/Rawframe-Project/maul3d/commit/a78f9e77ba814d4d62c18fe169a5be7269ecd63a))
-* **collision:** the distance to a long shape is exact ([#737](https://github.com/Rawframe-Project/maul3d/issues/737)) ([fdc8d3b](https://github.com/Rawframe-Project/maul3d/commit/fdc8d3ba624aa3c9c527d39e4ba8ce4fcfd5a698))
-* **shape:** sizes of height fields and restores are made in 64 bits ([#728](https://github.com/Rawframe-Project/maul3d/issues/728)) ([ce01920](https://github.com/Rawframe-Project/maul3d/commit/ce019208599d9a2488103377e1816fe09303558d))
-* **solver:** a ball that rolls fast lies on the ground ([#723](https://github.com/Rawframe-Project/maul3d/issues/723)) ([fefea84](https://github.com/Rawframe-Project/maul3d/commit/fefea84ae146a240c5441a867cebd56a7ef98e65)), refs [#554](https://github.com/Rawframe-Project/maul3d/issues/554)
-* **solver:** a long body that turns does not land through a wall ([#733](https://github.com/Rawframe-Project/maul3d/issues/733)) ([24aaf83](https://github.com/Rawframe-Project/maul3d/commit/24aaf83782e5c4af46281fc78fdb221248fc3670))
-
+- **A bullet goes along with a fast body that meets it**, where it was run over or flown
+  through before. It holds for a bullet that flies free, which touches nothing but that body
+  and hangs on no joint, and for a body that is no lighter than the bullet. Of 200 shots at
+  80 m/s at a target that carries a resting bullet away, all meet it now, and about 50 did.
+  The guide says [what can still pass a bullet](https://github.com/Rawframe-Project/maul3d/blob/v1.17.0/docs/user/bodies-and-shapes.md).
+  ([#727](https://github.com/Rawframe-Project/maul3d/pull/727))
 
 ### Changed
 
-* **world:** a step goes through what moves ([#732](https://github.com/Rawframe-Project/maul3d/issues/732)) ([8376e83](https://github.com/Rawframe-Project/maul3d/commit/8376e83f2f7e2556f36f50ea2f146663acfaa86c)), refs [#725](https://github.com/Rawframe-Project/maul3d/issues/725)
+- **What sleeps or stands costs a step next to nothing.** 20,000 sleeping crates take 0.57
+  million instructions a step instead of 10.3 million, and the same with one ball awake about
+  20 microseconds instead of 440. What is awake costs what it did. No result moves by it.
+  ([#732](https://github.com/Rawframe-Project/maul3d/pull/732))
+- The default world takes 26.0 MiB instead of 29.8. The formula in the
+  [guide](https://github.com/Rawframe-Project/maul3d/blob/v1.17.0/docs/user/limits.md) was out
+  of date and is measured anew, so look again if you size `pairCapacity` by it.
+  ([#732](https://github.com/Rawframe-Project/maul3d/pull/732))
+
+### Fixed
+
+- **A wall or a platform with `enableBullet` set stopped nothing that is fast.** The flag
+  meant for bullets took it out of every sweep, so a ball at 100 m/s passed a wall of 4 cm in
+  47 of 50 shots. A flag left on in a copied body def was enough. It counts on dynamic bodies
+  only now. ([#731](https://github.com/Rawframe-Project/maul3d/pull/731))
+- **A long body that spins and lands nearly flat went through a thin wall with one end**, in
+  6 % of such landings of rods of 1 to 60 m, and sank an end into a plane in 15 %. Neither
+  happens now, and the sweep takes fewer steps.
+  ([#733](https://github.com/Rawframe-Project/maul3d/pull/733),
+  [#737](https://github.com/Rawframe-Project/maul3d/pull/737))
+- **Distances to long shapes were wrong**, by up to 15 mm at a box 100 m wide and 16 cm at one
+  of a kilometer, and with them overlaps, shape casts, characters and the sweeps of fast
+  bodies. They are right to 0.1 mm and 1.3 mm now.
+  ([#737](https://github.com/Rawframe-Project/maul3d/pull/737))
+- **A box or a cylinder cast onto a wide floor could give a wrong normal, or stop too early or
+  too late**, by more than 12 mm in up to 9 % of the casts of a turned box onto a floor of a
+  kilometer. In 4.8 million casts none does now.
+  ([#546](https://github.com/Rawframe-Project/maul3d/issues/546),
+  [#737](https://github.com/Rawframe-Project/maul3d/pull/737))
+- **A ball or a capsule that rolls fast lies on the ground.** It lay up to 185 mm deep in it
+  at 100 m/s, and met the side of the next tile.
+  ([#723](https://github.com/Rawframe-Project/maul3d/pull/723))
+- **The joints of a disabled body rest, and so does a vehicle on a disabled chassis.** What
+  hung on the body falls, and when it is enabled again the joint holds the two together as
+  they are then. Cloth that is anchored to it goes on hanging.
+  ([#729](https://github.com/Rawframe-Project/maul3d/pull/729))
+- A joint between two bodies that are not dynamic drops the load it last bore, which could
+  still break it. ([#729](https://github.com/Rawframe-Project/maul3d/pull/729))
+
+### Changed results
+
+- Every body that rolls: a marble run ends otherwise, by up to 1.7 mm at 5 rad/s for a ball
+  of 50 cm. ([#723](https://github.com/Rawframe-Project/maul3d/pull/723))
+- Whatever asks for a distance, mostly in the last bits and by more beside a shape wider than
+  some 20 m: fast bodies, characters and movers, overlaps, shape casts and other queries,
+  explosions, and the contacts of a capsule beside an edge of a hull and of a hull near a
+  triangle that no axis finds. ([#733](https://github.com/Rawframe-Project/maul3d/pull/733),
+  [#737](https://github.com/Rawframe-Project/maul3d/pull/737))
+- Bullets: more blows in the air reach them, and more of those press them through what lies
+  behind. Of 115,200 blows by dynamic bodies 105,319 land and 2.0 % of those go through the
+  ground, where 67,514 landed and 0.4 % did; for kinematic bodies it is 8.6 % instead of 5.8.
+  Nearly all are thin plates that can move
+  ([#736](https://github.com/Rawframe-Project/maul3d/issues/736)). On a plane 68 of 13,323 are
+  below it for up to 3 seconds.
+  ([#727](https://github.com/Rawframe-Project/maul3d/pull/727))
+- Long bodies on rough ground: a step brings one more than 2 mm deeper than it was 0.84 % more
+  often, by a search over ninety random starts (125.91 times before, 126.97 now; three standard
+  errors). Two seconds later as many lie deep as before, 1,349 and 1,352 of 46,080
+  ([#739](https://github.com/Rawframe-Project/maul3d/issues/739)).
+  ([#733](https://github.com/Rawframe-Project/maul3d/pull/733))
+- Slim capsules that roll at 200 rad/s and more hop, one of 10 cm radius at 20 m/s by about
+  5 cm, where they lay in the ground before
+  ([#722](https://github.com/Rawframe-Project/maul3d/issues/722)).
+  ([#723](https://github.com/Rawframe-Project/maul3d/pull/723))
 
 ## [1.16.1](https://github.com/Rawframe-Project/maul3d/compare/v1.16.0...v1.16.1) (2026-12-29)
 
