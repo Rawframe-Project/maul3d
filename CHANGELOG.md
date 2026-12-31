@@ -7,6 +7,13 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.17.2](https://github.com/Rawframe-Project/maul3d/compare/v1.17.1...v1.17.2) (2026-12-31)
+
+
+### Fixed
+
+* **solver:** joints and contacts no stiffer than their substeps carry ([#752](https://github.com/Rawframe-Project/maul3d/issues/752)) ([9f5c0e3](https://github.com/Rawframe-Project/maul3d/commit/9f5c0e3731ee341e746ab5e409d72482871ce3a9))
+
 ## [1.17.1](https://github.com/Rawframe-Project/maul3d/compare/v1.17.0...v1.17.1) (2026-12-31)
 
 Rays that go far through many bodies are fast now, and shapes cast from tens of kilometers
