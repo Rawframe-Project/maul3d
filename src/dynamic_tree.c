@@ -515,13 +515,16 @@ typedef struct SweepPath
     double lowest[3]; // the box around the whole path, with the pad
     double highest[3];
     bool down[3]; // it enters by the high face
+    bool brief;   // it is shorter than the pad is wide
 } SweepPath;
 
 static SweepPath MakeSweepPath(const double origin[3], const double delta[3], double pad)
 {
     SweepPath path;
+    double length = 0.0;
     for (int32_t k = 0; k < 3; ++k)
     {
+        length += delta[k] < 0.0 ? -delta[k] : delta[k];
         double below = origin[k] - pad;
         double above = origin[k] + pad;
         bool still = delta[k] == 0.0;
@@ -534,6 +537,7 @@ static SweepPath MakeSweepPath(const double origin[3], const double delta[3], do
         path.enterFrom[k] = still ? DBL_MAX : path.down[k] ? below : above;
         path.leaveFrom[k] = still ? -DBL_MAX : path.down[k] ? above : below;
     }
+    path.brief = length < pad;
     return path;
 }
 
@@ -548,6 +552,10 @@ static inline double SweepEntry(const m3TreeNode* node, const SweepPath* path, d
     if (outside)
     {
         return limit + 1.0;
+    }
+    if (path->brief)
+    {
+        return 0.0; // where it enters hardly tells one node from another
     }
     double enter = 0.0;
     double leave = limit;

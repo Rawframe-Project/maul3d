@@ -508,6 +508,10 @@ static void ShapeCastTestPlane(m3ShapeCastContext* ctx, int32_t shape)
 
 static void TestAnyShape(m3ShapeCastContext* ctx, int32_t shape)
 {
+    if (ctx->best.hit && ctx->best.fraction == 0.0f && shape > ctx->bestShape)
+    {
+        return; // nothing comes before the start, and the lower shape wins there
+    }
     if (ctx->world->shapes.shapeType[shape] == (uint8_t)m3_planeShape)
     {
         ShapeCastTestPlane(ctx, shape);

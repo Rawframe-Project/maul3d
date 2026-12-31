@@ -646,6 +646,10 @@ static void KeepRay(m3RayCastContext* ctx, int32_t shape, const m3Transform* xf,
 
 static void RayTestShape(m3RayCastContext* ctx, int32_t shape)
 {
+    if (ctx->best.hit && ctx->best.fraction == 0.0f && shape > ctx->bestShape)
+    {
+        return; // nothing comes before the start, and the lower shape wins there
+    }
     const m3World* world = ctx->world;
     int32_t body = world->shapes.shapeBody[shape];
     if (body == ctx->ignoreBody || (ctx->pastSensors && world->shapes.shapeSensor[shape] != 0))
