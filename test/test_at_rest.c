@@ -187,9 +187,10 @@ M3_NODISCARD static bool SameContacts(const m3World* a, const m3World* b)
 
 static void TestARunningWorldLeavesNothingOut(void)
 {
-    // Of 900 worlds those that between them part for each of a dozen broken passes, which leave
-    // out too much, and three more. All of them would take minutes under the sanitizers.
-    static const int32_t worlds[9] = {0, 1, 2, 6, 150, 281, 435, 517, 698};
+    // Of 4,900 worlds nine that between them part for each of eleven broken passes, which leave
+    // out too much. Three have no room for all pairs, on a box, on a mesh and on chunks. All of
+    // them would take minutes under the sanitizers.
+    static const int32_t worlds[9] = {7, 11, 68, 128, 281, 1452, 2629, 3878, 4227};
     static uint8_t saved[k_room];
     int32_t parted = 0;
     for (int32_t w = 0; w < 9; ++w)
@@ -206,7 +207,7 @@ static void TestARunningWorldLeavesNothingOut(void)
         def.characterCapacity = 1;
         def.vehicleCapacity = 1;
         def.pairCapacity = n % 4 == 3 ? 24 : 256;
-        def.furtherCapacity = n % 6 == 1 ? 3 : 0; // on half the meshes
+        def.furtherCapacity = n % 6 == 1 ? 3 : 0; // on some of the meshes
         Yard yard = {.world = NewWorld(&def)};
         FillYard(&yard, n % 3);
         m3World* twin = NewWorld(&def);
