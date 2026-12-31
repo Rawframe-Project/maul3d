@@ -11,6 +11,11 @@ neither pushes nor breaks, and what hung on it falls. Once both bodies are
 enabled it works again, from no stored impulse. A joint with no dynamic body
 at either end has nothing to hold either, and lets its load go.
 
+A joint gives a little under its load, as a spring of 60 Hz does, or of a
+quarter of the substeps' rate where that is less. Twelve links of 1 m that
+hang are 1 cm longer than they are at 240 substeps a second, 4 cm at 120 and
+16 cm at 60.
+
 ## A door on a hinge
 
 ```c

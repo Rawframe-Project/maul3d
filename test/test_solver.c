@@ -107,6 +107,35 @@ static void TestStandingStack(void)
     m3DestroyWorld(world);
 }
 
+// A column of four boxes lies still at 120 substeps a second. Contacts that are
+// as stiff there as at 240 shake it for good, at 230 mm/s.
+static void TestColumnRestsAtLongSubsteps(void)
+{
+    m3World* world = MakeWorld();
+    (void)AddGroundPlane(world, 0.6f);
+    m3BodyId top = {0};
+    for (int32_t i = 0; i < 4; ++i)
+    {
+        m3BodyDef def = m3DefaultBodyDef();
+        def.type = m3_dynamicBody;
+        def.position = (m3Pos3){0.0, (double)i + 0.5, 0.0};
+        def.enableSleep = false;
+        top = NewBody(world, &def);
+        m3ShapeDef shape = m3DefaultShapeDef();
+        shape.density = 1000.0f;
+        (void)NewBoxShape(world, top, &shape, (m3Vec3){0.5f, 0.5f, 0.5f});
+    }
+    float most = 0.0f;
+    for (int32_t i = 0; i < 300; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 30.0f, 4);
+        m3Vec3 v = m3Body_GetLinearVelocity(world, top);
+        most = i < 270 ? 0.0f : fmaxf(most, fabsf(v.x) + fabsf(v.y) + fabsf(v.z));
+    }
+    CHECK(most < 0.001f, "the column lies still");
+    m3DestroyWorld(world);
+}
+
 static void TestRestitution(void)
 {
     m3World* world = MakeWorld();
@@ -1595,6 +1624,7 @@ int main(void)
     TestFreeFall();
     TestRestOnPlane();
     TestStandingStack();
+    TestColumnRestsAtLongSubsteps();
     TestRestitution();
     TestBounceHeldWithinSpeedLimit();
     TestFrictionSlows();

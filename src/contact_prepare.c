@@ -507,9 +507,10 @@ static void PrepareRange(int32_t begin, int32_t end, void* context)
 int32_t m3PrepareContacts(m3World* world, m3ContactConstraint* constraints, const m3Mat3* inertia,
                           float h, float dt, int32_t* listed)
 {
+    float hertz = m3HertzWithin(world->contactHertz, M3_CONTACT_HERTZ_SHARE, h);
     m3Softness soft[2] = {
-        m3MakeSoft(world->contactHertz, world->contactDampingRatio, h),
-        m3MakeSoft(2.0f * world->contactHertz, world->contactDampingRatio, h),
+        m3MakeSoft(hertz, world->contactDampingRatio, h),
+        m3MakeSoft(2.0f * hertz, world->contactDampingRatio, h),
     };
     *listed = ListContacts(world, constraints);
     // The seams first: they are told from what carries a body now, and the

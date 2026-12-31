@@ -115,7 +115,8 @@ extern "C"
         // Tuning knobs. All journaled-settable at runtime too;
         // they are engine STATE: snapshots carry them and replays
         // reproduce them.
-        float contactHertz;         // contact softness frequency (30), up to 1e5
+        float contactHertz;         // contact softness frequency (30), up to 1e5; a step
+                                    // takes at most 3/16 of its substeps' rate
         float contactDampingRatio;  // contact softness damping (10), up to 1e4
         float contactPushMaxSpeed;  // max depenetration speed (3), up to 1e5
         float restitutionThreshold; // impact speed under it: no bounce (1)
@@ -345,6 +346,8 @@ extern "C"
     /// m/s), each positive. Journaled. Static contacts
     /// use twice the frequency: a soft row against something
     /// immovable stores energy under a tall stack.
+    /// A step takes at most 3/16 of its substeps' rate, 45 Hz at 240
+    /// substeps a second: a low stack of stiffer contacts shakes.
     /// A null world does nothing. A hertz, damping ratio or push speed that is
     /// not positive or is NaN, or past 1e5, 1e4 or 1e5 or infinite, or a call
     /// from host code the world is running, changes nothing, is not journaled
