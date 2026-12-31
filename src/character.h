@@ -29,6 +29,6 @@ void m3CharacterRefreshGrounding(m3World* world, int32_t slot);
 
 int32_t m3CharacterSlot(const m3World* world, m3CharacterId characterId);
 
-void m3CharacterCarryRiders(m3World* world, const m3Pos3* com0, const m3Quat* rot0);
+void m3CharacterCarryRiders(m3World* world, const m3Starts* starts);
 
 #endif // MAUL3D_SRC_CHARACTER_H

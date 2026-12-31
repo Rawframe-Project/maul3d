@@ -527,6 +527,21 @@ static void PackBlocks(m3World* world, m3ContactPlan* plan)
     }
 }
 
+// Clears the colors used by each body, or where few have a contact, by those.
+static void ClearColors(const m3ContactPlan* plan, uint32_t* used, int32_t bodies)
+{
+    if (plan->count > bodies / 8)
+    {
+        memset(used, 0, (size_t)bodies * sizeof(uint32_t));
+        return;
+    }
+    for (int32_t i = 0; i < plan->count; ++i)
+    {
+        used[plan->constraints[i].bodyA] = 0;
+        used[plan->constraints[i].bodyB] = 0;
+    }
+}
+
 bool m3ColorContacts(m3World* world, m3ContactPlan* plan)
 {
     int32_t count = plan->count;
@@ -541,7 +556,7 @@ bool m3ColorContacts(m3World* world, m3ContactPlan* plan)
     {
         return false;
     }
-    memset(used, 0, (size_t)(maxBody > 0 ? maxBody : 1) * sizeof(uint32_t));
+    ClearColors(plan, used, maxBody);
     int32_t counts[M3_GRAPH_COLORS + 1];
     memset(counts, 0, sizeof(counts));
     for (int32_t i = 0; i < count; ++i)

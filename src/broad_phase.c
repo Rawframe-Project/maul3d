@@ -14,6 +14,7 @@
 
 #include "further.h"
 #include "key_sort.h"
+#include "moving.h"
 #include "pair_search.h"
 #include "parallel.h"
 #include "shape_bounds.h"
@@ -89,6 +90,7 @@ static void DropDeadFrozenKeys(m3World* world)
         contacts->sleepingPairKeys[w++] = key;
     }
     contacts->sleepingPairCount = w;
+    contacts->frozenChanged = 1;
     memset(contacts->frozenDeadBefore, 0, (size_t)world->shapes.shapeCapacity * sizeof(int32_t));
     contacts->frozenDeadCount = 0;
 }
@@ -115,6 +117,8 @@ static void SortFrozenKeys(m3World* world, uint64_t* spare)
     }
     contacts->sleepingPairCount = w;
     contacts->frozenDirty = 0;
+    contacts->frozenChanged = 1;
+    contacts->coldQuiet = 0; // somebody fell asleep, and pairs that were hot are cold
 }
 
 // Files a key in the frozen buffer, which keeps the lowest ones as the pair table does. A
@@ -127,6 +131,9 @@ static void FileFrozenKey(m3World* world, uint64_t key, bool anew)
     m3Contacts* contacts = &world->contacts;
     uint64_t* keys = contacts->sleepingPairKeys;
     int32_t room = contacts->pairCapacity;
+    // Should one of the two move by the next step, it has woken.
+    world->bodies.wasHot[world->shapes.shapeBody[(int32_t)(key >> 32)]] = 0;
+    world->bodies.wasHot[world->shapes.shapeBody[(int32_t)(key & 0xFFFFFFFFu)]] = 0;
     if (contacts->sleepingPairCount < room)
     {
         keys[contacts->sleepingPairCount++] = key;
@@ -609,28 +616,137 @@ static void EmitPlanePairs(m3World* world, const m3PairScan* scan)
     }
 }
 
-// Merge the frozen buffer: only pairs that are STILL
-// cold and alive emit; the same walk compacts the buffer, so a
-// wake or a destroy needs no bookkeeping anywhere else. The
-// fresh passes emit only hot pairs, so the union is
-// duplicate-free.
-static void EmitFrozenPairs(m3World* world)
+// Whether a body that rested in the last step can move now: only then does the frozen
+// buffer hold a pair that is hot.
+M3_NODISCARD static bool SomeoneWoke(m3World* world)
 {
+    m3Bodies* bodies = &world->bodies;
+    const uint64_t ones = 0x0101010101010101u;
+    uint64_t woke = 0;
+    for (int32_t at = 0; at < bodies->bodyPool.maxIndex; at += 8)
+    {
+        int32_t left = bodies->bodyPool.maxIndex - at;
+        uint64_t types = m3EightBytes(bodies->types + at, left);
+        uint64_t before = m3EightBytes(bodies->wasHot + at, left);
+        // Awake, and not static.
+        uint64_t hot = (types | (types >> 1)) & m3EightBytes(bodies->awake + at, left) & ones;
+        woke |= hot & ~before;
+        for (int32_t k = 0; hot != before && k < 8 && k < left; ++k)
+        {
+            bodies->wasHot[at + k] = (uint8_t)((hot >> (8 * k)) & 1u);
+        }
+    }
+    return woke != 0;
+}
+
+// Drops the pairs from the frozen buffer that have become hot, so that a wake
+// needs no bookkeeping anywhere else.
+static void DropHotKeys(m3World* world)
+{
+    m3Contacts* contacts = &world->contacts;
     int32_t w = 0;
+    for (int32_t k = 0; k < contacts->sleepingPairCount; ++k)
+    {
+        uint64_t key = contacts->sleepingPairKeys[k];
+        contacts->sleepingPairKeys[w] = key;
+        w += m3PairHot(world, (int32_t)(key >> 32), (int32_t)(key & 0xFFFFFFFFu)) ? 0 : 1;
+    }
+    contacts->sleepingPairCount = w;
+    contacts->frozenChanged = 1;
+}
+
+#ifndef NDEBUG
+// Whether every pair of the frozen buffer is of live shapes, and cold.
+M3_NODISCARD static bool FrozenKeysHold(const m3World* world)
+{
+    bool hold = true;
     for (int32_t k = 0; k < world->contacts.sleepingPairCount; ++k)
     {
-        uint64_t key = world->contacts.sleepingPairKeys[k];
-        int32_t i = (int32_t)(key >> 32);
-        int32_t j = (int32_t)(key & 0xFFFFFFFFu);
-        if (world->shapes.shapePool.alive[i] == 0 || world->shapes.shapePool.alive[j] == 0 ||
-            m3PairHot(world, i, j))
-        {
-            continue;
-        }
-        world->contacts.sleepingPairKeys[w++] = key;
-        m3PushPair(world, key);
+        int32_t i = (int32_t)(world->contacts.sleepingPairKeys[k] >> 32);
+        int32_t j = (int32_t)(world->contacts.sleepingPairKeys[k] & 0xFFFFFFFFu);
+        hold = hold && world->shapes.shapePool.alive[i] != 0 &&
+               world->shapes.shapePool.alive[j] != 0 && !m3PairHot(world, i, j);
     }
-    world->contacts.sleepingPairCount = w;
+    return hold;
+}
+#define ASSERT_FROZEN_KEYS(world) M3_ASSERT(FrozenKeysHold(world))
+#else
+#define ASSERT_FROZEN_KEYS(world) ((void)(world))
+#endif
+
+void m3ListHotPairs(m3World* world)
+{
+    m3Contacts* contacts = &world->contacts;
+    int32_t count = 0;
+    for (int32_t i = 0; i < contacts->pairCount; ++i)
+    {
+        uint64_t key = contacts->pairKeys[i];
+        contacts->hotPairs[count] = i;
+        count += m3PairHot(world, (int32_t)(key >> 32), (int32_t)(key & 0xFFFFFFFFu)) ? 1 : 0;
+    }
+    contacts->hotCount = count;
+}
+
+// Whether the hot pairs, which are sorted and are all there is so far, make the last step's
+// list again with the cold ones. Then that list takes the place of the new one.
+M3_NODISCARD static bool ListStands(m3Contacts* contacts)
+{
+    bool stands = contacts->frozenChanged == 0 && contacts->pairCount == contacts->hotCount &&
+                  contacts->stashPairCount == contacts->pairCount + contacts->sleepingPairCount;
+    for (int32_t i = 0; i < contacts->pairCount && stands; ++i)
+    {
+        stands = contacts->pairKeys[i] == contacts->stashPairKeys[contacts->hotPairs[i]];
+    }
+    if (stands)
+    {
+        uint64_t* keys = contacts->pairKeys;
+        contacts->pairKeys = contacts->stashPairKeys;
+        contacts->stashPairKeys = keys;
+        contacts->pairCount = contacts->stashPairCount;
+    }
+    return stands;
+}
+
+// Adds the cold pairs to the hot ones, which are sorted and are all there is so far, and
+// lists the places of the hot ones. False, with nothing done, when the table is too small
+// for all.
+M3_NODISCARD static bool MergeColdPairs(m3World* world)
+{
+    m3Contacts* contacts = &world->contacts;
+    int32_t hot = contacts->pairCount;
+    int32_t cold = contacts->sleepingPairCount;
+    if (cold > contacts->pairCapacity - hot || contacts->pairsHeaped != 0)
+    {
+        return false;
+    }
+    // From the back, so that a hot key is moved before its place is written.
+    int32_t left = cold;
+    for (int32_t i = hot - 1; i >= 0; --i)
+    {
+        uint64_t key = contacts->pairKeys[i];
+        // Most hot keys have no cold one between them and the next.
+        bool behind = left == 0 || contacts->sleepingPairKeys[left - 1] < key;
+        int32_t from = behind ? left : 0;
+        for (int32_t to = left; from < to;)
+        {
+            int32_t middle = from + (to - from) / 2;
+            bool below = contacts->sleepingPairKeys[middle] < key;
+            from = below ? middle + 1 : from;
+            to = below ? to : middle;
+        }
+        if (!behind)
+        {
+            memcpy(contacts->pairKeys + i + 1 + from, contacts->sleepingPairKeys + from,
+                   (size_t)(left - from) * sizeof(uint64_t));
+        }
+        contacts->pairKeys[i + from] = key;
+        contacts->hotPairs[i] = i + from;
+        left = from;
+    }
+    memcpy(contacts->pairKeys, contacts->sleepingPairKeys, (size_t)left * sizeof(uint64_t));
+    contacts->hotCount = hot;
+    contacts->pairCount = hot + cold;
+    return true;
 }
 
 void m3MendLeaves(m3World* world)
@@ -676,6 +792,7 @@ bool m3UpdatePairs(m3World* world, float dt)
         // runs. Equality with the linear run is by construction, not by
         // bookkeeping.
         world->contacts.sleepingPairCount = 0;
+        world->contacts.frozenChanged = 1;
         world->contacts.pairsFullQuery = 0;
         for (int32_t b = 0; b < world->bodies.bodyPool.maxIndex; ++b)
         {
@@ -713,11 +830,27 @@ bool m3UpdatePairs(m3World* world, float dt)
 
     EmitPlanePairs(world, &scan);
     m3FindTreePairs(world, &scan);
-    EmitFrozenPairs(world);
-
-    // One sort restores the canonical ascending order. Keys are
-    // integers, so the order is the one any sort gives.
-    m3SortKeys(world->contacts.pairKeys, spare, world->contacts.pairCount);
+    if (SomeoneWoke(world))
+    {
+        DropHotKeys(world);
+    }
+    ASSERT_FROZEN_KEYS(world);
+    // The searches find only hot pairs, so with the frozen ones none is there twice.
+    // Keys are integers, so the order is the one any sort gives.
+    if (world->contacts.pairsHeaped == 0)
+    {
+        m3SortKeys(world->contacts.pairKeys, spare, world->contacts.pairCount);
+    }
+    if (!ListStands(&world->contacts) && !MergeColdPairs(world))
+    {
+        for (int32_t k = 0; k < world->contacts.sleepingPairCount; ++k)
+        {
+            m3PushPair(world, world->contacts.sleepingPairKeys[k]);
+        }
+        m3SortKeys(world->contacts.pairKeys, spare, world->contacts.pairCount);
+        m3ListHotPairs(world);
+    }
+    world->contacts.frozenChanged = 0;
     world->contacts.pairIndexFresh = 0;
     return true;
 }

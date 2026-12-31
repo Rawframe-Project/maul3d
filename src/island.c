@@ -13,6 +13,7 @@
 #include "island.h"
 
 #include "broad_phase.h"
+#include "moving.h"
 #include "world_internal.h"
 
 #include <string.h>
@@ -76,17 +77,18 @@ static void IslandUnion(int32_t* parent, int32_t a, int32_t b)
 
 // Two bodies a touching contact or a joint couples: two dynamic bodies
 // join one island, and a moving kinematic neighbor forces its dynamic
-// partner awake.
-static void IslandCouple(const m3World* world, int32_t* parent, uint8_t* forced, int32_t bodyA,
-                         int32_t bodyB)
+// partner awake. Returns whether that reaches a body that sleeps.
+M3_NODISCARD static bool IslandCouple(const m3World* world, int32_t* parent, uint8_t* forced,
+                                      int32_t bodyA, int32_t bodyB)
 {
     int dynA = world->bodies.types[bodyA] == (uint8_t)m3_dynamicBody;
     int dynB = world->bodies.types[bodyB] == (uint8_t)m3_dynamicBody;
     if (dynA && dynB)
     {
         IslandUnion(parent, bodyA, bodyB);
+        return world->bodies.awake[bodyA] != world->bodies.awake[bodyB];
     }
-    else if (dynA || dynB)
+    if (dynA || dynB)
     {
         int32_t kin = dynA ? bodyB : bodyA;
         int32_t dyn = dynA ? bodyA : bodyB;
@@ -97,40 +99,37 @@ static void IslandCouple(const m3World* world, int32_t* parent, uint8_t* forced,
             if (m3Dot3(v, v) > 0.0f || m3Dot3(w, w) > 0.0f)
             {
                 forced[dyn] = 1;
+                return world->bodies.awake[dyn] == 0;
             }
         }
     }
-}
-
-// Whether a body can wake what it touches: a dynamic one that is awake, and any
-// kinematic one, whose speed alone decides that.
-M3_NODISCARD static bool Stirs(const m3World* world, int32_t body)
-{
-    uint8_t type = world->bodies.types[body];
-    return type == (uint8_t)m3_kinematicBody ||
-           (type == (uint8_t)m3_dynamicBody && world->bodies.awake[body] != 0);
+    return false;
 }
 
 // Couples the bodies of every touching pair and joint: all of them, or those
-// that stir. Sensor overlap couples nothing and wakes no one. Joints couple
-// islands exactly like touching contacts, and a moving kinematic partner is a
-// wake source through a joint too.
-static void CoupleAll(const m3World* world, int32_t* parent, uint8_t* forced, bool stirring)
+// that stir, where a body can move and so wake what it touches. Sensor overlap couples
+// nothing and wakes no one. Joints couple islands exactly like touching contacts, and a
+// moving kinematic partner is a wake source through a joint too. Returns whether
+// something awake or moving was coupled to a sleeper, which has to wake.
+M3_NODISCARD static bool CoupleAll(const m3World* world, int32_t* parent, uint8_t* forced,
+                                   bool stirring)
 {
-    for (int32_t i = 0; i < world->contacts.pairCount; ++i)
+    bool wakes = false;
+    int32_t pairs = stirring ? world->contacts.hotCount : world->contacts.pairCount;
+    for (int32_t k = 0; k < pairs; ++k)
     {
+        int32_t i = stirring ? world->contacts.hotPairs[k] : k;
         uint64_t key = world->contacts.pairKeys[i];
         int32_t shapeA = (int32_t)(key >> 32);
         int32_t shapeB = (int32_t)(key & 0xFFFFFFFFu);
         int32_t bodyA = world->shapes.shapeBody[shapeA];
         int32_t bodyB = world->shapes.shapeBody[shapeB];
-        if ((stirring && !Stirs(world, bodyA) && !Stirs(world, bodyB)) ||
-            world->contacts.manifolds[i].pointCount == 0 ||
+        if (world->contacts.manifolds[i].pointCount == 0 ||
             world->shapes.shapeSensor[shapeA] != 0 || world->shapes.shapeSensor[shapeB] != 0)
         {
             continue;
         }
-        IslandCouple(world, parent, forced, bodyA, bodyB);
+        wakes |= IslandCouple(world, parent, forced, bodyA, bodyB);
     }
     int32_t maxJoint = world->joints.jointPool.maxIndex;
     for (int32_t j = 0; j < maxJoint; ++j)
@@ -144,16 +143,18 @@ static void CoupleAll(const m3World* world, int32_t* parent, uint8_t* forced, bo
         ASSERT_LIVE_BODY(world, bodyA);
         ASSERT_LIVE_BODY(world, bodyB);
         M3_ASSERT(bodyA != bodyB);
-        if (!m3JointRests(world, j) && (!stirring || Stirs(world, bodyA) || Stirs(world, bodyB)))
+        if (!m3JointRests(world, j) &&
+            (!stirring || m3CanMove(world, bodyA) || m3CanMove(world, bodyB)))
         {
-            IslandCouple(world, parent, forced, bodyA, bodyB);
+            wakes |= IslandCouple(world, parent, forced, bodyA, bodyB);
         }
     }
+    return wakes;
 }
 
-// Whether an island demands of a sleeping member to wake: one that holds a
-// member awake or beside a moving kinematic body. Those islands are marked.
-M3_NODISCARD static bool MarkForced(const m3World* world, int32_t* parent, uint8_t* forced)
+// Marks the islands that have to be awake as a whole: those that hold a member awake or
+// beside a moving kinematic body.
+static void MarkForced(const m3World* world, int32_t* parent, uint8_t* forced)
 {
     int32_t maxBody = world->bodies.bodyPool.maxIndex;
     for (int32_t i = 0; i < maxBody; ++i)
@@ -165,15 +166,6 @@ M3_NODISCARD static bool MarkForced(const m3World* world, int32_t* parent, uint8
             forced[IslandFind(parent, i)] = 1;
         }
     }
-    for (int32_t i = 0; i < maxBody; ++i)
-    {
-        if (world->bodies.awake[i] == 0 && world->bodies.bodyPool.alive[i] != 0 &&
-            world->bodies.types[i] == (uint8_t)m3_dynamicBody && forced[IslandFind(parent, i)] != 0)
-        {
-            return true;
-        }
-    }
-    return false;
 }
 
 // Build islands from the current touching pairs and wake every
@@ -198,13 +190,12 @@ int32_t* m3IslandWakePass(m3World* world)
         parent[i] = i;
         forced[i] = 0;
     }
-    CoupleAll(world, parent, forced, true);
-    if (!MarkForced(world, parent, forced))
+    if (!CoupleAll(world, parent, forced, true))
     {
         return parent;
     }
-    CoupleAll(world, parent, forced, false);
-    (void)MarkForced(world, parent, forced);
+    (void)CoupleAll(world, parent, forced, false);
+    MarkForced(world, parent, forced);
     for (int32_t i = 0; i < maxBody; ++i)
     {
         if (world->bodies.bodyPool.alive[i] == 0 ||
@@ -218,51 +209,47 @@ int32_t* m3IslandWakePass(m3World* world)
             world->bodies.sleepTimes[i] = 0.0f;
         }
     }
+    m3ListHotPairs(world);
     return parent;
+}
+
+// Advances the timer of a body that is awake, or restarts it when the body is too fast.
+static void AdvanceSleepTimer(m3World* world, int32_t i, const m3Starts* starts, float dt,
+                              float invDt)
+{
+    m3Bodies* bodies = &world->bodies;
+    m3Vec3 v = bodies->linearVelocities[i];
+    m3Vec3 w = bodies->angularVelocities[i];
+    float velocity = sqrtf(m3Dot3(v, v)) + sqrtf(m3Dot3(w, w)) * bodies->maxExtents[i];
+    // Position correction counts too: bias pushes move bodies that
+    // report zero velocity. A joint that broke may have woken the body
+    // after the step began, and then it has no start.
+    m3Pos3 from;
+    m3Quat q0;
+    m3StartOf(world, i, starts, &from, &q0);
+    const m3Transform* now = &bodies->transforms[i];
+    m3Vec3 rlc = m3RotateVec3(now->q, bodies->localCenters[i]);
+    m3Vec3 dc = {(float)(now->p.x + (double)rlc.x - from.x),
+                 (float)(now->p.y + (double)rlc.y - from.y),
+                 (float)(now->p.z + (double)rlc.z - from.z)};
+    m3Quat dq = m3MulQuat(now->q, (m3Quat){-q0.x, -q0.y, -q0.z, q0.w});
+    float motion = sqrtf(m3Dot3(dc, dc)) +
+                   2.0f * sqrtf(dq.x * dq.x + dq.y * dq.y + dq.z * dq.z) * bodies->maxExtents[i];
+    float sleepVelocity = m3MaxF(velocity, 0.5f * invDt * motion);
+    if (bodies->bodyCanSleep[i] == 0)
+    {
+        sleepVelocity = 3.4e38f; // never below any threshold
+    }
+    bodies->sleepTimes[i] =
+        sleepVelocity < bodies->bodySleepThreshold[i] ? bodies->sleepTimes[i] + dt : 0.0f;
 }
 
 // End-of-step sleep decision: timers advance for slow awake bodies,
 // and an island sleeps only when EVERY member is ready.
-void m3IslandSleepPass(m3World* world, int32_t* parent, const m3Pos3* com0, const m3Quat* rot0,
-                       float dt)
+void m3IslandSleepPass(m3World* world, int32_t* parent, const m3Starts* starts, float dt)
 {
     int32_t maxBody = world->bodies.bodyPool.maxIndex;
     float invDt = dt > 0.0f ? 1.0f / dt : 0.0f;
-    for (int32_t i = 0; i < maxBody; ++i)
-    {
-        if (world->bodies.bodyPool.alive[i] == 0 ||
-            world->bodies.types[i] != (uint8_t)m3_dynamicBody || world->bodies.awake[i] == 0)
-        {
-            continue;
-        }
-        m3Vec3 v = world->bodies.linearVelocities[i];
-        m3Vec3 w = world->bodies.angularVelocities[i];
-        float velocity = sqrtf(m3Dot3(v, v)) + sqrtf(m3Dot3(w, w)) * world->bodies.maxExtents[i];
-        // Position correction counts too: bias pushes move bodies that
-        // report zero velocity.
-        m3Vec3 rlc = m3RotateVec3(world->bodies.transforms[i].q, world->bodies.localCenters[i]);
-        m3Vec3 dc = {(float)(world->bodies.transforms[i].p.x + (double)rlc.x - com0[i].x),
-                     (float)(world->bodies.transforms[i].p.y + (double)rlc.y - com0[i].y),
-                     (float)(world->bodies.transforms[i].p.z + (double)rlc.z - com0[i].z)};
-        m3Quat q0 = rot0[i];
-        m3Quat dq = m3MulQuat(world->bodies.transforms[i].q, (m3Quat){-q0.x, -q0.y, -q0.z, q0.w});
-        float motion = sqrtf(m3Dot3(dc, dc)) + 2.0f *
-                                                   sqrtf(dq.x * dq.x + dq.y * dq.y + dq.z * dq.z) *
-                                                   world->bodies.maxExtents[i];
-        float sleepVelocity = m3MaxF(velocity, 0.5f * invDt * motion);
-        if (world->bodies.bodyCanSleep[i] == 0)
-        {
-            sleepVelocity = 3.4e38f; // never below any threshold
-        }
-        if (sleepVelocity < world->bodies.bodySleepThreshold[i])
-        {
-            world->bodies.sleepTimes[i] += dt;
-        }
-        else
-        {
-            world->bodies.sleepTimes[i] = 0.0f;
-        }
-    }
     // Island readiness: every member past the time-to-sleep bar.
     uint8_t* ready = (uint8_t*)m3StackAlloc(&world->scratch, maxBody > 0 ? maxBody : 1);
     if (ready == NULL)
@@ -270,29 +257,31 @@ void m3IslandSleepPass(m3World* world, int32_t* parent, const m3Pos3* com0, cons
         return;
     }
     memset(ready, 1, (size_t)(maxBody > 0 ? maxBody : 1));
-    for (int32_t i = 0; i < maxBody; ++i)
+    bool any = false;
+    M3_EACH_MOVING(world, i, 0, maxBody)
     {
-        if (world->bodies.bodyPool.alive[i] == 0 ||
-            world->bodies.types[i] != (uint8_t)m3_dynamicBody || world->bodies.awake[i] == 0)
+        if (world->bodies.types[i] == (uint8_t)m3_dynamicBody)
         {
-            continue;
-        }
-        if (world->bodies.sleepTimes[i] < 0.5f)
-        {
-            ready[IslandFind(parent, i)] = 0;
+            AdvanceSleepTimer(world, i, starts, dt, invDt);
+            bool rests = world->bodies.sleepTimes[i] >= 0.5f;
+            any = any || rests;
+            if (!rests)
+            {
+                ready[IslandFind(parent, i)] = 0;
+            }
         }
     }
-    for (int32_t i = 0; i < maxBody; ++i)
+    if (!any)
     {
-        if (world->bodies.bodyPool.alive[i] == 0 ||
-            world->bodies.types[i] != (uint8_t)m3_dynamicBody || world->bodies.awake[i] == 0)
-        {
-            continue;
-        }
-        if (ready[IslandFind(parent, i)] != 0)
+        return;
+    }
+    M3_EACH_MOVING(world, i, 0, maxBody)
+    {
+        if (world->bodies.types[i] == (uint8_t)m3_dynamicBody && ready[IslandFind(parent, i)] != 0)
         {
             // The whole island crosses together: freeze bit-solid.
             world->bodies.awake[i] = 0;
+            m3MovedAtRest(world, i); // it may have woken in this very step
             world->bodies.linearVelocities[i] = (m3Vec3){0.0f, 0.0f, 0.0f};
             world->bodies.angularVelocities[i] = (m3Vec3){0.0f, 0.0f, 0.0f};
             // The freeze step may have pushed this body into

@@ -333,8 +333,12 @@ static void TestContactsTurnInAStillList(void)
     for (int32_t i = 0; i < 80; ++i)
     {
         m3Body_SetLinearVelocity(world, ball, (m3Vec3){0.0f, i / 4 % 2 == 0 ? 0.12f : -0.12f, 0});
-        Step(world, 1);
         const m3Contacts* contacts = &world->contacts;
+        uint64_t before[256];
+        int32_t count = contacts->pairCount;
+        CHECK(count <= 256, "the pairs fit");
+        memcpy(before, contacts->pairKeys, (size_t)count * sizeof(uint64_t));
+        Step(world, 1);
         bool touches = Touches(world, (int32_t)ball.index1 - 1);
         m3ContactEvents events = m3World_GetContactEvents(world);
         int32_t begins = touches && !touched;
@@ -342,9 +346,8 @@ static void TestContactsTurnInAStillList(void)
         told = told && events.beginCount == begins && events.endCount == ends;
         begun += events.beginCount;
         ended += events.endCount;
-        sameList +=
-            contacts->pairCount > 0 && memcmp(contacts->pairKeys, contacts->stashPairKeys,
-                                              (size_t)contacts->pairCount * sizeof(uint64_t)) == 0;
+        sameList += count > 0 && contacts->pairCount == count &&
+                    memcmp(contacts->pairKeys, before, (size_t)count * sizeof(uint64_t)) == 0;
         touched = touches;
     }
     CHECK(told, "every step reports the contacts that began and ended in it, and no other");

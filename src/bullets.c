@@ -124,7 +124,7 @@ M3_NODISCARD static bool GoesAlong(const m3Sweeper* first, uint8_t* marks)
     m3Vec3 arm = m3RotateVec3(xf->q, world->bodies.localCenters[body]);
     m3Sweeper leg = *first;
     leg.base = (m3Pos3){xf->p.x + (double)arm.x, xf->p.y + (double)arm.y, xf->p.z + (double)arm.z};
-    m3Sweep its = m3BodySweep(world, first->met, first->com0, first->rot0, leg.base);
+    m3Sweep its = m3BodySweep(world, first->met, first->starts, leg.base);
     m3Vec3 way;
     m3Quat turn;
     if (!WayAlong(first, &its, &way, &turn))
@@ -149,7 +149,7 @@ M3_NODISCARD static bool GoesAlong(const m3Sweeper* first, uint8_t* marks)
     leg.from = first->fraction;
     leg.marks = marks;
     m3Aabb3d box = BoxOfWay(world, body, leg.base, leg.sweep.c2);
-    m3GrowAcross(world, first->com0, first->rot0, &box, marks);
+    m3GrowAcross(world, first->starts, &box, marks);
     m3FindImpact(&leg);
     if (leg.fraction < 1.0f)
     {
@@ -166,17 +166,17 @@ M3_NODISCARD static bool GoesAlong(const m3Sweeper* first, uint8_t* marks)
     return true;
 }
 
-void m3SweepBullets(m3World* world, const m3Pos3* com0, const m3Quat* rot0,
-                    const m3ContactPlan* solved, uint8_t* marks, const m3BulletHit* hits)
+void m3SweepBullets(m3World* world, const m3Starts* starts, const m3ContactPlan* solved,
+                    uint8_t* marks, const m3BulletHit* hits)
 {
-    bool strays = m3GrowStrays(world, com0, rot0, marks);
+    bool strays = m3GrowStrays(world, starts, marks);
     for (int32_t i = 0; i < world->bodies.bodyPool.maxIndex; ++i)
     {
         if ((marks[i] & m3_markFree) == 0)
         {
             continue;
         }
-        const m3Sweeper own = m3MakeSweeper(world, i, com0, rot0, solved);
+        const m3Sweeper own = m3MakeSweeper(world, i, starts, solved);
         m3Sweeper sw = own;
         sw.fast = (marks[i] & m3_markFast) != 0;
         if (sw.fast && (hits[i].met < 0 || (marks[hits[i].met] & m3_markStopped) == 0))

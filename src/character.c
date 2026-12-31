@@ -15,6 +15,7 @@
 #include "journal.h"
 #include "misuse.h"
 #include "mover.h"
+#include "moving.h"
 #include "query.h"
 #include "raycast.h"
 #include "shape.h"
@@ -659,7 +660,7 @@ void m3CharacterRefreshGrounding(m3World* world, int32_t slot)
 // origin is reconstructed from the continuous pass's COM and
 // rotation capture; identical inputs give bit-identical rotation
 // math, so an unmoved body compares equal and carries nobody.
-void m3CharacterCarryRiders(m3World* world, const m3Pos3* com0, const m3Quat* rot0)
+void m3CharacterCarryRiders(m3World* world, const m3Starts* starts)
 {
     for (int32_t slot = 0; slot < world->characters.charPool.maxIndex; ++slot)
     {
@@ -674,20 +675,18 @@ void m3CharacterCarryRiders(m3World* world, const m3Pos3* com0, const m3Quat* ro
         {
             continue; // the floor body is gone; Move retells the truth
         }
-        m3Vec3 rlc0 = m3RotateVec3(rot0[under], world->bodies.localCenters[under]);
-        m3Pos3 old = {com0[under].x - (double)rlc0.x, com0[under].y - (double)rlc0.y,
-                      com0[under].z - (double)rlc0.z};
+        m3Transform old = m3PoseBefore(world, under, starts);
         const m3Transform* now = &world->bodies.transforms[under];
         // Bitwise identity is the question here, so memcmp is right.
         // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison)
-        if (memcmp(&rot0[under], &now->q, sizeof(m3Quat)) == 0 && old.x == now->p.x &&
-            old.y == now->p.y && old.z == now->p.z)
+        if (memcmp(&old.q, &now->q, sizeof(m3Quat)) == 0 && old.p.x == now->p.x &&
+            old.p.y == now->p.y && old.p.z == now->p.z)
         {
             continue; // the floor did not move this step
         }
         m3Pos3 p0 = world->bodies.transforms[world->characters.charBody[slot]].p;
-        m3Vec3 rel = {(float)(p0.x - old.x), (float)(p0.y - old.y), (float)(p0.z - old.z)};
-        m3Vec3 out = m3RotateVec3(now->q, m3InvRotateVec3(rot0[under], rel));
+        m3Vec3 rel = {(float)(p0.x - old.p.x), (float)(p0.y - old.p.y), (float)(p0.z - old.p.z)};
+        m3Vec3 out = m3RotateVec3(now->q, m3InvRotateVec3(old.q, rel));
         m3Vec3 carry = {(float)(now->p.x + (double)out.x - p0.x),
                         (float)(now->p.y + (double)out.y - p0.y),
                         (float)(now->p.z + (double)out.z - p0.z)};

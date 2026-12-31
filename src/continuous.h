@@ -15,8 +15,7 @@
 typedef struct m3Sweeper
 {
     m3World* world;
-    const m3Pos3* com0;
-    const m3Quat* rot0;
+    const m3Starts* starts;
     const m3ContactPlan* solved; // the contacts the step solved
     int32_t body;
     int32_t shape;
@@ -37,7 +36,7 @@ typedef struct m3Sweeper
 } m3Sweeper;
 
 // The way of a body from where the step found it to where it is now.
-m3Sweeper m3MakeSweeper(m3World* world, int32_t body, const m3Pos3* com0, const m3Quat* rot0,
+m3Sweeper m3MakeSweeper(m3World* world, int32_t body, const m3Starts* starts,
                         const m3ContactPlan* solved);
 
 // Finds what the body meets first and when. It moves nothing.
@@ -53,8 +52,8 @@ M3_NODISCARD bool m3HoldInFront(m3Sweeper* sw);
 // solved, in ascending pair order: a touching pair that is not in it was vetoed,
 // and its bodies may pass. marks gets those of fast_bodies.h, one byte for each
 // body. Returns whether bullets are awake, which come next (bullets.h).
-M3_NODISCARD bool m3SolveContinuousPhase(m3World* world, const m3Pos3* com0, const m3Quat* rot0,
-                                         const m3ContactPlan* solved, const uint8_t* soft,
-                                         uint8_t* marks, m3BulletHit* hits);
+M3_NODISCARD bool m3SolveContinuousPhase(m3World* world, const int32_t* movers, int32_t moverCount,
+                                         const m3Starts* starts, const m3ContactPlan* solved,
+                                         const uint8_t* soft, uint8_t* marks, m3BulletHit* hits);
 
 #endif // MAUL3D_SRC_CONTINUOUS_H

@@ -9,7 +9,6 @@
 #include "world_internal.h"
 
 int32_t* m3IslandWakePass(m3World* world);
-void m3IslandSleepPass(m3World* world, int32_t* parent, const m3Pos3* com0, const m3Quat* rot0,
-                       float dt);
+void m3IslandSleepPass(m3World* world, int32_t* parent, const m3Starts* starts, float dt);
 
 #endif // MAUL3D_SRC_ISLAND_H

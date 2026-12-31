@@ -644,6 +644,8 @@ typedef struct m3Bodies
     // change to a body's shapes or center restarts its count.
     uint8_t* stillPasses;
     m3Transform* stillPose;
+    // Whether the last pair update found the body awake and not static. Never state.
+    uint8_t* wasHot;
     uint8_t* bulletFlags; // 1 = full continuous vs dynamics
     int8_t* dominance;    // contact dominance; 0 is the default
     float* minExtents;    // per body: thinnest shape measure (CCD trigger)
@@ -803,25 +805,37 @@ typedef struct m3Broadphase
     uint8_t candidatesFresh;
 } m3Broadphase;
 
-// Whether a pair whose list went on began or ceased to touch in a step.
+// Where the bodies were as the step began: the center of mass and the rotation of each one
+// that could move then. The others are where they were, and only has says that of them.
+typedef struct m3Starts
+{
+    const m3Pos3* centers;
+    const m3Quat* rotations;
+    const uint8_t* has;
+} m3Starts;
+
+// How a pair's contact changed in a step.
 typedef enum m3Turn
 {
     m3_turnNone,
-    m3_turnBegan,
+    m3_turnBegan, // to touch
     m3_turnEnded,
+    m3_turnNew, // the pair is new, until the contact pass has seen it
 } m3Turn;
 
-// The last step's contacts, as the narrow phase and the event walk read them.
-// When the step found the same pairs again the manifolds and tests stay in
-// their places, turned is not NULL, and the narrow phase writes an m3Turn a
-// pair there: the manifolds are then no longer the last step's.
-typedef struct m3OldContacts
+// Beside its turn: the pair's contact was made anew and may be again in the next step.
+#define M3_TURN_REMADE 4u
+
+// What a step's list of pairs changed: a turn a pair, and the keys of the pairs that
+// touched and are gone, ascending. Both lie in the scratch.
+typedef struct m3PairChanges
 {
-    const uint64_t* keys; // ascending
-    const m3Manifold* manifolds;
-    int32_t count;
     uint8_t* turned;
-} m3OldContacts;
+    uint64_t* gone;
+    int32_t goneCount;
+    const int32_t* looked; // the places the contact pass went to, or NULL for all
+    int32_t lookedCount;
+} m3PairChanges;
 
 // Contacts: candidate pairs in ascending key order and their manifolds
 // (warm-start impulses live here, so this is snapshot state), last
@@ -833,14 +847,21 @@ typedef struct m3Contacts
     // manifolds (persistent: warm-start impulses live here and ride
     // the snapshot).
     uint64_t* pairKeys;
-    // The previous step's pairs and manifolds, put here before the
-    // scan overwrites them so the narrowphase can carry warm-start
-    // impulses. The manifolds and tests go back to their places when the
-    // scan finds the same pairs again. Sized to the pair capacity once at creation, so a step
-    // never allocates. Scratch only: never snapshotted or hashed.
+    // The previous step's pairs, put here before the scan finds the new
+    // ones: from both follows where each manifold goes (pair_list.h). Sized to
+    // the pair capacity once at creation, so a step never allocates. Scratch only:
+    // never snapshotted or hashed.
     uint64_t* stashPairKeys;
-    m3Manifold* stashManifolds;
-    m3FullTest* stashTests;
+    int32_t stashPairCount;
+    // The places of the hot pairs, ascending: what the passes of a step go through.
+    // Made with the pairs in every step, and never state.
+    int32_t* hotPairs;
+    int32_t hotCount;
+    // Whether the last step looked at every cold pair and kept its contact. Then the
+    // next has nothing to do for them, until one comes or something about one changes.
+    // Never state: zero is always right, and a restore comes to it with the frozen keys,
+    // which it files anew.
+    uint8_t coldQuiet;
     // Cold pairs: pairs whose every endpoint is cold (no awake dynamic
     // body) are harvested from the previous step's list and merged
     // back without re-querying the tree. Derived state: never
@@ -851,6 +872,7 @@ typedef struct m3Contacts
     int32_t sleepingPairCount;
     uint8_t pairsFullQuery;
     uint8_t frozenDirty;
+    uint8_t frozenChanged; // since the last pair update
     // Test hook: solve every contact with the scalar rows, the reference
     // the lane kernel must match bit for bit.
     uint8_t scalarRows;
@@ -1294,6 +1316,7 @@ static inline m3Vec3 m3WindVelocity(const m3World* world)
 // whether or not the body has moved.
 static inline void m3RestartStillness(m3World* world, int32_t body)
 {
+    world->contacts.coldQuiet = 0;
     world->bodies.stillPasses[body] = 0;
     memset(&world->bodies.stillPose[body], 0xFF, sizeof(m3Transform));
 }
@@ -1304,6 +1327,37 @@ M3_NODISCARD static inline bool m3IsBullet(const m3World* world, int32_t body)
 {
     return world->bodies.bulletFlags[body] != 0 &&
            world->bodies.types[body] == (uint8_t)m3_dynamicBody;
+}
+
+// Whether two poses are the same bits.
+M3_NODISCARD static inline bool m3SamePose(const m3Transform* a, const m3Transform* b)
+{
+    uint64_t x[5];
+    uint64_t y[5];
+    _Static_assert(sizeof(a->p) + sizeof(a->q) == sizeof(x), "a pose is five words");
+    memcpy(x, &a->p, sizeof(a->p));
+    memcpy(x + 3, &a->q, sizeof(a->q));
+    memcpy(y, &b->p, sizeof(b->p));
+    memcpy(y + 3, &b->q, sizeof(b->q));
+    return ((x[0] ^ y[0]) | (x[1] ^ y[1]) | (x[2] ^ y[2]) | (x[3] ^ y[3]) | (x[4] ^ y[4])) == 0;
+}
+
+// The passes a body has to sit still for until its pairs keep their manifolds. The
+// second bit of a count tells it (UpdateStillness).
+enum
+{
+    M3_STILL = 2
+};
+
+// Restarts the stillness of a body that was put elsewhere while it stands or sleeps, or
+// that sleeps again after it moved. One that is where it was keeps it.
+static inline void m3MovedAtRest(m3World* world, int32_t body)
+{
+    if (!m3SamePose(&world->bodies.transforms[body], &world->bodies.stillPose[body]))
+    {
+        world->contacts.coldQuiet = 0;
+        world->bodies.stillPasses[body] = 0;
+    }
 }
 
 // Whether the body in slot index is a live character's own. A character

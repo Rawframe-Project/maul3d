@@ -242,7 +242,7 @@ static void SurfaceSweepBegin(m3Sweeper* sw, int32_t shape, int32_t body, Surfac
     ShapeWayBegin(sw, &ss->way);
     ss->input.proxyB = m3MakeShapeProxy(sw->world, sw->shape, ss->scratch);
     ss->input.sweepA =
-        ShapeSweep(sw->world, shape, m3BodySweep(sw->world, body, sw->com0, sw->rot0, sw->base));
+        ShapeSweep(sw->world, shape, m3BodySweep(sw->world, body, sw->starts, sw->base));
     ss->input.sweepB = sw->shapeSweep;
 }
 
@@ -414,7 +414,7 @@ M3_NODISCARD static bool FarApart(const m3Sweeper* sw, int32_t shape)
     float thin = world->bodies.minExtents[sw->body];
     if (world->bodies.types[body] != (uint8_t)m3_staticBody)
     {
-        m3Sweep its = m3BodySweep(world, body, sw->com0, sw->rot0, sw->base);
+        m3Sweep its = m3BodySweep(world, body, sw->starts, sw->base);
         way = m3Sub3(way, m3Sub3(its.c2, its.c1));
         turn = m3SweepReach(world, body, &its, (m3Vec3){0.0f, 0.0f, 0.0f});
         thin = m3MinF(thin, m3ShapeThickness(world, shape));
@@ -450,7 +450,7 @@ M3_NODISCARD static bool GoesAlongHull(const m3Sweeper* sw, int32_t shape)
 // that goes on meanwhile.
 static m3Sweep SweepOf(const m3Sweeper* sw, int32_t body)
 {
-    m3Sweep all = m3BodySweep(sw->world, body, sw->com0, sw->rot0, sw->base);
+    m3Sweep all = m3BodySweep(sw->world, body, sw->starts, sw->base);
     if (sw->carrier >= 0 && sw->world->bodies.types[body] != (uint8_t)m3_staticBody)
     {
         all.c1 = m3Add3(all.c1, m3MulSV3(sw->from, m3Sub3(all.c2, all.c1)));
@@ -892,17 +892,16 @@ static void MarkDeepBodies(const m3World* world, const m3ContactPlan* solved, ui
     }
 }
 
-m3Sweeper m3MakeSweeper(m3World* world, int32_t body, const m3Pos3* com0, const m3Quat* rot0,
+m3Sweeper m3MakeSweeper(m3World* world, int32_t body, const m3Starts* starts,
                         const m3ContactPlan* solved)
 {
     m3Sweeper sw;
     memset(&sw, 0, sizeof(sw));
     sw.solved = solved;
     sw.world = world;
-    sw.com0 = com0;
-    sw.rot0 = rot0;
+    sw.starts = starts;
     sw.body = body;
-    sw.base = com0[body];
+    sw.base = m3CenterBefore(world, body, starts);
     sw.fraction = 1.0f;
     sw.met = -1;
     sw.asked = -1;
@@ -910,7 +909,7 @@ m3Sweeper m3MakeSweeper(m3World* world, int32_t body, const m3Pos3* com0, const 
     sw.fast = false;
     sw.marked = NULL;
     sw.bullet = m3IsBullet(world, body);
-    sw.sweep = m3BodySweep(world, body, com0, rot0, sw.base);
+    sw.sweep = m3BodySweep(world, body, starts, sw.base);
     return sw;
 }
 
@@ -937,20 +936,21 @@ void m3PutBack(const m3Sweeper* sw)
     }
 }
 
-bool m3SolveContinuousPhase(m3World* world, const m3Pos3* com0, const m3Quat* rot0,
-                            const m3ContactPlan* solved, const uint8_t* soft, uint8_t* marks,
-                            m3BulletHit* hits)
+bool m3SolveContinuousPhase(m3World* world, const int32_t* movers, int32_t moverCount,
+                            const m3Starts* starts, const m3ContactPlan* solved,
+                            const uint8_t* soft, uint8_t* marks, m3BulletHit* hits)
 {
     MarkDeepBodies(world, solved, marks);
-    bool bullets = m3MarkFastBodies(world, com0, rot0, solved, soft, marks, hits);
-    for (int32_t i = 0; i < world->bodies.bodyPool.maxIndex; ++i)
+    bool bullets = m3MarkFastBodies(world, movers, moverCount, starts, solved, soft, marks, hits);
+    for (int32_t m = 0; m < moverCount; ++m)
     {
+        int32_t i = movers[m];
         if ((marks[i] & (m3_markFast | m3_markDeep)) == 0 ||
             world->bodies.types[i] != (uint8_t)m3_dynamicBody)
         {
             continue;
         }
-        m3Sweeper sw = m3MakeSweeper(world, i, com0, rot0, solved);
+        m3Sweeper sw = m3MakeSweeper(world, i, starts, solved);
         if ((marks[i] & m3_markFast) != 0)
         {
             sw.fast = true;

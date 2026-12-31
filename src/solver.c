@@ -35,6 +35,8 @@
 #include "joint_solver.h"
 #include "journal.h"
 #include "misuse.h"
+#include "moving.h"
+#include "pair_list.h"
 #include "parallel.h"
 #include "rigid_flow_wide.h"
 #include "softbody.h"
@@ -108,10 +110,9 @@ static int32_t LabelIslands(m3World* world, const int32_t* islandParent)
     // per-body island label the extras draw tints by.
     // Sleeping bodies keep the label of the island they slept in.
     int32_t islands = 0;
-    for (int32_t i = 0; i < maxBody; ++i)
+    M3_EACH_MOVING(world, i, 0, maxBody)
     {
-        if (world->bodies.bodyPool.alive[i] != 0 &&
-            world->bodies.types[i] == (uint8_t)m3_dynamicBody && world->bodies.awake[i] != 0)
+        if (world->bodies.types[i] == (uint8_t)m3_dynamicBody)
         {
             int32_t root = i;
             while (islandParent[root] != root)
@@ -134,6 +135,8 @@ typedef struct m3StepScratch
 {
     m3Pos3* com0; // begin-of-step centers of mass (continuous, sleep, riders)
     m3Quat* rot0;
+    uint8_t* began;     // bodies that have both
+    m3Starts starts;    // the three, for those who read them
     uint8_t* softMarks; // bodies a soft body pushed or pulled
     uint8_t* nearSoft;  // shapes a soft body may reach
     m3SoftBox* softBoxes;
@@ -156,53 +159,11 @@ typedef struct m3StepScratch
     float invH;
 } m3StepScratch;
 
-static void SwapManifolds(m3Contacts* contacts)
-{
-    m3Manifold* manifolds = contacts->manifolds;
-    m3FullTest* tests = contacts->tests;
-    contacts->manifolds = contacts->stashManifolds;
-    contacts->tests = contacts->stashTests;
-    contacts->stashManifolds = manifolds;
-    contacts->stashTests = tests;
-}
-
-// Puts the previous pairs, manifolds and tests aside before the pair scan writes
-// new ones: the two sets of arrays change places, so nothing is copied. The
-// warm-start carry and the event walk read what was put aside; the scan and the
-// contact update write every entry anew that the step then reads.
-static m3OldContacts StashPairs(m3World* world)
-{
-    m3Contacts* contacts = &world->contacts;
-    uint64_t* keys = contacts->pairKeys;
-    contacts->pairKeys = contacts->stashPairKeys;
-    contacts->stashPairKeys = keys;
-    SwapManifolds(contacts);
-    return (m3OldContacts){keys, contacts->stashManifolds, contacts->pairCount, NULL};
-}
-
-// Where the step found the pairs it had, their manifolds go back to their
-// places: what sleeps, which is most of a large world, is then left alone and
-// not copied. False on a short scratch.
-M3_NODISCARD static bool KeepPlaces(m3World* world, m3OldContacts* old)
-{
-    m3Contacts* contacts = &world->contacts;
-    int32_t pairs = contacts->pairCount;
-    if (pairs == 0 || pairs != old->count ||
-        memcmp(contacts->pairKeys, old->keys, (size_t)pairs * sizeof(uint64_t)) != 0)
-    {
-        return true;
-    }
-    SwapManifolds(contacts);
-    old->manifolds = contacts->manifolds;
-    old->turned = (uint8_t*)m3StackAlloc(&world->scratch, pairs);
-    return old->turned != NULL;
-}
-
 // Empties the step's event streams and emits the contact changes.
-static void StartEvents(m3World* world, const m3OldContacts* old)
+static void StartEvents(m3World* world, const m3PairChanges* changes)
 {
     m3ResetStepEvents(world);
-    m3EmitContactEvents(world, old);
+    m3EmitContactEvents(world, changes);
 }
 
 static void* ScratchArray(m3World* world, int32_t count, int32_t elementSize)
@@ -250,8 +211,9 @@ static void BeginInertia(const m3Bodies* bodies, const int32_t* moving, int32_t 
     }
 }
 
-// Begin-of-step centers of mass and rotations, the sweeps the continuous pass
-// needs, drifts of zero, and the inertia that every contact of a body takes.
+// Of what can move: the center of mass and the rotation as the step begins (m3Starts), a
+// drift of zero, and the inertia that every contact of a body takes. What stands or sleeps
+// gets none, so it costs next to nothing (RestPartners).
 static void BeginRange(int32_t begin, int32_t end, void* context)
 {
     const BeginTask* task = (const BeginTask*)context;
@@ -259,23 +221,28 @@ static void BeginRange(int32_t begin, int32_t end, void* context)
     m3StepScratch* s = task->s;
     int32_t moving[M3_TURN_LANES];
     int32_t count = 0;
-    for (int32_t i = begin; i < end; ++i)
+    memset(s->began + begin, 0, (size_t)(end - begin));
+    memset(s->softMarks + begin, 0, (size_t)(end - begin));
+#ifndef NDEBUG
+    // Not a number, so that whoever reads what a body has none of is found.
+    memset(s->com0 + begin, 0xFF, (size_t)(end - begin) * sizeof(m3Pos3));
+    memset(s->rot0 + begin, 0xFF, (size_t)(end - begin) * sizeof(m3Quat));
+    memset(s->inertia + begin, 0xFF, (size_t)(end - begin) * sizeof(m3Mat3));
+    memset(s->deltaPos + begin, 0xFF, (size_t)(end - begin) * sizeof(m3Vec3));
+    memset(s->deltaRot + begin, 0xFF, (size_t)(end - begin) * sizeof(m3Quat));
+#endif
+    M3_EACH_MOVING(task->world, i, begin, end)
     {
-        s->deltaPos[i] = (m3Vec3){0.0f, 0.0f, 0.0f};
-        s->deltaRot[i] = m3MakeIdentityQuat();
-        s->inertia[i] = m3MakeZeroMat3();
-        s->softMarks[i] = 0;
-        if (bodies->bodyPool.alive[i] == 0)
-        {
-            continue;
-        }
         const m3Transform* xf = &bodies->transforms[i];
         m3Vec3 rlc = m3RotateVec3(xf->q, bodies->localCenters[i]);
         s->com0[i].x = xf->p.x + (double)rlc.x;
         s->com0[i].y = xf->p.y + (double)rlc.y;
         s->com0[i].z = xf->p.z + (double)rlc.z;
         s->rot0[i] = xf->q;
-        if (bodies->awake[i] != 0 && bodies->types[i] == (uint8_t)m3_dynamicBody)
+        s->began[i] = 1;
+        s->deltaPos[i] = (m3Vec3){0.0f, 0.0f, 0.0f};
+        s->deltaRot[i] = m3MakeIdentityQuat();
+        if (bodies->types[i] == (uint8_t)m3_dynamicBody)
         {
             moving[count++] = i;
         }
@@ -302,6 +269,8 @@ M3_NODISCARD static bool BeginStep(m3World* world, m3StepScratch* s)
     s->deltaPos = (m3Vec3*)ScratchArray(world, maxBody, (int32_t)sizeof(m3Vec3));
     s->deltaRot = (m3Quat*)ScratchArray(world, maxBody, (int32_t)sizeof(m3Quat));
     s->inertia = (m3Mat3*)ScratchArray(world, maxBody, (int32_t)sizeof(m3Mat3));
+    s->began = (uint8_t*)ScratchArray(world, maxBody, 1);
+    s->starts = (m3Starts){s->com0, s->rot0, s->began};
     s->softMarks = (uint8_t*)ScratchArray(world, maxBody, 1);
     s->nearSoft = (uint8_t*)ScratchArray(world, world->shapes.shapePool.maxIndex, 1);
     s->softBoxes = (m3SoftBox*)ScratchArray(world, world->softBodies.softPool.maxIndex,
@@ -316,8 +285,9 @@ M3_NODISCARD static bool BeginStep(m3World* world, m3StepScratch* s)
     s->softSweep = (m3SoftSweep*)ScratchArray(
         world, world->softBodies.softPool.maxIndex > 0 ? 1 : 0, (int32_t)sizeof(m3SoftSweep));
     if (s->com0 == NULL || s->rot0 == NULL || s->deltaPos == NULL || s->deltaRot == NULL ||
-        s->inertia == NULL || s->softMarks == NULL || s->nearSoft == NULL || s->softBoxes == NULL ||
-        s->softMoved.stands == NULL || s->softMoved.meets == NULL || s->softSweep == NULL)
+        s->inertia == NULL || s->began == NULL || s->softMarks == NULL || s->nearSoft == NULL ||
+        s->softBoxes == NULL || s->softMoved.stands == NULL || s->softMoved.meets == NULL ||
+        s->softSweep == NULL)
     {
         return false; // unreachable at m3StepScratchBytes; a backstop
     }
@@ -342,6 +312,36 @@ M3_NODISCARD static bool BeginStep(m3World* world, m3StepScratch* s)
         world->contacts.pairCount + m3FurtherRoom(&world->contacts, world->contacts.pairCount),
         (int32_t)sizeof(m3ContactConstraint));
     return s->contacts.constraints != NULL;
+}
+
+static void RestBody(const m3StepScratch* s, int32_t body)
+{
+    if (s->began[body] == 0)
+    {
+        s->deltaPos[body] = (m3Vec3){0.0f, 0.0f, 0.0f};
+        s->deltaRot[body] = m3MakeIdentityQuat();
+    }
+}
+
+// Gives a drift of zero to the bodies that cannot move but have a contact or a joint with
+// one that does, whose rows read it. A soft body may reach any.
+static void RestPartners(const m3World* world, const m3StepScratch* s)
+{
+    for (int32_t i = 0; i < s->contacts.count; ++i)
+    {
+        RestBody(s, s->contacts.constraints[i].bodyA);
+        RestBody(s, s->contacts.constraints[i].bodyB);
+    }
+    for (int32_t j = 0; j < s->jointCount; ++j)
+    {
+        RestBody(s, s->joints[j].bodyA);
+        RestBody(s, s->joints[j].bodyB);
+    }
+    int32_t all = world->softBodies.softPool.maxIndex > 0 ? world->bodies.bodyPool.maxIndex : 0;
+    for (int32_t i = 0; i < all; ++i)
+    {
+        RestBody(s, i);
+    }
 }
 
 // Contact and joint constraints, the graph coloring, the mover list and
@@ -379,6 +379,7 @@ M3_NODISCARD static bool PrepareSolve(m3World* world, m3StepScratch* s, float dt
         return false;
     }
     s->jointCount = m3PrepareJoints(world, s->joints, s->inertia, s->h);
+    RestPartners(world, s);
     if (!m3OrderJoints(world, s->joints, s->jointCount, &s->jointOrder))
     {
         return false;
@@ -635,10 +636,10 @@ static void FinishMoves(m3World* world, const m3StepScratch* s, m3Profile* prof)
         uint8_t* marks = (uint8_t*)s->deltaPos; // which nothing reads any more
         _Static_assert(sizeof(m3BulletHit) <= sizeof(m3Mat3), "it fits in what is spent");
         m3BulletHit* hits = (m3BulletHit*)s->inertia;
-        if (m3SolveContinuousPhase(world, s->com0, s->rot0, &s->contacts, s->softMarks, marks,
-                                   hits))
+        if (m3SolveContinuousPhase(world, s->movers, s->moverCount, &s->starts, &s->contacts,
+                                   s->softMarks, marks, hits))
         {
-            m3SweepBullets(world, s->com0, s->rot0, &s->contacts, marks, hits);
+            m3SweepBullets(world, &s->starts, &s->contacts, marks, hits);
         }
     }
     prof->continuous = (float)(m3NowMs() - t0);
@@ -648,18 +649,18 @@ static void FinishMoves(m3World* world, const m3StepScratch* s, m3Profile* prof)
 }
 
 // The step's pairs and their manifolds, which take over the impulses of the
-// ones stashed. False on a short scratch.
-M3_NODISCARD static bool FindContacts(m3World* world, m3OldContacts* old, float dt, m3Profile* prof)
+// last ones. False on a short scratch.
+M3_NODISCARD static bool FindContacts(m3World* world, m3PairChanges* changes, float dt,
+                                      m3Profile* prof)
 {
     double t0 = m3NowMs();
-    if (!m3UpdatePairs(world, dt)) // a full table keeps the lowest keys
+    if (!m3FindStepPairs(world, dt, changes))
     {
         return false;
     }
     prof->broadphase = (float)(m3NowMs() - t0);
     t0 = m3NowMs();
-    m3StackReset(&world->scratch); // what the pair update took is spent
-    bool found = KeepPlaces(world, old) && m3UpdateContacts(world, old, dt) == m3_success;
+    bool found = m3UpdateContacts(world, changes, dt) == m3_success;
     prof->narrowphase = (float)(m3NowMs() - t0);
     return found;
 }
@@ -673,7 +674,7 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
     double tStep = m3NowMs();
 
     m3StackReset(&world->scratch);
-    m3OldContacts old = StashPairs(world);
+    m3PairChanges changes;
 
     m3TurnTargets(world, dt);
 
@@ -683,13 +684,13 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
     m3VehicleApplySuspension(world, dt);
     prof.vehicles = (float)(m3NowMs() - t0);
 
-    if (!FindContacts(world, &old, dt, &prof))
+    if (!FindContacts(world, &changes, dt, &prof))
     {
         return ScratchRanShort();
     }
 
     t0 = m3NowMs();
-    StartEvents(world, &old);
+    StartEvents(world, &changes);
     prof.events = (float)(m3NowMs() - t0);
 
     t0 = m3NowMs();
@@ -717,13 +718,13 @@ m3Result m3StepInternal(m3World* world, float dt, int32_t substeps)
     t0 = m3NowMs();
     if (world->sleepEnabled != 0)
     {
-        m3IslandSleepPass(world, s.islandParent, s.com0, s.rot0, dt);
+        m3IslandSleepPass(world, s.islandParent, &s.starts, dt);
     }
     prof.sleep = (float)(m3NowMs() - t0);
 
     m3EmitMoveEvents(world, s.movers, s.moverCount);
     t0 = m3NowMs();
-    m3CharacterCarryRiders(world, s.com0, s.rot0);
+    m3CharacterCarryRiders(world, &s.starts);
     prof.characters = (float)(m3NowMs() - t0);
     AdvanceWind(world, dt);
 
