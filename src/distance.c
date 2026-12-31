@@ -778,6 +778,7 @@ static m3TOIOutput CastRay(const RayCast* rc)
     Simplex s;
     s.count = 0;
     m3Vec3 v = CastVertex(rc, 0, 0).w;
+    m3Vec3 last = v; // the gap it last moved on along
     float limit = rc->target + rc->tolerance;
     for (int32_t iteration = 0; iteration < 64; ++iteration)
     {
@@ -785,9 +786,12 @@ static m3TOIOutput CastRay(const RayCast* rc)
         if (s.count == 4 || vv < limit * limit)
         {
             // Within the target and the tolerance: overlapped at the
-            // start, else the hit, its normal the settled gap's.
+            // start, else the hit, its normal the settled gap's. A cast
+            // from tens of kilometers away can land with the gap lost in a
+            // float's step: then the one that brought it there tells more.
             m3Vec3 gap = lambda > 0.0f ? SettleGap(rc, &s, v, m3MulSV3(lambda, rc->path)) : v;
-            return EndCast(rc, lambda, s.count == 4 ? (m3Vec3){0.0f, 0.0f, 0.0f} : gap);
+            bool lost = 4.0f * m3Length3(gap) < rc->target;
+            return EndCast(rc, lambda, lost ? last : gap);
         }
         Vertex w = CastSupport(rc, v);
         PlaceVertex(&w, m3MulSV3(lambda, rc->path));
@@ -822,6 +826,7 @@ static m3TOIOutput CastRay(const RayCast* rc)
             }
             if (step == castMoved)
             {
+                last = v;
                 m3Vec3 offset = m3MulSV3(lambda, rc->path);
                 for (int32_t i = 0; i < s.count; ++i)
                 {
