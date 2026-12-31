@@ -234,6 +234,8 @@ jobs:
   # tools/ground-search.txt allows it (docs/operations/development.md): with
   # seed 1 on a change, and with a new seed every night. The groups run side
   # by side, and the log holds the ten worst bodies of each.
+  # Then what physics says, over sizes and step rates, against the misses that
+  # tools/laws.txt knows.
   ground-search:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -251,7 +253,7 @@ jobs:
       - name: Build
         run: |
           cmake --preset linux-gcc-14
-          cmake --build --preset linux-gcc-14 -j 4 --target ground_search
+          cmake --build --preset linux-gcc-14 -j 4 --target ground_search laws
       - name: Search
         run: |
           search=out/linux-gcc-14/ground_search
@@ -261,6 +263,16 @@ jobs:
             sh "$search" {} "$SEED"
           cat out/search/*
           [ ! -e out/worse ] || { echo "::error::worse than allowed: $(tr '\n' ' ' < out/worse)"; exit 1; }
+      - name: Laws of physics
+        if: ${{ !cancelled() }}
+        run: |
+          laws=out/linux-gcc-14/laws
+          mkdir -p out/laws
+          "$laws" list | xargs -P 4 -I{} sh -c \
+            '"$1" check tools/laws.txt "$2" > "out/laws/$2" || echo "$2" >> out/broken' \
+            sh "$laws" {}
+          cat out/laws/*
+          [ ! -e out/broken ] || { echo "::error::not as tools/laws.txt has it: $(tr '\n' ' ' < out/broken)"; exit 1; }
 
   # The library and its tests under Emscripten with threads, run by Node: the
   # golden scenes hold there too. The CI image has no Emscripten, so this

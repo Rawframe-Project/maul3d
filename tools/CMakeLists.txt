@@ -21,6 +21,15 @@ if(WIN32)
     target_compile_definitions(ground_search PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
 
+# What physics says, asked of the engine over a range of sizes and rates. It is
+# no part of an install either.
+add_executable(laws laws.c laws_common.c laws_reference.c laws_scenes.c)
+target_link_libraries(laws PRIVATE maul3d)
+maul_apply_flags(laws)
+if(WIN32)
+    target_compile_definitions(laws PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+
 if(MAUL3D_INSTALL)
     install(TARGETS m3replay m3lockstep RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()

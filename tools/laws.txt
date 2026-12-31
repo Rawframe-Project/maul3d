@@ -1,0 +1,207 @@
+# What tools/laws knows of main: how many cases each law asks, and each case that
+# misses its tolerance, by how many times, a little above what it is, or broken
+# where the scene itself went wrong. CI fails on a miss that is not here, on a worse
+# one, on another count of cases, and on a case that is mended or misses by less
+# than half of its line: the change that does it takes the line down or puts in the
+# new one, which tools/laws prints. A line that is new or goes up needs its reason
+# in the pull request.
+#
+# <law> asks <cases>
+# <law> <times its tolerance, or broken> <case>
+
+fall asks 30
+slope asks 1080
+roll asks 180
+bounce asks 120
+pendulum asks 96
+closed asks 180
+spin asks 270
+rest asks 120
+
+# Contacts are springs, and a light box gives way under a heavy one (#712). At 240
+# substeps a second and a hundred times its mass a box of 10 cm gives way by a
+# third in Box3D and altogether in Jolt.
+heavy asks 90
+heavy 1.69 0.02 m, 10 times as heavy, at 30 Hz x 4, 0e+00 m out
+heavy 1.72 0.02 m, 10 times as heavy, at 60 Hz x 1, 0e+00 m out
+heavy broken 0.10 m, 10 times as heavy, at 60 Hz x 1, 0e+00 m out
+heavy 1.69 0.02 m, 100 times as heavy, at 60 Hz x 4, 0e+00 m out
+heavy 1.69 0.02 m, 100 times as heavy, at 30 Hz x 4, 0e+00 m out
+heavy 1.69 0.02 m, 100 times as heavy, at 240 Hz x 4, 0e+00 m out
+heavy 1.72 0.02 m, 100 times as heavy, at 60 Hz x 1, 0e+00 m out
+heavy 1.69 0.02 m, 100 times as heavy, at 60 Hz x 8, 0e+00 m out
+heavy 1.69 0.02 m, 100 times as heavy, at 60 Hz x 4, 1e+06 m out
+heavy broken 0.10 m, 100 times as heavy, at 60 Hz x 4, 0e+00 m out
+heavy 5.06 0.10 m, 100 times as heavy, at 30 Hz x 4, 0e+00 m out
+heavy broken 0.10 m, 100 times as heavy, at 240 Hz x 4, 0e+00 m out
+heavy 5.06 0.10 m, 100 times as heavy, at 60 Hz x 1, 0e+00 m out
+heavy broken 0.10 m, 100 times as heavy, at 60 Hz x 8, 0e+00 m out
+heavy broken 0.10 m, 100 times as heavy, at 60 Hz x 4, 1e+06 m out
+heavy broken 1.00 m, 100 times as heavy, at 60 Hz x 1, 0e+00 m out
+
+# A high column falls within half a minute (#757). Box3D's stands up to 80 boxes.
+tower asks 8
+tower broken 40 boxes of 1.00 m
+tower broken 60 boxes of 1.00 m
+
+# At 80 substeps a second high columns fall (#757).
+still asks 65
+still broken 11 high at 20 Hz x 4
+still broken 12 high at 20 Hz x 4
+still broken 13 high at 20 Hz x 4
+still broken 14 high at 20 Hz x 4
+
+# A bullet that strikes a thin plate that can move with a corner turns through it (#748).
+shots asks 88
+shots 2.02 of 64 boxes, bullets, at 200 m/s through a plate of 2 cm that can move
+
+press asks 30
+belt asks 60
+turned asks 18
+
+# Joints are springs of at most a quarter of the substeps' rate. What they give is a
+# length that does not shrink with the links (#758).
+chain asks 180
+chain 2.18 length, 0.02 m, a load of 1, at 60 Hz x 4, 0e+00 m out
+chain 8.73 length, 0.02 m, a load of 1, at 30 Hz x 4, 0e+00 m out
+chain 2.18 length, 0.02 m, a load of 1, at 240 Hz x 4, 0e+00 m out
+chain 34.9 length, 0.02 m, a load of 1, at 60 Hz x 1, 0e+00 m out
+chain 2.18 length, 0.02 m, a load of 1, at 60 Hz x 8, 0e+00 m out
+chain 2.18 length, 0.02 m, a load of 1, at 60 Hz x 4, 1e+06 m out
+chain 1.75 length, 0.10 m, a load of 1, at 30 Hz x 4, 0e+00 m out
+chain 6.98 length, 0.10 m, a load of 1, at 60 Hz x 1, 0e+00 m out
+chain 5.18 length, 0.02 m, a load of 10, at 60 Hz x 4, 0e+00 m out
+chain 20.7 length, 0.02 m, a load of 10, at 30 Hz x 4, 0e+00 m out
+chain 5.18 length, 0.02 m, a load of 10, at 240 Hz x 4, 0e+00 m out
+chain 84 length, 0.02 m, a load of 10, at 60 Hz x 1, 0e+00 m out
+chain 2.13 still, 0.02 m, a load of 10, at 60 Hz x 1, 0e+00 m out
+chain 5.18 length, 0.02 m, a load of 10, at 60 Hz x 8, 0e+00 m out
+chain 5.18 length, 0.02 m, a load of 10, at 60 Hz x 4, 1e+06 m out
+chain 1.04 length, 0.10 m, a load of 10, at 60 Hz x 4, 0e+00 m out
+chain 4.15 length, 0.10 m, a load of 10, at 30 Hz x 4, 0e+00 m out
+chain 1.04 length, 0.10 m, a load of 10, at 240 Hz x 4, 0e+00 m out
+chain 16.8 length, 0.10 m, a load of 10, at 60 Hz x 1, 0e+00 m out
+chain 2.13 still, 0.10 m, a load of 10, at 60 Hz x 1, 0e+00 m out
+chain 1.04 length, 0.10 m, a load of 10, at 60 Hz x 8, 0e+00 m out
+chain 1.04 length, 0.10 m, a load of 10, at 60 Hz x 4, 1e+06 m out
+chain 1.68 length, 1.00 m, a load of 10, at 60 Hz x 1, 0e+00 m out
+chain 2.13 still, 1.00 m, a load of 10, at 60 Hz x 1, 0e+00 m out
+chain 2.13 still, 10.00 m, a load of 10, at 60 Hz x 1, 0e+00 m out
+chain 2.13 still, 50.00 m, a load of 10, at 60 Hz x 1, 0e+00 m out
+chain 7.25 length, 0.02 m, a load of 100, at 60 Hz x 4, 0e+00 m out
+chain 12.7 still, 0.02 m, a load of 100, at 60 Hz x 4, 0e+00 m out
+chain 22.6 length, 0.02 m, a load of 100, at 30 Hz x 4, 0e+00 m out
+chain 67.7 still, 0.02 m, a load of 100, at 30 Hz x 4, 0e+00 m out
+chain 7.03 length, 0.02 m, a load of 100, at 240 Hz x 4, 0e+00 m out
+chain 171 length, 0.02 m, a load of 100, at 60 Hz x 1, 0e+00 m out
+chain 134 still, 0.02 m, a load of 100, at 60 Hz x 1, 0e+00 m out
+chain 7.03 length, 0.02 m, a load of 100, at 60 Hz x 8, 0e+00 m out
+chain 1.63 still, 0.02 m, a load of 100, at 60 Hz x 8, 0e+00 m out
+chain 7.25 length, 0.02 m, a load of 100, at 60 Hz x 4, 1e+06 m out
+chain 12.7 still, 0.02 m, a load of 100, at 60 Hz x 4, 1e+06 m out
+chain 1.45 length, 0.10 m, a load of 100, at 60 Hz x 4, 0e+00 m out
+chain 12.7 still, 0.10 m, a load of 100, at 60 Hz x 4, 0e+00 m out
+chain 4.51 length, 0.10 m, a load of 100, at 30 Hz x 4, 0e+00 m out
+chain 67.7 still, 0.10 m, a load of 100, at 30 Hz x 4, 0e+00 m out
+chain 1.41 length, 0.10 m, a load of 100, at 240 Hz x 4, 0e+00 m out
+chain 34.2 length, 0.10 m, a load of 100, at 60 Hz x 1, 0e+00 m out
+chain 134 still, 0.10 m, a load of 100, at 60 Hz x 1, 0e+00 m out
+chain 1.41 length, 0.10 m, a load of 100, at 60 Hz x 8, 0e+00 m out
+chain 1.63 still, 0.10 m, a load of 100, at 60 Hz x 8, 0e+00 m out
+chain 1.45 length, 0.10 m, a load of 100, at 60 Hz x 4, 1e+06 m out
+chain 12.7 still, 0.10 m, a load of 100, at 60 Hz x 4, 1e+06 m out
+chain 12.7 still, 1.00 m, a load of 100, at 60 Hz x 4, 0e+00 m out
+chain 67.7 still, 1.00 m, a load of 100, at 30 Hz x 4, 0e+00 m out
+chain 3.42 length, 1.00 m, a load of 100, at 60 Hz x 1, 0e+00 m out
+chain 134 still, 1.00 m, a load of 100, at 60 Hz x 1, 0e+00 m out
+chain 1.63 still, 1.00 m, a load of 100, at 60 Hz x 8, 0e+00 m out
+chain 12.7 still, 1.00 m, a load of 100, at 60 Hz x 4, 1e+06 m out
+chain 12.7 still, 10.00 m, a load of 100, at 60 Hz x 4, 0e+00 m out
+chain 67.7 still, 10.00 m, a load of 100, at 30 Hz x 4, 0e+00 m out
+chain 134 still, 10.00 m, a load of 100, at 60 Hz x 1, 0e+00 m out
+chain 1.64 still, 10.00 m, a load of 100, at 60 Hz x 8, 0e+00 m out
+chain 12.7 still, 10.00 m, a load of 100, at 60 Hz x 4, 1e+06 m out
+chain 12.7 still, 50.00 m, a load of 100, at 60 Hz x 4, 0e+00 m out
+chain 67.7 still, 50.00 m, a load of 100, at 30 Hz x 4, 0e+00 m out
+chain 134 still, 50.00 m, a load of 100, at 60 Hz x 1, 0e+00 m out
+chain 1.64 still, 50.00 m, a load of 100, at 60 Hz x 8, 0e+00 m out
+chain 12.7 still, 50.00 m, a load of 100, at 60 Hz x 4, 1e+06 m out
+
+# The same give, at the end of an arm of 6 or 30 cm (#758).
+motor asks 150
+motor 26.8 gives, 0.02 m at 60 Hz x 4, 0e+00 m out
+motor 112 gives, 0.02 m at 30 Hz x 4, 0e+00 m out
+motor 4.72 holds, 0.02 m at 30 Hz x 4, 0e+00 m out
+motor 7.04 gives, 0.02 m at 240 Hz x 4, 0e+00 m out
+motor 105 gives, 0.02 m at 60 Hz x 1, 0e+00 m out
+motor 98.4 holds, 0.02 m at 60 Hz x 1, 0e+00 m out
+motor 10.6 gives, 0.02 m at 60 Hz x 8, 0e+00 m out
+motor 26.8 gives, 0.02 m at 60 Hz x 4, 1e+06 m out
+motor 5.41 gives, 0.10 m at 60 Hz x 4, 0e+00 m out
+motor 22.6 gives, 0.10 m at 30 Hz x 4, 0e+00 m out
+motor 1.15 holds, 0.10 m at 30 Hz x 4, 0e+00 m out
+motor 1.41 gives, 0.10 m at 240 Hz x 4, 0e+00 m out
+motor 73.6 gives, 0.10 m at 60 Hz x 1, 0e+00 m out
+motor 11.6 holds, 0.10 m at 60 Hz x 1, 0e+00 m out
+motor 2.11 gives, 0.10 m at 60 Hz x 8, 0e+00 m out
+motor 5.41 gives, 0.10 m at 60 Hz x 4, 1e+06 m out
+motor 2.27 gives, 1.00 m at 30 Hz x 4, 0e+00 m out
+motor 7.34 gives, 1.00 m at 60 Hz x 1, 0e+00 m out
+motor 1.61 holds, 1.00 m at 60 Hz x 1, 0e+00 m out
+
+# Water gives energy (#669) and lifts a box larger than the body (#751).
+float asks 90
+float 7.13e+05 0.02 m, 0.1 of the water, at 60 Hz x 4, 0e+00 m out
+float 1.14e+05 0.02 m, 0.1 of the water, at 30 Hz x 4, 0e+00 m out
+float 2.24e+05 0.02 m, 0.1 of the water, at 240 Hz x 4, 0e+00 m out
+float 1.33e+05 0.02 m, 0.1 of the water, at 60 Hz x 1, 0e+00 m out
+float 9.3e+05 0.02 m, 0.1 of the water, at 60 Hz x 8, 0e+00 m out
+float 7.13e+05 0.02 m, 0.1 of the water, at 60 Hz x 4, 1e+06 m out
+float 1.83e+03 0.10 m, 0.1 of the water, at 60 Hz x 4, 0e+00 m out
+float 1.58e+04 0.10 m, 0.1 of the water, at 30 Hz x 4, 0e+00 m out
+float 2.03e+03 0.10 m, 0.1 of the water, at 240 Hz x 4, 0e+00 m out
+float 12.6 0.10 m, 0.1 of the water, at 60 Hz x 1, 0e+00 m out
+float 7.24e+03 0.10 m, 0.1 of the water, at 60 Hz x 8, 0e+00 m out
+float 1.83e+03 0.10 m, 0.1 of the water, at 60 Hz x 4, 1e+06 m out
+float 116 1.00 m, 0.1 of the water, at 60 Hz x 4, 0e+00 m out
+float 361 1.00 m, 0.1 of the water, at 30 Hz x 4, 0e+00 m out
+float 2.51 1.00 m, 0.1 of the water, at 240 Hz x 4, 0e+00 m out
+float 1.2 1.00 m, 0.1 of the water, at 60 Hz x 1, 0e+00 m out
+float 26.5 1.00 m, 0.1 of the water, at 60 Hz x 8, 0e+00 m out
+float 116 1.00 m, 0.1 of the water, at 60 Hz x 4, 1e+06 m out
+float 4.34e+04 0.02 m, 0.5 of the water, at 60 Hz x 4, 0e+00 m out
+float 1.1e+05 0.02 m, 0.5 of the water, at 30 Hz x 4, 0e+00 m out
+float 1.45e+04 0.02 m, 0.5 of the water, at 240 Hz x 4, 0e+00 m out
+float 146 0.02 m, 0.5 of the water, at 60 Hz x 1, 0e+00 m out
+float 8.22e+04 0.02 m, 0.5 of the water, at 60 Hz x 8, 0e+00 m out
+float 4.34e+04 0.02 m, 0.5 of the water, at 60 Hz x 4, 1e+06 m out
+float 211 0.10 m, 0.5 of the water, at 60 Hz x 4, 0e+00 m out
+float 433 0.10 m, 0.5 of the water, at 30 Hz x 4, 0e+00 m out
+float 16 0.10 m, 0.5 of the water, at 240 Hz x 4, 0e+00 m out
+float 17.8 0.10 m, 0.5 of the water, at 60 Hz x 1, 0e+00 m out
+float 39.3 0.10 m, 0.5 of the water, at 60 Hz x 8, 0e+00 m out
+float 211 0.10 m, 0.5 of the water, at 60 Hz x 4, 1e+06 m out
+float 1.99 1.00 m, 0.5 of the water, at 60 Hz x 4, 0e+00 m out
+float 1.99 1.00 m, 0.5 of the water, at 30 Hz x 4, 0e+00 m out
+float 1.99 1.00 m, 0.5 of the water, at 240 Hz x 4, 0e+00 m out
+float 1.99 1.00 m, 0.5 of the water, at 60 Hz x 1, 0e+00 m out
+float 1.99 1.00 m, 0.5 of the water, at 60 Hz x 8, 0e+00 m out
+float 1.99 1.00 m, 0.5 of the water, at 60 Hz x 4, 1e+06 m out
+float 1.29e+04 0.02 m, 0.9 of the water, at 60 Hz x 4, 0e+00 m out
+float 3.84e+04 0.02 m, 0.9 of the water, at 30 Hz x 4, 0e+00 m out
+float 2.93e+03 0.02 m, 0.9 of the water, at 240 Hz x 4, 0e+00 m out
+float 164 0.02 m, 0.9 of the water, at 60 Hz x 1, 0e+00 m out
+float 1.34e+04 0.02 m, 0.9 of the water, at 60 Hz x 8, 0e+00 m out
+float 1.29e+04 0.02 m, 0.9 of the water, at 60 Hz x 4, 1e+06 m out
+float 11.3 0.10 m, 0.9 of the water, at 60 Hz x 4, 0e+00 m out
+float 91 0.10 m, 0.9 of the water, at 30 Hz x 4, 0e+00 m out
+float 24 0.10 m, 0.9 of the water, at 240 Hz x 4, 0e+00 m out
+float 24 0.10 m, 0.9 of the water, at 60 Hz x 1, 0e+00 m out
+float 27.6 0.10 m, 0.9 of the water, at 60 Hz x 8, 0e+00 m out
+float 11.3 0.10 m, 0.9 of the water, at 60 Hz x 4, 1e+06 m out
+float 2.77 1.00 m, 0.9 of the water, at 60 Hz x 4, 0e+00 m out
+float 2.77 1.00 m, 0.9 of the water, at 30 Hz x 4, 0e+00 m out
+float 2.77 1.00 m, 0.9 of the water, at 240 Hz x 4, 0e+00 m out
+float 2.77 1.00 m, 0.9 of the water, at 60 Hz x 1, 0e+00 m out
+float 2.77 1.00 m, 0.9 of the water, at 60 Hz x 8, 0e+00 m out
+float 2.77 1.00 m, 0.9 of the water, at 60 Hz x 4, 1e+06 m out

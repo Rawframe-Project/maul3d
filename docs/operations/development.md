@@ -197,6 +197,32 @@ thirty seeds. The CI job `ground-search` runs all groups against it:
 Run them before a pull request that changes the contacts, the sweep or the
 solver.
 
+## The laws of physics
+
+A golden value tells that a result has changed, not that it is wrong.
+`tools/laws` asks the engine what physics says: how a body falls, slides,
+rolls and bounces, how long a pendulum takes, that momentum stays and energy
+does not grow, what a tower, a chain or a raft does at rest, and that no shot
+goes through the ground. Most laws are asked over sizes from 2 cm to 50 m,
+over step rates and substeps, and a thousand kilometers from the origin. A
+tolerance stands beside its law in the source with the reason for it. A scene
+that goes wrong counts as a miss: a step that is refused, a body at no number,
+a ball that never lands.
+
+```sh
+out/linux-gcc-14/laws list
+out/linux-gcc-14/laws pendulum still          # two laws, every miss a fault
+out/linux-gcc-14/laws check tools/laws.txt    # all, against what is known
+```
+
+`tools/laws.txt` holds a line for each case that is known to be wrong on
+`main`, under its reason and its issue. The `ground-search` job checks the
+laws against it on every change and every night, in a few seconds. A new miss
+or a worse one fails, and so does a case that is right again or misses by less
+than half of its line: a change that mends it takes its line down, or puts in
+the new one that the tool prints. A change that makes a result worse is a finding;
+its number does not go up in the file without a reason in the pull request.
+
 ## Finding where two runs part
 
 A hash that differs between two cells, two machines or two builds is
