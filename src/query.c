@@ -73,24 +73,25 @@ void m3HitListAdd(m3HitList* list, const m3CastResult* hit)
     }
 }
 
-M3_NODISCARD static bool RayAllCallback(int32_t shape, void* userContext)
+// Every hit counts, so the sweep always goes to the end of the ray.
+static float RayAllCallback(int32_t shape, void* userContext)
 {
     m3RayAllContext* ctx = (m3RayAllContext*)userContext;
     if (ctx->world->bodies.bodyEnabled[ctx->world->shapes.shapeBody[shape]] == 0)
     {
-        return true; // disabled bodies vanish from queries
+        return 1.0f; // disabled bodies vanish from queries
     }
     if (!m3FilterPass(ctx->filter.categoryBits, ctx->filter.maskBits,
                       ctx->world->shapes.shapeCategory[shape], ctx->world->shapes.shapeMask[shape]))
     {
-        return true; // filtered out
+        return 1.0f; // filtered out
     }
     m3CastResult hit = m3RayTestOneShape(ctx->world, shape, ctx->origin, ctx->translation);
     if (hit.hit)
     {
         m3HitListAdd(&ctx->list, &hit);
     }
-    return true;
+    return 1.0f;
 }
 
 static M3_NOINLINE int32_t WorldCastRayAllWorker(const m3World* world, m3Pos3 origin,
@@ -106,18 +107,10 @@ static M3_NOINLINE int32_t WorldCastRayAllWorker(const m3World* world, m3Pos3 or
         return m3RefuseList(world, hitsOut, capacity, sizeof(*hitsOut));
     }
     m3RayAllContext ctx = {world, origin, translation, {hitsOut, capacity, 0, 0}, filter};
-    double lo[3];
-    double hi[3];
-    double ex = origin.x + (double)translation.x;
-    double ey = origin.y + (double)translation.y;
-    double ez = origin.z + (double)translation.z;
-    lo[0] = origin.x < ex ? origin.x : ex;
-    lo[1] = origin.y < ey ? origin.y : ey;
-    lo[2] = origin.z < ez ? origin.z : ez;
-    hi[0] = origin.x > ex ? origin.x : ex;
-    hi[1] = origin.y > ey ? origin.y : ey;
-    hi[2] = origin.z > ez ? origin.z : ez;
-    m3TreeQuery(&world->broadphase.tree, lo, hi, RayAllCallback, &ctx);
+    const double from[3] = {origin.x, origin.y, origin.z};
+    const double delta[3] = {(double)translation.x, (double)translation.y, (double)translation.z};
+    m3TreeSweep(&world->broadphase.tree, from, delta, m3SweepPad(delta, 0.0), 1.0f, RayAllCallback,
+                &ctx);
     for (int32_t k = 0; k < world->shapes.planeCount; ++k)
     {
         int32_t s = world->shapes.planeShapes[k];

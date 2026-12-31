@@ -7,9 +7,8 @@
 // double origin per shape (the hybrid precision pattern), runs an
 // analytic kernel per shape family in the body frame, and keeps the
 // smallest fraction with ties to the lower shape index. Candidates
-// come from the tree via the ray's bounding box plus the dedicated
-// plane and nothing-else passes; a descending ray traversal is a
-// performance refinement that joins the BVH work when profiles ask.
+// come from the tree along the ray, nearest first (m3TreeSweep), and
+// from the list of planes.
 // Front faces only, everywhere: winding is a contract.
 //
 // Altered from Box3D's sphere.c and hull.c.
@@ -746,10 +745,12 @@ m3CastResult m3PathMeetsShape(const m3World* world, int32_t shape, m3Pos3 origin
     return ctx.best;
 }
 
-M3_NODISCARD static bool RayQueryCallback(int32_t shape, void* userContext)
+// Tells the sweep how far it still has to look.
+static float RaySweepCallback(int32_t shape, void* userContext)
 {
-    RayTestShape((m3RayCastContext*)userContext, shape);
-    return true;
+    m3RayCastContext* ctx = (m3RayCastContext*)userContext;
+    RayTestShape(ctx, shape);
+    return ctx->best.fraction;
 }
 
 static m3CastResult RayClosest(const m3World* world, m3Pos3 origin, m3Vec3 translation,
@@ -778,20 +779,12 @@ static m3CastResult RayClosest(const m3World* world, m3Pos3 origin, m3Vec3 trans
     ctx.translation = translation;
     ctx.bestShape = INT32_MAX;
 
-    // Candidates: the tree under the ray's bounding box (a coarse
-    // superset; the kernels decide), then the plane pass.
-    double lo[3];
-    double hi[3];
-    double ex = origin.x + (double)translation.x;
-    double ey = origin.y + (double)translation.y;
-    double ez = origin.z + (double)translation.z;
-    lo[0] = origin.x < ex ? origin.x : ex;
-    lo[1] = origin.y < ey ? origin.y : ey;
-    lo[2] = origin.z < ez ? origin.z : ez;
-    hi[0] = origin.x > ex ? origin.x : ex;
-    hi[1] = origin.y > ey ? origin.y : ey;
-    hi[2] = origin.z > ez ? origin.z : ez;
-    m3TreeQuery(&world->broadphase.tree, lo, hi, RayQueryCallback, &ctx);
+    // The leaves along the ray, nearest first, until one further on could only be hit
+    // later; then the planes.
+    const double from[3] = {origin.x, origin.y, origin.z};
+    const double delta[3] = {(double)translation.x, (double)translation.y, (double)translation.z};
+    m3TreeSweep(&world->broadphase.tree, from, delta, m3SweepPad(delta, 0.0), 1.0f,
+                RaySweepCallback, &ctx);
 
     for (int32_t k = 0; k < world->shapes.planeCount; ++k)
     {
