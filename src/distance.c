@@ -524,6 +524,7 @@ m3TOIOutput m3TimeOfImpact(const m3TOIInput* input)
     m3Vec3 turnA = frames[0].still ? none : m3SweepTurn(&sweepA, &input->proxyA);
     m3Vec3 turnB = frames[1].still ? none : m3SweepTurn(&sweepB, &input->proxyB);
     float t = 0.0f;
+    m3Vec3 last = none; // the normal it last moved on by
     for (int32_t iteration = 0; iteration < M3_SWEEP_LOOKS; ++iteration)
     {
         m3DistanceOutput d = DistanceAt(input, &sweepA, &sweepB, frames, t);
@@ -531,9 +532,11 @@ m3TOIOutput m3TimeOfImpact(const m3TOIInput* input)
         {
             output.state = iteration == 0 ? m3_toiStateOverlapped : m3_toiStateHit;
             output.fraction = t;
-            output.normal = d.normal;
+            // A step that a float's rounding took into the shape leaves none.
+            output.normal = m3Dot3(d.normal, d.normal) > 0.0f ? d.normal : last;
             return output;
         }
+        last = d.normal;
         float spin =
             turns ? m3Length3(m3Cross3(turnA, d.normal)) + m3Length3(m3Cross3(turnB, d.normal))
                   : 0.0f;

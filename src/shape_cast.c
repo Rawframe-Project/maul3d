@@ -476,20 +476,21 @@ static void ShapeCastTestPlane(m3ShapeCastContext* ctx, int32_t shape)
             minD = m3MinF(minD, m3Dot3(n, p));
         }
         float sep = minD - offset - ctx->castRadius;
-        if (sep <= 0.0f)
+        if (sep <= 0.0f && t == 0.0f)
         {
-            if (t == 0.0f)
+            // Start overlapped.
+            if (!ctx->best.hit || 0.0f < ctx->best.fraction ||
+                (0.0f == ctx->best.fraction && shape < ctx->bestShape))
             {
-                // Start overlapped.
-                if (!ctx->best.hit || 0.0f < ctx->best.fraction ||
-                    (0.0f == ctx->best.fraction && shape < ctx->bestShape))
-                {
-                    KeepHit(ctx, shape, 0.0f, (m3Vec3){0.0f, 0.0f, 0.0f}, s_noPiece);
-                }
+                KeepHit(ctx, shape, 0.0f, (m3Vec3){0.0f, 0.0f, 0.0f}, s_noPiece);
             }
             return;
         }
-        if (sep <= target + tolerance)
+        // A step goes to where the target is left, so one that lands lower, or
+        // that no longer moves t, is there but for a float's rounding, which
+        // from tens of kilometers away is more than the target.
+        float next = t + (sep - target) / rate;
+        if (sep <= target + tolerance || next == t)
         {
             if (t < maxFraction || (t == maxFraction && (!ctx->best.hit || shape < ctx->bestShape)))
             {
@@ -497,7 +498,7 @@ static void ShapeCastTestPlane(m3ShapeCastContext* ctx, int32_t shape)
             }
             return;
         }
-        t += (sep - target) / rate;
+        t = next;
         if (t > maxFraction)
         {
             return;
