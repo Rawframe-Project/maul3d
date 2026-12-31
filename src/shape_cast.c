@@ -85,15 +85,19 @@ M3_NODISCARD static bool DistanceInRange(const m3TOIInput* input)
     return m3FiniteF(edge * edge * span) && m3FiniteF(4.0f * span * away);
 }
 
-// When the cast meets one convex piece. Against a face hundreds of times the
-// cast's size the ray cast can circle in its rounding and end without an
-// answer; the slower search by distance then has one, but for sizes out of its
-// range, which miss as they did.
+// Against a face hundreds of times the cast's size the ray cast can circle in
+// its rounding and end without an answer. The slower search by distance then
+// has one, but for sizes out of its range, which miss as they did.
+static m3TOIOutput SearchAgain(const m3TOIInput* input, m3TOIOutput failed)
+{
+    return DistanceInRange(input) ? m3TimeOfImpact(input) : failed;
+}
+
+// When the cast meets one convex shape.
 static m3TOIOutput PieceTime(const m3TOIInput* input, bool box)
 {
     m3TOIOutput out = m3CastTimeOfImpact(input, box);
-    bool again = out.state == m3_toiStateFailed && DistanceInRange(input);
-    return again ? m3TimeOfImpact(input) : out;
+    return out.state == m3_toiStateFailed ? SearchAgain(input, out) : out;
 }
 
 // A cast against a static surface's pieces: its triangles, or a voxel
@@ -115,7 +119,22 @@ typedef struct SurfaceCast
     // reach the cast shape's farthest point from the base with skin, and
     // until the earliest hit so far.
     m3SurfacePath path;
+    m3Vec3 pathLo; // the box of that path up to the earliest hit
+    m3Vec3 pathHi;
+    m3PathCast along; // what every piece's cast has in common
 } SurfaceCast;
+
+// The box the cast covers in the surface's frame up to the earliest hit.
+static void KeepPathBox(SurfaceCast* sc)
+{
+    m3Vec3 start = sc->path.start;
+    m3Vec3 end = m3Add3(start, m3MulSV3(sc->path.until, m3Sub3(sc->path.end, start)));
+    float r = sc->path.reach;
+    sc->pathLo = (m3Vec3){m3MinF(start.x, end.x) - r, m3MinF(start.y, end.y) - r,
+                          m3MinF(start.z, end.z) - r};
+    sc->pathHi = (m3Vec3){m3MaxF(start.x, end.x) + r, m3MaxF(start.y, end.y) + r,
+                          m3MaxF(start.z, end.z) + r};
+}
 
 static void SurfaceCastBegin(m3ShapeCastContext* ctx, int32_t shape, SurfaceCast* sc)
 {
@@ -145,18 +164,9 @@ static void SurfaceCastBegin(m3ShapeCastContext* ctx, int32_t shape, SurfaceCast
     }
     sc->path.reach = farthest + ctx->castRadius + M3_AABB_MARGIN;
     sc->path.until = ctx->best.hit ? ctx->best.fraction : 1.0f;
-}
-
-// The box the cast covers in the surface's frame up to fraction.
-static void SurfaceCastBox(const SurfaceCast* sc, float fraction, m3Vec3* lo, m3Vec3* hi)
-{
-    m3Vec3 start = sc->path.start;
-    m3Vec3 end = m3Add3(start, m3MulSV3(fraction, m3Sub3(sc->path.end, start)));
-    float r = sc->path.reach;
-    *lo = (m3Vec3){m3MinF(start.x, end.x) - r, m3MinF(start.y, end.y) - r,
-                   m3MinF(start.z, end.z) - r};
-    *hi = (m3Vec3){m3MaxF(start.x, end.x) + r, m3MaxF(start.y, end.y) + r,
-                   m3MaxF(start.z, end.z) + r};
+    KeepPathBox(sc);
+    m3DistanceProxy moved = {ctx->castPoints, ctx->castPointCount, ctx->castRadius};
+    m3BeginPathCast(&sc->along, &sc->surface, &sc->cast, &moved);
 }
 
 // One piece's time of impact, kept when it is the earliest hit, ties to
@@ -166,25 +176,19 @@ static void CastPiece(SurfaceCast* sc, const m3Vec3* points, int32_t count, m3Ve
 {
     m3ShapeCastContext* ctx = sc->ctx;
     int32_t shape = sc->shape;
-    m3Vec3 pathLo;
-    m3Vec3 pathHi;
-    SurfaceCastBox(sc, ctx->best.hit ? ctx->best.fraction : 1.0f, &pathLo, &pathHi);
-    if (hi.x < pathLo.x || lo.x > pathHi.x || hi.y < pathLo.y || lo.y > pathHi.y ||
-        hi.z < pathLo.z || lo.z > pathHi.z)
+    if (hi.x < sc->pathLo.x || lo.x > sc->pathHi.x || hi.y < sc->pathLo.y || lo.y > sc->pathHi.y ||
+        hi.z < sc->pathLo.z || lo.z > sc->pathHi.z)
     {
         return;
     }
-    m3TOIInput input;
-    input.proxyA.points = points;
-    input.proxyA.count = count;
-    input.proxyA.radius = 0.0f;
-    input.proxyB.points = ctx->castPoints;
-    input.proxyB.count = ctx->castPointCount;
-    input.proxyB.radius = ctx->castRadius;
-    input.sweepA = sc->surface;
-    input.sweepB = sc->cast;
-    input.maxFraction = ctx->best.hit ? ctx->best.fraction : 1.0f;
-    m3TOIOutput out = PieceTime(&input, m3ProxyIsBox(&input.proxyA));
+    const m3DistanceProxy piece = {points, count, 0.0f};
+    m3TOIOutput out = m3CastAlong(&sc->along, &piece, m3ProxyIsBox(&piece), sc->path.until);
+    if (out.state == m3_toiStateFailed)
+    {
+        const m3TOIInput input = {piece, sc->along.in.proxyB, sc->surface, sc->cast,
+                                  sc->path.until};
+        out = SearchAgain(&input, out);
+    }
     if (out.state == m3_toiStateHit &&
         (!ctx->best.hit || out.fraction < ctx->best.fraction ||
          (out.fraction == ctx->best.fraction && shape < ctx->bestShape)))
@@ -197,7 +201,12 @@ static void CastPiece(SurfaceCast* sc, const m3Vec3* points, int32_t count, m3Ve
     {
         KeepHit(ctx, shape, 0.0f, (m3Vec3){0.0f, 0.0f, 0.0f}, sc->piece);
     }
-    sc->path.until = ctx->best.hit ? ctx->best.fraction : 1.0f;
+    else
+    {
+        return;
+    }
+    sc->path.until = ctx->best.fraction;
+    KeepPathBox(sc);
 }
 
 M3_NODISCARD static bool CastTriangle(const m3Vec3 tri[3], void* context)
