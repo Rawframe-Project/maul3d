@@ -34,6 +34,14 @@ typedef struct m3Softness
 // substep; zero hertz gives a rigid row.
 m3Softness m3MakeSoft(float hertz, float zeta, float h);
 
+// The hertz that substeps of h can carry: at most a share of their rate. A
+// joint past a quarter throws a chain about instead of holding it. A contact
+// sinks less the stiffer it is, but past three sixteenths a column of four
+// boxes shakes for good.
+#define M3_JOINT_HERTZ_SHARE   0.25f
+#define M3_CONTACT_HERTZ_SHARE 0.1875f
+float m3HertzWithin(float hertz, float share, float h);
+
 // Solves the 3x3 system J x = b by Cramer's rule; a singular J gives zero.
 // When the determinant is not a normal float, zero included, J is solved
 // at its largest entry's scale instead (m3Solve3AtScale); the direct

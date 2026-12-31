@@ -44,7 +44,8 @@ static const m3JointKind* const s_kinds[] = {
 
 m3Softness m3StiffJointSoftness(float h)
 {
-    return m3MakeSoft(M3_JOINT_HERTZ, M3_JOINT_DAMPING_RATIO, h);
+    float hertz = m3HertzWithin(M3_JOINT_HERTZ, M3_JOINT_HERTZ_SHARE, h);
+    return m3MakeSoft(hertz, M3_JOINT_DAMPING_RATIO, h);
 }
 
 M3_NODISCARD static bool AwakeDynamic(const m3World* world, int32_t body)

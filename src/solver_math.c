@@ -37,6 +37,14 @@ m3Softness m3MakeSoft(float hertz, float zeta, float h)
     return (m3Softness){omega / a1, a2 * a3, a3};
 }
 
+float m3HertzWithin(float hertz, float share, float h)
+{
+    // A hertz that is the share but for the rounding of h stays as it is, so
+    // that the joints keep their bits at 240 substeps a second.
+    const float k_rounding = 1.000002f;
+    return hertz * h > k_rounding * share ? share / h : hertz;
+}
+
 // I_w^-1 = R I_l^-1 R^T, built by applying the operator to the world
 // basis vectors. Fixed at prepare like the contact anchors.
 m3Mat3 m3WorldInvInertia(const m3World* world, int32_t body)

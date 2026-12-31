@@ -1678,6 +1678,42 @@ static void TestOffsetAnchorsHold(void)
     }
 }
 
+// A chain of twelve links hangs still at 120 substeps a second. A joint that is
+// as stiff there as at 240 throws the links about at 5 to 13 m/s instead.
+static void TestChainHangsAtLongSubsteps(void)
+{
+    m3WorldDef wd = m3DefaultWorldDef();
+    m3World* world = NewWorld(&wd);
+    m3BodyDef anchor = m3DefaultBodyDef();
+    m3BodyId last = NewBody(world, &anchor);
+    for (int32_t i = 0; i < 12; ++i)
+    {
+        m3BodyDef def = m3DefaultBodyDef();
+        def.type = m3_dynamicBody;
+        def.position = (m3Pos3){0.0, -(double)i - 0.5, 0.0};
+        m3BodyId link = NewBody(world, &def);
+        m3ShapeDef shape = m3DefaultShapeDef();
+        shape.density = 1000.0f;
+        (void)NewBoxShape(world, link, &shape, (m3Vec3){0.25f, 0.5f, 0.25f});
+        m3SphericalJointDef joint = m3DefaultSphericalJointDef();
+        joint.bodyIdA = last;
+        joint.bodyIdB = link;
+        joint.localAnchorA = (m3Vec3){0.0f, i == 0 ? 0.0f : -0.5f, 0.0f};
+        joint.localAnchorB = (m3Vec3){0.0f, 0.5f, 0.0f};
+        m3JointId id;
+        CHECK(m3CreateSphericalJoint(world, &joint, &id) == m3_success, "a link is joined");
+        last = link;
+    }
+    for (int32_t i = 0; i < 90; ++i)
+    {
+        (void)m3World_Step(world, 1.0f / 30.0f, 4);
+    }
+    m3Vec3 v = m3Body_GetLinearVelocity(world, last);
+    CHECK(fabsf(v.x) + fabsf(v.y) + fabsf(v.z) < 0.01f, "the chain hangs still");
+    CHECK(fabs(m3Body_GetPosition(world, last).y + 11.5) < 0.1, "and is as long as its links");
+    m3DestroyWorld(world);
+}
+
 int main(void)
 {
     TestGenericAsSpherical();
@@ -1711,6 +1747,7 @@ int main(void)
     TestHeavyBodyWelds();
     TestLongArmHolds();
     TestOffsetAnchorsHold();
+    TestChainHangsAtLongSubsteps();
     if (s_failures == 0)
     {
         printf("test_joints: all checks passed\n");

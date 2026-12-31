@@ -275,10 +275,11 @@ m3World_SetContactTuning(world, 60.0f, 10.0f, 3.0f); // twice the default 30 Hz
 ```
 
 With these, 40 boxes of 1 m stand, 30 of 10 cm, 20 dice of 2 cm and 15
-of 1 cm. Raise the two together, one substep for each 7.5 Hz: more
-substeps alone leave the sink as it is, and a stiffer contact alone
-shakes. A step then takes longer, and the results are others, so choose
-before a game records any.
+of 1 cm. Raise the two together. Stiffer contacts than 3/16 of the
+substeps' rate shake, so a step holds them to that: 60 Hz needs 320
+substeps a second, and the default needs 160. From there on more substeps
+alone leave the sink as it is. A step then takes longer and the results
+are others, so choose before a game records any.
 
 ## Materials
 
@@ -370,7 +371,7 @@ the game runs:
 | Setter | Default | Meaning |
 |---|---|---|
 | `m3World_SetGravity` | (0, -10, 0) | Sleeping bodies stay asleep until something wakes them. |
-| `m3World_SetContactTuning` | 30 Hz, damping ratio 10, 3 m/s | How stiff contacts are, and how fast an overlap is pushed apart. Contacts with static bodies run at twice the frequency. |
+| `m3World_SetContactTuning` | 30 Hz, damping ratio 10, 3 m/s | How stiff contacts are, at most 3/16 of the substeps' rate, and how fast an overlap is pushed apart. Contacts with static bodies run at twice the frequency. |
 | `m3World_SetRestitutionThreshold` | 1 m/s | Impacts slower than this do not bounce. |
 | `m3World_SetMaximumLinearSpeed` | 400 m/s | A hard cap on every dynamic body, every substep. |
 | `m3World_SetMaximumAngularSpeed` | 800 rad/s | The same for spin; a body with fast rotation enabled may exceed it, up to 1e5 rad/s. |
