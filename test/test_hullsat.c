@@ -240,8 +240,9 @@ static float Outside(const m3HullData* hull, m3Vec3 at)
 
 // The contact along the axis of two edges: the edges give the first point, and
 // the faces across the axis the others. Both ends of each lie on the hulls, as
-// far apart as the point says, and none is deeper than the edges. Asked of
-// hulls that overlap: before that the edges' lines may meet past their ends.
+// far apart as the point says, none is deeper than the edges and none is at
+// their place again. Asked of hulls that overlap: before that the edges' lines
+// may meet past their ends.
 M3_NODISCARD static bool EdgeContactIsSound(const m3HullData* a, const m3HullData* b, m3Quat q,
                                             m3Vec3 p, const m3Manifold* m)
 {
@@ -255,6 +256,8 @@ M3_NODISCARD static bool EdgeContactIsSound(const m3HullData* a, const m3HullDat
         sound = sound && Outside(a, point->anchorA) < slack && Outside(b, onB) < slack &&
                 m3Length3(m3Sub3(apart, m3MulSV3(point->separation, m->normal))) < slack &&
                 point->separation >= m->points[0].separation;
+        m3Vec3 off = m3Sub3(point->anchorA, m->points[0].anchorA);
+        sound = sound && (k == 0 || m3Length3(off) > 1.0e-5f); // no spot is held twice
     }
     return sound;
 }

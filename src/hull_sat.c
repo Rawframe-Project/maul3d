@@ -528,6 +528,21 @@ typedef struct Reference
     bool isA;
 } Reference;
 
+// How near two edges' point a corner of the polygon is that point, squared. The
+// polygon has a corner where the edges cross, and a spot held twice would push
+// and rub twice.
+static float AtTheEdges(const ClipPoint* poly, int32_t count, m3Vec3 edges)
+{
+    const float share = 0.02f; // of the way to the furthest corner
+    float furthest2 = 0.0f;
+    for (int32_t k = 0; k < count; ++k)
+    {
+        m3Vec3 d = m3Sub3(poly[k].p, edges);
+        furthest2 = m3MaxF(furthest2, m3Dot3(d, d));
+    }
+    return share * share * furthest2;
+}
+
 // The points of a clipped polygon within the reach, and the one of two edges
 // if there is one, spread to four, laid on both surfaces.
 static M3_NOINLINE m3Manifold ContactOfPolygon(const ClipPoint* poly, int32_t count,
@@ -539,17 +554,22 @@ static M3_NOINLINE m3Manifold ContactOfPolygon(const ClipPoint* poly, int32_t co
     uint16_t ids[M3_HULL_MAX_FACE_INDICES + 1];
     int32_t n = 0;
     float least = -FLT_MAX;
+    float same2 = -1.0f; // no corner is as near as that
+    m3Vec3 crossing = {0.0f, 0.0f, 0.0f};
     if (edge != NULL)
     {
-        points[n] = ref->isA ? edge->anchorB : edge->anchorA;
+        crossing = ref->isA ? edge->anchorB : edge->anchorA;
+        points[n] = crossing;
         depth[n] = edge->separation;
         ids[n++] = edge->id;
         least = edge->separation; // nothing is deeper along the edges' axis
+        same2 = AtTheEdges(poly, count, crossing);
     }
     for (int32_t k = 0; k < count; ++k)
     {
         float sep = (m3Dot3(ref->normal, poly[k].p) - ref->offset) / ref->slant;
-        if (sep < reach)
+        m3Vec3 d = m3Sub3(poly[k].p, crossing);
+        if (sep < reach && m3Dot3(d, d) > same2)
         {
             points[n] = poly[k].p;
             depth[n] = m3MaxF(sep, least);
@@ -598,12 +618,13 @@ static M3_NOINLINE m3Manifold EdgeAxisContact(const PosedHull* a, const PosedHul
                                               const EdgeAxis* best, float reach)
 {
     const float leastSlant = 0.2f; // flatter faces are beside the axis, not across it
+    const float alike = 0.01f;     // A's face unless B's is clearly better, so that ids stay
     m3Manifold edges = EdgeContact(a, b, best);
     int32_t faceA = MostOpposed(a, m3Neg3(best->axis));
     int32_t faceB = MostOpposed(b, best->axis);
     float slantA = m3Dot3(Normal(a, faceA), best->axis);
     float slantB = -m3Dot3(Normal(b, faceB), best->axis);
-    bool refIsA = slantA >= slantB;
+    bool refIsA = slantA >= slantB - alike;
     float slant = refIsA ? slantA : slantB;
     if (slant < leastSlant)
     {
