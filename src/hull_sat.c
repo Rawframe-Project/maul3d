@@ -465,10 +465,12 @@ static int32_t ClipByPlane(const ClipPoint* in, int32_t count, m3Vec3 side, floa
 }
 
 // Clips the incident face's polygon to the reference face's side planes
-// (Sutherland and Hodgman), one plane per reference edge. Returns the
-// point count.
-static M3_NOINLINE int32_t ClipIncident(const PosedHull* ref, int32_t refFace, const PosedHull* inc,
-                                        int32_t incFace, uint32_t refFlag, ClipPoint* poly)
+// (Sutherland and Hodgman), one plane per reference edge, each of which runs
+// along the way the points are pushed: so what is left lies over the face that
+// way. Returns the point count.
+static M3_NOINLINE int32_t ClipIncident(const PosedHull* ref, int32_t refFace, m3Vec3 along,
+                                        const PosedHull* inc, int32_t incFace, uint32_t refFlag,
+                                        ClipPoint* poly)
 {
     const m3HullData* ri = ref->hull;
     const m3HullData* ii = inc->hull;
@@ -480,7 +482,6 @@ static M3_NOINLINE int32_t ClipIncident(const PosedHull* ref, int32_t refFace, c
     }
     int32_t n = ri->faceVertCounts[refFace];
     const uint8_t* loop = &ri->faceIndices[ri->faceVertStart[refFace]];
-    m3Vec3 refN = Normal(ref, refFace);
     ClipPoint other[M3_HULL_MAX_FACE_INDICES];
     ClipPoint* from = poly;
     ClipPoint* to = other;
@@ -488,7 +489,7 @@ static M3_NOINLINE int32_t ClipIncident(const PosedHull* ref, int32_t refFace, c
     {
         m3Vec3 v1 = Corner(ref, loop[e]);
         m3Vec3 v2 = Corner(ref, loop[e + 1 < n ? e + 1 : 0]);
-        m3Vec3 side = m3Cross3(m3Normalize3(m3Sub3(v2, v1)), refN); // outward
+        m3Vec3 side = m3Cross3(m3Normalize3(m3Sub3(v2, v1)), along); // outward
         uint32_t cut = refFlag | M3_ID_CLIPPED | ((uint32_t)(e & 0x3F) << 7);
         count = ClipByPlane(from, count, side, m3Dot3(side, v1), cut, to);
         ClipPoint* clipped = to;
@@ -516,39 +517,59 @@ static int32_t MostOpposed(const PosedHull* h, m3Vec3 normal)
     return face;
 }
 
-// The points of a clipped polygon within the reach, spread to
-// four, laid on both surfaces.
-static M3_NOINLINE m3Manifold ContactOfPolygon(const ClipPoint* poly, int32_t count, m3Vec3 refN,
-                                               float offset, bool refIsA, float reach)
+// The face a polygon was clipped to, and the way its points are pushed off it:
+// along its normal, or along the axis of two edges that slants to it.
+typedef struct Reference
 {
-    m3Vec3 points[M3_HULL_MAX_FACE_INDICES];
-    float depth[M3_HULL_MAX_FACE_INDICES];
-    int32_t which[M3_HULL_MAX_FACE_INDICES];
+    m3Vec3 normal;
+    float offset;
+    m3Vec3 along; // from this hull to the other
+    float slant;  // of along to the normal, a cosine
+    bool isA;
+} Reference;
+
+// The points of a clipped polygon within the reach, and the one of two edges
+// if there is one, spread to four, laid on both surfaces.
+static M3_NOINLINE m3Manifold ContactOfPolygon(const ClipPoint* poly, int32_t count,
+                                               const Reference* ref, const m3ManifoldPoint* edge,
+                                               float reach)
+{
+    m3Vec3 points[M3_HULL_MAX_FACE_INDICES + 1];
+    float depth[M3_HULL_MAX_FACE_INDICES + 1];
+    uint16_t ids[M3_HULL_MAX_FACE_INDICES + 1];
     int32_t n = 0;
+    float least = -FLT_MAX;
+    if (edge != NULL)
+    {
+        points[n] = ref->isA ? edge->anchorB : edge->anchorA;
+        depth[n] = edge->separation;
+        ids[n++] = edge->id;
+        least = edge->separation; // nothing is deeper along the edges' axis
+    }
     for (int32_t k = 0; k < count; ++k)
     {
-        float sep = m3Dot3(refN, poly[k].p) - offset;
+        float sep = (m3Dot3(ref->normal, poly[k].p) - ref->offset) / ref->slant;
         if (sep < reach)
         {
             points[n] = poly[k].p;
-            depth[n] = sep;
-            which[n++] = k;
+            depth[n] = m3MaxF(sep, least);
+            ids[n++] = poly[k].id;
         }
     }
     int32_t kept[M3_MANIFOLD_MAX_POINTS];
     m3Manifold manifold;
     memset(&manifold, 0, sizeof(manifold));
-    manifold.pointCount = m3ReduceContactPoints(points, depth, n, refN, kept);
-    manifold.normal = refIsA ? refN : m3Neg3(refN);
+    manifold.pointCount = m3ReduceContactPoints(points, depth, n, ref->along, kept);
+    manifold.normal = ref->isA ? ref->along : m3Neg3(ref->along);
     for (int32_t k = 0; k < manifold.pointCount; ++k)
     {
         int32_t c = kept[k];
         m3Vec3 onInc = points[c];
-        m3Vec3 onRef = m3Sub3(onInc, m3MulSV3(depth[c], refN));
-        manifold.points[k].anchorA = refIsA ? onRef : onInc;
-        manifold.points[k].anchorB = refIsA ? onInc : onRef;
+        m3Vec3 onRef = m3Sub3(onInc, m3MulSV3(depth[c], ref->along));
+        manifold.points[k].anchorA = ref->isA ? onRef : onInc;
+        manifold.points[k].anchorB = ref->isA ? onInc : onRef;
         manifold.points[k].separation = depth[c];
-        manifold.points[k].id = poly[which[c]].id;
+        manifold.points[k].id = ids[c];
     }
     return manifold;
 }
@@ -562,9 +583,40 @@ static M3_NOINLINE m3Manifold FaceContact(const PosedHull* a, const PosedHull* b
     const PosedHull* inc = refIsA ? b : a;
     m3Vec3 refN = Normal(ref, refFace);
     ClipPoint poly[M3_HULL_MAX_FACE_INDICES];
-    int32_t count =
-        ClipIncident(ref, refFace, inc, MostOpposed(inc, refN), refIsA ? 0u : M3_ID_REF_B, poly);
-    return ContactOfPolygon(poly, count, refN, ref->offsets[refFace], refIsA, reach);
+    int32_t count = ClipIncident(ref, refFace, refN, inc, MostOpposed(inc, refN),
+                                 refIsA ? 0u : M3_ID_REF_B, poly);
+    Reference along = {refN, ref->offsets[refFace], refN, 1.0f, refIsA};
+    return ContactOfPolygon(poly, count, &along, NULL, reach);
+}
+
+// The contact along the axis of two edges. The edges hold at one point, about
+// which bodies that are deep in would turn further into each other. So the
+// faces that lie across the axis are clipped as in a face contact, and their
+// points count along the axis. The reference is the face that lies most
+// square to it.
+static M3_NOINLINE m3Manifold EdgeAxisContact(const PosedHull* a, const PosedHull* b,
+                                              const EdgeAxis* best, float reach)
+{
+    const float leastSlant = 0.2f; // flatter faces are beside the axis, not across it
+    m3Manifold edges = EdgeContact(a, b, best);
+    int32_t faceA = MostOpposed(a, m3Neg3(best->axis));
+    int32_t faceB = MostOpposed(b, best->axis);
+    float slantA = m3Dot3(Normal(a, faceA), best->axis);
+    float slantB = -m3Dot3(Normal(b, faceB), best->axis);
+    bool refIsA = slantA >= slantB;
+    float slant = refIsA ? slantA : slantB;
+    if (slant < leastSlant)
+    {
+        return edges;
+    }
+    const PosedHull* ref = refIsA ? a : b;
+    int32_t refFace = refIsA ? faceA : faceB;
+    m3Vec3 out = refIsA ? best->axis : m3Neg3(best->axis);
+    ClipPoint poly[M3_HULL_MAX_FACE_INDICES];
+    int32_t count = ClipIncident(ref, refFace, out, refIsA ? b : a, refIsA ? faceB : faceA,
+                                 refIsA ? 0u : M3_ID_REF_B, poly);
+    Reference along = {Normal(ref, refFace), ref->offsets[refFace], out, slant, refIsA};
+    return ContactOfPolygon(poly, count, &along, &edges.points[0], reach);
 }
 
 m3Manifold m3CollideHulls(const m3HullData* hullA, const m3HullData* hullB, m3Quat q, m3Vec3 p,
@@ -586,15 +638,15 @@ m3Manifold m3CollideHulls(const m3HullData* hullA, const m3HullData* hullB, m3Qu
     {
         return empty;
     }
-    // An edge axis wins only when clearly deeper than both faces, and B's
-    // face only when clearly deeper than A's, so a resting pair keeps its
+    // An edge axis wins only when clearly shallower than both faces, and B's
+    // face only when clearly shallower than A's, so a resting pair keeps its
     // features from step to step.
     const float tolerance = 0.1f * 0.005f;
     float faceBest = m3MaxF(faceA.separation, faceB.separation);
     EdgeAxis edge = BestEdges(&a, &b, faceBest + tolerance, reach);
     if (edge.edgeA >= 0)
     {
-        return edge.separation > reach ? empty : EdgeContact(&a, &b, &edge);
+        return edge.separation > reach ? empty : EdgeAxisContact(&a, &b, &edge, reach);
     }
     bool refIsA = faceB.separation <= faceA.separation + tolerance;
     return FaceContact(&a, &b, refIsA, refIsA ? faceA.face : faceB.face, reach);
