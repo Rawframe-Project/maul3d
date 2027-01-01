@@ -744,9 +744,11 @@ static void TestPairsDropped(void)
     float dt = 1.0f / 60.0f;
     bool tooFewPairs = false;
 
-    uint64_t dropped = m3World_GetCounters(world).pairsDropped;
+    (void)m3World_Step(world, dt, 4); // the first finds out what touches
+
+    uint64_t dropped = m3World_GetCounters(world).touchingDropped;
     (void)m3World_Step(world, dt, 4);
-    if (m3World_GetCounters(world).pairsDropped != dropped)
+    if (m3World_GetCounters(world).touchingDropped != dropped)
     {
         tooFewPairs = true; // give the world a larger m3WorldDef.pairCapacity
     }

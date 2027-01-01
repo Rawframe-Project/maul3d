@@ -113,20 +113,30 @@ and the null id, counts no misuse, and the world keeps stepping.
 
 The broadphase pair table is fixed too: `pairCapacity` pairs, 8 per
 shape of `shapeCapacity` when it is left 0. A dense pile can find
-more pairs than that. The step then keeps the pairs of the lowest
-shape indexes, so twins, replays, threaded runs and restored worlds
-keep the same ones, and drops the rest for that step: the two shapes
-of a dropped pair get no contact and pass through each other. The step
-still runs whole for every other body. `m3Counters.pairsDropped` counts
-the drops of every step, those between sleeping bodies too, so check it
-while a game is in development and raise `pairCapacity` until it stays
-at zero. A step without room for the pairs of sleeping bodies searches
-for all of them again, which costs time as well:
+more pairs than that: of 4,000 flat plates in a shaft 18 a body are near
+each other, and 5 of them touch. The step then keeps what touched in the
+last step first, what touches ground before the rest, then what is in the box
+around a mesh, a height field or a voxel chunk, then what reaches ground of
+another kind, then what is nearest, by how deep the boxes around the two
+shapes are in each other. What is in a sensor
+counts as touching it, so a trigger around a heap takes one pair a body. All of it
+follows from the world's state, so twins, replays, threaded runs and restored
+worlds keep the same pairs. The two shapes of a dropped pair get no contact
+in that step, and the step runs whole for every other body.
+
+`m3Counters.pairsDropped` counts every drop, those between sleeping bodies
+too. Most are of shapes that are near and do not touch, and do no harm.
+`m3Counters.touchingDropped` counts the drops of steps whose table was full
+of pairs that touch or reach ground, so that two bodies that come near each
+other found no room. Then bodies sink into each other, so check it while a
+game is in development and raise `pairCapacity` until it stays at zero. A
+step without room for the pairs of sleeping bodies searches for all of them
+again, which costs time as well:
 
 ```c
-uint64_t dropped = m3World_GetCounters(world).pairsDropped;
+uint64_t dropped = m3World_GetCounters(world).touchingDropped;
 (void)m3World_Step(world, dt, 4);
-if (m3World_GetCounters(world).pairsDropped != dropped)
+if (m3World_GetCounters(world).touchingDropped != dropped)
 {
     tooFewPairs = true; // give the world a larger m3WorldDef.pairCapacity
 }
@@ -158,7 +168,7 @@ directions above; and a restore or a replay, for its checks and for what it land
 The pairs are the larger part of a world, about 1.6 KB each and 13 KB for each
 shape when `pairCapacity` is left 0. A world of many shapes that stand and
 never meet one another, as the trees of a wood, needs far fewer: lower it
-as long as `m3Counters.pairsDropped` stays at zero in your busiest scene.
+as long as `m3Counters.touchingDropped` stays at zero in your busiest scene.
 
 The world also takes its step scratch at creation, sized for a step
 at those capacities, so stepping never allocates.

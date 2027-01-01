@@ -889,13 +889,23 @@ typedef struct m3Contacts
     m3FullTest* tests; // of each pair, all zeros where it keeps no contact
     int32_t pairCount;
     int32_t pairCapacity;
-    // The pair table is a max-heap while this step's pair update has
-    // more pairs than it holds: each further pair either replaces the
-    // highest key or is dropped.
+    // The pair table is a heap by rank (pair_rank.h) while this step's pair
+    // update has more pairs than it holds: each further pair either takes
+    // the place of the one that ranks last or is dropped.
     uint8_t pairsHeaped;
-    // Pairs a step found and had no room for, cumulative. A counter,
-    // not state: never hashed or snapshotted.
+    // The ranks of such a heap and of the frozen buffer's, in the scratch of
+    // the pair update, the boxes they ask for with a flag for those that are
+    // there, and the step it is for. Never state.
+    uint32_t* pairRanks;
+    uint32_t* frozenRanks;
+    struct m3Aabb3d* rankBoxes;
+    uint8_t* rankBoxed;
+    float rankDt;
+    // Pairs a step found and had no room for, cumulative, and those of them
+    // from steps whose table had no room for bodies that come near. Counters, not state:
+    // never hashed or snapshotted.
     uint64_t pairsDropped;
+    uint64_t touchingDropped;
     // How a destroy finds its shape's pairs without a full scan. The
     // pairs where the shape is the lower slot are one run of the sorted
     // keys; the others are indexed here by their higher slot: slot s's

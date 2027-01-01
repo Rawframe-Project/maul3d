@@ -15,6 +15,7 @@
 #include "further.h"
 #include "key_sort.h"
 #include "moving.h"
+#include "pair_rank.h"
 #include "pair_search.h"
 #include "parallel.h"
 #include "shape_bounds.h"
@@ -33,8 +34,10 @@
 int64_t m3PairUpdateScratchBytes(int32_t shapeCapacity, int32_t pairCapacity)
 {
     return m3TreeRebuildScratchBytes(shapeCapacity) +
-           m3StackBytes(pairCapacity, (int64_t)sizeof(uint64_t)) + // the sort's spare keys
-           m3PairSearchScratchBytes(shapeCapacity, pairCapacity);
+           m3StackBytes(pairCapacity, (int64_t)sizeof(uint64_t)) +     // the sort's spare keys
+           2 * m3StackBytes(pairCapacity, (int64_t)sizeof(uint32_t)) + // ranks of full tables
+           m3StackBytes(shapeCapacity, (int64_t)sizeof(m3Aabb3d)) +    // and the boxes for them
+           m3StackBytes(shapeCapacity, 1) + m3PairSearchScratchBytes(shapeCapacity, pairCapacity);
 }
 
 uint32_t m3ProxyKind(uint8_t bodyType, uint8_t type)
@@ -121,7 +124,7 @@ static void SortFrozenKeys(m3World* world, uint64_t* spare)
     contacts->coldQuiet = 0; // somebody fell asleep, and pairs that were hot are cold
 }
 
-// Files a key in the frozen buffer, which keeps the lowest ones as the pair table does. A
+// Files a key in the frozen buffer, which keeps those that rank first as the pair table does. A
 // body that falls asleep only adds to it. When that finds no room, the next step files the
 // pairs of all sleeping bodies anew, and so does every step after it until all have room.
 // So what the buffer holds follows from where the bodies are now, and a world that was
@@ -139,7 +142,7 @@ static void FileFrozenKey(m3World* world, uint64_t key, bool anew)
         keys[contacts->sleepingPairCount++] = key;
         if (anew && contacts->sleepingPairCount == room)
         {
-            m3HeapKeys(keys, room);
+            m3HeapPairs(world, keys, contacts->frozenRanks, room);
         }
         return;
     }
@@ -149,11 +152,7 @@ static void FileFrozenKey(m3World* world, uint64_t key, bool anew)
         return;
     }
     contacts->pairsDropped += 1;
-    if (room > 0 && key < keys[0])
-    {
-        keys[0] = key;
-        m3SiftDownKey(keys, room, 0);
-    }
+    m3PushPairHeap(world, keys, contacts->frozenRanks, room, key);
 }
 
 // Whether a body files its own cold pairs when all are filed anew.
@@ -181,7 +180,7 @@ M3_NODISCARD static bool FreezeHit(int32_t other, void* context)
     {
         return true;
     }
-    m3Aabb3d fresh = m3ShapeBounds(ctx->world, other);
+    m3Aabb3d fresh = ctx->anew ? *m3RankBox(ctx->world, other) : m3ShapeBounds(ctx->world, other);
     if (!m3BoundsOverlap(&ctx->selfBounds, &fresh))
     {
         return true;
@@ -208,7 +207,7 @@ static void DiscoverShapePairs(m3World* world, int32_t sh, bool anew)
         ctx.world = world;
         ctx.self = sh;
         ctx.anew = anew;
-        ctx.selfBounds = m3ShapeBounds(world, sh);
+        ctx.selfBounds = anew ? *m3RankBox(world, sh) : m3ShapeBounds(world, sh);
         m3TreeQuery(&world->broadphase.tree, ctx.selfBounds.lo, ctx.selfBounds.hi, FreezeHit, &ctx);
     }
     // Planes live outside the tree and pair unconditionally: a
@@ -778,11 +777,46 @@ bool m3StandingLeavesHold(const m3World* world)
     return hold;
 }
 
+// Takes room for the ranks and boxes of a table that turns out to be full.
+M3_NODISCARD static bool TakeRanks(m3World* world, float dt)
+{
+    m3Contacts* contacts = &world->contacts;
+    int32_t bytes = contacts->pairCapacity * (int32_t)sizeof(uint32_t);
+    contacts->pairRanks = (uint32_t*)m3StackAlloc(&world->scratch, bytes);
+    contacts->frozenRanks = (uint32_t*)m3StackAlloc(&world->scratch, bytes);
+    contacts->rankDt = dt;
+    int32_t shapes = world->shapes.shapePool.maxIndex > 0 ? world->shapes.shapePool.maxIndex : 1;
+    contacts->rankBoxes =
+        (m3Aabb3d*)m3StackAlloc(&world->scratch, shapes * (int32_t)sizeof(m3Aabb3d));
+    contacts->rankBoxed = (uint8_t*)m3StackAlloc(&world->scratch, shapes);
+    if (contacts->pairRanks == NULL || contacts->frozenRanks == NULL ||
+        contacts->rankBoxes == NULL || contacts->rankBoxed == NULL)
+    {
+        return false;
+    }
+    memset(contacts->rankBoxed, 0, (size_t)shapes);
+    return true;
+}
+
+// Counts what a step dropped while its table had no room for two bodies that come near. Whether a
+// dropped one touches nobody can say: it was never looked at closer.
+static void CountTouchingDrops(m3Contacts* contacts, uint64_t before)
+{
+    bool full = contacts->pairsHeaped != 0 &&
+                (contacts->pairCount == 0 || contacts->pairRanks[0] < (uint32_t)M3_RANK_NEAR);
+    contacts->touchingDropped += full ? contacts->pairsDropped - before : 0u;
+}
+
 bool m3UpdatePairs(m3World* world, float dt)
 {
+    const uint64_t before = world->contacts.pairsDropped;
     // Once a step, not after every move: a full walk per insert would
     // make large debug scenes quadratic.
     M3_ASSERT(m3TreeValidate(&world->broadphase.tree));
+    if (!TakeRanks(world, dt))
+    {
+        return false;
+    }
     DropDeadFrozenKeys(world);
     if (world->contacts.pairsFullQuery != 0)
     {
@@ -850,6 +884,7 @@ bool m3UpdatePairs(m3World* world, float dt)
         m3SortKeys(world->contacts.pairKeys, spare, world->contacts.pairCount);
         m3ListHotPairs(world);
     }
+    CountTouchingDrops(&world->contacts, before);
     world->contacts.frozenChanged = 0;
     world->contacts.pairIndexFresh = 0;
     return true;
@@ -858,6 +893,10 @@ bool m3UpdatePairs(m3World* world, float dt)
 // The brute-force scan: the result the tree must match.
 void m3UpdatePairsBruteForce(m3World* world)
 {
+    if (!TakeRanks(world, 0.0f))
+    {
+        return;
+    }
     world->contacts.pairIndexFresh = 0;
     world->contacts.pairCount = 0;
     world->contacts.pairsHeaped = 0;

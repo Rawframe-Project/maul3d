@@ -102,10 +102,11 @@ extern "C"
         int32_t softBodyCapacity;  // XPBD lattices
         // Broadphase pairs a step can hold, up to M3_MAX_PAIR_CAPACITY; 0
         // means 8 per shape of shapeCapacity, the default. A step that
-        // finds more keeps the pairs of the lowest shape indexes and
-        // drops the rest for that step: the shapes of a dropped pair get
-        // no contact and pass through each other. m3Counters.pairsDropped
-        // counts them; raise this when it grows. A pair takes 1.5 KB, so
+        // finds more keeps what touched in the last step first, then what is
+        // nearest, and drops the rest for that step: the shapes of a dropped
+        // pair get no contact. Of a dense heap of thin bodies some 18 pairs a
+        // body are near and 5 touch. m3Counters.touchingDropped tells when
+        // the table is full of what touches; raise this then. A pair takes 1.5 KB, so
         // the default is 12 KB for each shape: set it lower for a world
         // whose shapes mostly stand and never meet, as the trees of a wood.
         int32_t pairCapacity;
@@ -544,10 +545,11 @@ extern "C"
     /// more than M3_MAX_SUBSTEPS substeps, and m3_errorBusy when called
     /// from host code the world is running; each changes nothing. A step that finds more
     /// broadphase pairs than m3WorldDef.pairCapacity holds still runs
-    /// whole and returns m3_success: it keeps the pairs of the lowest
-    /// shape indexes, and the shapes of each pair it drops get no
-    /// contact that step and pass through each other.
-    /// m3Counters.pairsDropped counts the drops.
+    /// whole and returns m3_success: it keeps what touched in the last
+    /// step first, then what is nearest, and the shapes of each pair it
+    /// drops get no contact that step.
+    /// m3Counters.pairsDropped counts the drops, and touchingDropped those of
+    /// steps whose table was full of pairs that touch or reach ground.
     ///
     /// @param world         The world.
     /// @param dt            The step, seconds.
@@ -1632,7 +1634,8 @@ extern "C"
         uint64_t voxelCarvesDropped;
         // Broadphase pairs a step found and had no room for, cumulative
         // (m3WorldDef.pairCapacity): the shapes of each got no contact
-        // that step and passed through each other. Every step counts
+        // that step. What touches is dropped last, so most of these were only
+        // near; touchingDropped below tells when it may hurt. Every step counts
         // those of sleeping bodies again. A counter, not state, like
         // voxelEditsRefused.
         uint64_t pairsDropped;
@@ -1648,6 +1651,12 @@ extern "C"
         // counter, not state, like pairsDropped.
         int32_t furtherCount;
         uint64_t furtherDropped;
+        // Those of pairsDropped from steps whose table was full of pairs that
+        // touch or reach ground, cumulative: two bodies that come near each
+        // other then get no contact and sink into each other. Raise
+        // m3WorldDef.pairCapacity when this grows. A counter, not state, like
+        // pairsDropped.
+        uint64_t touchingDropped;
     } m3Counters;
 
     /// Returns the world's counters.

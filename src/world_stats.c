@@ -112,6 +112,7 @@ m3Counters m3World_GetCounters(const m3World* world)
     counters.voxelEditsRefused = world->voxels.voxelEditsRefused;
     counters.voxelCarvesDropped = world->voxels.voxelCarvesDropped;
     counters.pairsDropped = world->contacts.pairsDropped;
+    counters.touchingDropped = world->contacts.touchingDropped;
     counters.heldPushRetakeCount = world->heldPushRetakeCount;
     counters.furtherCount = world->contacts.furtherCount;
     counters.furtherDropped = world->contacts.furtherDropped;

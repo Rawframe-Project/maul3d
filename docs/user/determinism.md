@@ -80,8 +80,8 @@ seconds, from 1e-4 to 10, in 1 to 256 substeps, and returns
 `m3_success`. A step never asks the allocator, so it cannot fail for
 lack of memory: the world sets aside what a step needs when it is
 created, sized by its capacities. A step that finds more broad-phase
-pairs than `pairCapacity` still runs whole, keeping the pairs of the
-lowest shape indices for that step ([limits](limits.md#capacities)).
+pairs than `pairCapacity` still runs whole, keeping what touches first
+and then what is nearest ([limits](limits.md#capacities)).
 
 Each step runs, in order: the vehicles' wheels; the broad and narrow
 phases, which update the contact pairs and their begin and end events;

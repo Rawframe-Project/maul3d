@@ -21,6 +21,7 @@ heap asks 4
 ice asks 60
 struck asks 35
 hits asks 35
+crowd asks 7
 
 # Contacts are springs, and a light box gives way under a heavy one (#712). At 240
 # substeps a second and a hundred times its mass a box of 10 cm gives way by a

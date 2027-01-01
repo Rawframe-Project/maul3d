@@ -118,7 +118,7 @@ bool m3FindStepPairs(m3World* world, float dt, m3PairChanges* changes)
     contacts->pairKeys = contacts->stashPairKeys;
     contacts->stashPairKeys = oldKeys;
     contacts->stashPairCount = oldCount;
-    bool found = m3UpdatePairs(world, dt); // a full table keeps the lowest keys
+    bool found = m3UpdatePairs(world, dt); // a full table keeps what touches
     contacts->stashPairCount = -1;
     if (!found)
     {

@@ -5,6 +5,7 @@
 
 #include <cstring>
 #include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/variant/utility_functions.hpp>
 
 namespace maul3d_godot
 {
@@ -43,6 +44,14 @@ void M3World3D::_physics_process(double delta)
     if (world_ != nullptr)
     {
         (void)m3World_Step(world_, (float)delta, substepCount_);
+        if (!warnedOfPairs_ && m3World_GetCounters(world_).touchingDropped > 0)
+        {
+            warnedOfPairs_ = true;
+            godot::UtilityFunctions::push_warning(
+                "Maul3D: more shapes touch than the world has pairs for; some sink into each "
+                "other. "
+                "Use fewer bodies in a heap, or a world with a larger pairCapacity.");
+        }
     }
 }
 

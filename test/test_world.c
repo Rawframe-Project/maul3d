@@ -888,10 +888,25 @@ static m3World* Crowd(int32_t pairCapacity, m3BodyId* loneOut)
     return world;
 }
 
-// A step that finds more pairs than the table holds keeps the lowest
-// keys, counts the rest, and runs whole. One once stalled whole: no
-// body moved, the lone one included, and nothing said why.
-static void TestFullPairTableKeepsLowestKeys(void)
+// How many pairs of a sorted table are with the plane, which was made last.
+// Says whether the table is sorted.
+M3_NODISCARD static bool PlanePairs(const m3World* world, int32_t* count)
+{
+    bool sorted = true;
+    *count = 0;
+    for (int32_t i = 0; i < world->contacts.pairCount; ++i)
+    {
+        uint64_t key = world->contacts.pairKeys[i];
+        sorted = sorted && (i == 0 || world->contacts.pairKeys[i - 1] < key);
+        *count += (key & 0xFFFFFFFFu) == 21u ? 1 : 0;
+    }
+    return sorted;
+}
+
+// A step that finds more pairs than the table holds keeps the ground's and
+// then the nearest, counts the rest, and runs whole. One once stalled whole:
+// no body moved, the lone one included, and nothing said why.
+static void TestFullPairTableKeepsTheNearest(void)
 {
     m3BodyId lone;
     m3World* roomy = Crowd(400, &lone);
@@ -900,10 +915,18 @@ static void TestFullPairTableKeepsLowestKeys(void)
     CHECK(m3UpdatePairs(full, 1.0f / 60.0f), "the pairs are found");
     CHECK(roomy->contacts.pairCount == 211 && roomy->contacts.pairsDropped == 0,
           "a table with room holds all 211 pairs");
-    CHECK(full->contacts.pairCount == 100 &&
-              memcmp(full->contacts.pairKeys, roomy->contacts.pairKeys, 100 * sizeof(uint64_t)) ==
-                  0,
-          "a full table holds the 100 lowest keys, in order");
+    int32_t planes;
+    CHECK(PlanePairs(full, &planes) && full->contacts.pairCount == 100,
+          "a full table holds 100, in order");
+    CHECK(planes == 20, "those of the heap with the ground among them, and not the lone one's");
+    bool near = true;
+    for (int32_t i = 0; i < 100; ++i)
+    {
+        uint64_t key = full->contacts.pairKeys[i];
+        int32_t apart = (int32_t)(key & 0xFFFFFFFFu) - (int32_t)(key >> 32);
+        near = near && ((key & 0xFFFFFFFFu) == 21u || apart <= 5); // 80 of 19 + 18 + ...
+    }
+    CHECK(near, "and the rest are the nearest");
     CHECK(m3World_GetCounters(full).pairsDropped == 111, "and counts the 111 it dropped");
     m3DestroyWorld(roomy);
     m3DestroyWorld(full);
@@ -1081,7 +1104,7 @@ int main(void)
 {
     TestRotationsComeInAtUnitLength();
     TestBoxQueriesTurnAtUnitLength();
-    TestFullPairTableKeepsLowestKeys();
+    TestFullPairTableKeepsTheNearest();
     TestPairCapacityInSnapshot();
     TestAllocatorHook();
     TestMemoryUsage();

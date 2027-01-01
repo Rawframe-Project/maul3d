@@ -16,6 +16,16 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Ends a scene and returns its hash, or 0 where the world had no room for the contacts of
+// what touches: then it measures something else.
+static uint64_t EndScene(m3World* world)
+{
+    bool room = m3World_GetCounters(world).touchingDropped == 0;
+    uint64_t hash = room ? m3World_Hash(world) : 0u;
+    m3DestroyWorld(world);
+    return hash;
+}
+
 static double Now(BenchClock* clock)
 {
     return clock != NULL ? clock() : 0.0;
@@ -677,8 +687,7 @@ uint64_t BenchStepScene(BenchScene scene, int32_t steps, BenchClock* clock, doub
         (void)m3World_Step(world, 1.0f / 60.0f, 4);
     }
     *ms = Now(clock) - t0;
-    uint64_t hash = m3World_Hash(world);
-    m3DestroyWorld(world);
+    uint64_t hash = EndScene(world);
     return hash;
 }
 
@@ -727,8 +736,7 @@ uint64_t BenchVoxfort(int32_t steps, BenchClock* clock, double* ms)
         (void)m3World_Step(world, 1.0f / 60.0f, 4);
     }
     *ms = Now(clock) - t0;
-    uint64_t hash = m3World_Hash(world);
-    m3DestroyWorld(world);
+    uint64_t hash = EndScene(world);
     return hash;
 }
 
@@ -774,8 +782,7 @@ uint64_t BenchCityblock(int32_t totalSteps, BenchClock* clock, double phaseMs[3]
     phaseMs[0] = marks[1] - marks[0];
     phaseMs[1] = marks[2] - marks[1];
     phaseMs[2] = marks[3] - marks[2];
-    uint64_t hash = m3World_Hash(world);
-    m3DestroyWorld(world);
+    uint64_t hash = EndScene(world);
     return hash;
 }
 
