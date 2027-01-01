@@ -431,6 +431,6 @@ void LawQuiet(Law* law)
         {
             awake += HeapSleeps(halves[kind], (uint64_t)heap + 5u, 10) ? 0 : 1;
         }
-        AskOfHeap(law, (double)awake / HEAPS, 0.4, names[kind]);
+        AskOfHeap(law, (double)awake / HEAPS, 0.15, names[kind]);
     }
 }

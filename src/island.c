@@ -12,6 +12,7 @@
 
 #include "island.h"
 
+#include "body_state.h"
 #include "broad_phase.h"
 #include "moving.h"
 #include "world_internal.h"
@@ -213,7 +214,10 @@ int32_t* m3IslandWakePass(m3World* world)
     return parent;
 }
 
-// Advances the timer of a body that is awake, or restarts it when the body is too fast.
+// Advances the timer of a body that is awake, or restarts it when the body is too fast. One that
+// was slow may be fast for a while as long as it stays at its place: in a heap a body may tremble
+// in every third step and come back each time. Each turn adds up with the others, so one that
+// spins or rolls leaves.
 static void AdvanceSleepTimer(m3World* world, int32_t i, const m3Starts* starts, float dt,
                               float invDt)
 {
@@ -236,12 +240,18 @@ static void AdvanceSleepTimer(m3World* world, int32_t i, const m3Starts* starts,
     float motion = sqrtf(m3Dot3(dc, dc)) +
                    2.0f * sqrtf(dq.x * dq.x + dq.y * dq.y + dq.z * dq.z) * bodies->maxExtents[i];
     float sleepVelocity = m3MaxF(velocity, 0.5f * invDt * motion);
-    if (bodies->bodyCanSleep[i] == 0)
-    {
-        sleepVelocity = 3.4e38f; // never below any threshold
-    }
-    bodies->sleepTimes[i] =
-        sleepVelocity < bodies->bodySleepThreshold[i] ? bodies->sleepTimes[i] + dt : 0.0f;
+    bool slow = sleepVelocity < bodies->bodySleepThreshold[i];
+    float arc = (dq.w < 0.0f ? -2.0f : 2.0f) * bodies->maxExtents[i];
+    m3Vec3 turn = {arc * dq.x, arc * dq.y, arc * dq.z};
+    dc = m3Add3(dc, bodies->stillMoves[i]);
+    turn = m3Add3(turn, bodies->stillTurns[i]);
+    bool stays =
+        bodies->sleepTimes[i] > 0.0f && m3IsAtItsPlace(dc, turn, bodies->bodySleepThreshold[i]);
+    bool rests = bodies->bodyCanSleep[i] != 0 && (slow || stays);
+    bool away = rests && !slow;
+    bodies->stillMoves[i] = away ? dc : (m3Vec3){0.0f, 0.0f, 0.0f};
+    bodies->stillTurns[i] = away ? turn : (m3Vec3){0.0f, 0.0f, 0.0f};
+    bodies->sleepTimes[i] = rests ? bodies->sleepTimes[i] + (slow ? dt : 0.0f) : 0.0f;
 }
 
 // End-of-step sleep decision: timers advance for slow awake bodies,

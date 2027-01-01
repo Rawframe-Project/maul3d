@@ -25,6 +25,8 @@ void m3SetSleepControlsInternal(m3World* world, int32_t index, float threshold, 
     world->bodies.bodySleepThreshold[index] =
         threshold > 0.0f ? threshold : M3_SLEEP_VELOCITY_DEFAULT;
     world->bodies.bodyCanSleep[index] = canSleep ? 1 : 0;
+    world->bodies.stillMoves[index] = (m3Vec3){0.0f, 0.0f, 0.0f};
+    world->bodies.stillTurns[index] = (m3Vec3){0.0f, 0.0f, 0.0f};
     if (!canSleep)
     {
         world->bodies.awake[index] = 1;

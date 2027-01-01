@@ -40,7 +40,7 @@ heightfield_window: fpenv pair_search shape_bounds shape_state world_internal
 hull: world_internal
 hull_sat: fpenv manifold simd world_internal
 integrate: body_state moving rigid_flow rigid_flow_wide solver_math water world_internal
-island: broad_phase moving world_internal
+island: body_state broad_phase moving world_internal
 joint: body_state fpenv joint_lever joint_solver journal manifold misuse world_internal
 joint_create: fpenv joint journal world_internal
 joint_distance: joint_solver solver_math world_internal
@@ -110,7 +110,7 @@ snapshot: broad_phase fpenv further heightfield_paint hull misuse shape snapshot
 snapshot_header: further state_prefix world_internal world_state
 snapshot_mass: hull joint_lever shape snapshot_header world_internal world_state
 snapshot_links: allocator broad_phase kept_contact manifold snapshot_bounds snapshot_values world_internal world_state
-snapshot_bounds: body joint joint_solver journal shape snapshot_values vehicle world world_internal
+snapshot_bounds: body body_state joint joint_solver journal shape snapshot_values vehicle world world_internal
 snapshot_values: body_state joint_solver shape world_internal world_state
 snapshot_walk: further state_prefix world_internal world_state
 softbody: body_state fpenv journal misuse softbody_edges softbody_hold softbody_push world_internal

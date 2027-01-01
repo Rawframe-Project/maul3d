@@ -13,6 +13,7 @@
 #include "snapshot_bounds.h"
 
 #include "body.h"
+#include "body_state.h"
 #include "joint.h"
 #include "joint_solver.h"
 #include "journal.h"
@@ -91,6 +92,8 @@ M3_NODISCARD static bool BodiesValid(const m3Incoming* inc)
     const uint8_t* torques = M3_IN(bodies.bodyTorque);
     const uint8_t* sleepThresholds = M3_IN(bodies.bodySleepThreshold);
     const uint8_t* sleepTimes = M3_IN(bodies.sleepTimes);
+    const uint8_t* moves = M3_IN(bodies.stillMoves);
+    const uint8_t* turns = M3_IN(bodies.stillTurns);
     const uint8_t* hasTarget = M3_IN(bodies.bodyHasTarget);
     const uint8_t* targets = M3_IN(bodies.bodyTarget);
     for (int32_t b = 0; b < m3InUsed(inc, m3_pool_body); ++b)
@@ -110,7 +113,8 @@ M3_NODISCARD static bool BodiesValid(const m3Incoming* inc)
                 m3_success ||
             !m3WithinV3(InV3(forces, b), M3_FORCE_LIMIT) ||
             !m3WithinV3(InV3(torques, b), M3_FORCE_LIMIT) ||
-            !(m3InF32(sleepThresholds, b) > 0.0f) || m3InF32(sleepTimes, b) < 0.0f)
+            !(m3InF32(sleepThresholds, b) > 0.0f) || m3InF32(sleepTimes, b) < 0.0f ||
+            !m3IsAtItsPlace(InV3(moves, b), InV3(turns, b), m3InF32(sleepThresholds, b)))
         {
             return false;
         }

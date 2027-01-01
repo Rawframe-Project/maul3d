@@ -9,6 +9,8 @@
 #include "helpers.h"
 #include "test_harness.h"
 
+#include "maul3d/joint.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -403,6 +405,83 @@ static void TestABulletWakesWhenItsJointBreaks(void)
     m3DestroyWorld(world);
 }
 
+// A cube of a meter in a world of its own, with this gravity.
+static m3World* NewCube(float gravity, m3BodyId* cube)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    def.gravity = (m3Vec3){0.0f, -gravity, 0.0f};
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.type = m3_dynamicBody;
+    *cube = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    NewBoxShape(world, *cube, &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
+    return world;
+}
+
+// The seconds until the body sleeps, or 10 if it stays awake. Pushed back and forth it goes
+// at 9 cm/s in two of three steps, and is where it was in the third.
+static double SleepsAfter(m3World* world, m3BodyId body, bool pushed)
+{
+    int32_t step = 0;
+    for (; step < 600 && m3Body_IsAwake(world, body); ++step)
+    {
+        static const float pushes[3] = {0.09f, -0.18f, 0.09f};
+        m3Vec3 force = {60.0f * m3Body_GetMass(world, body) * pushes[step % 3], 0.0f, 0.0f};
+        if (pushed)
+        {
+            m3Body_ApplyForceKeepAsleep(world, body, force);
+        }
+        CHECK(m3World_Step(world, 1.0f / 60.0f, 4) == m3_success, "a step");
+    }
+    m3DestroyWorld(world);
+    return (double)step / 60.0;
+}
+
+// A body that trembles at its place falls asleep, and one that a person sees moving does not:
+// a fast step at the same place does not set the timer back, but only slow ones count.
+static void TestOnlyWhatStaysFallsAsleep(void)
+{
+    m3BodyId cube;
+    m3World* world = NewCube(0.0f, &cube);
+    double slept = SleepsAfter(world, cube, true);
+    CHECK(slept > 1.0 && slept < 3.0, "one that trembles sleeps after half a second of slow steps");
+
+    world = NewCube(0.0f, &cube);
+    m3Body_SetLinearVelocity(world, cube, (m3Vec3){0.0f, 0.051f, 0.0f});
+    CHECK(SleepsAfter(world, cube, false) == 10.0, "one that drifts stays awake");
+
+    world = NewCube(0.0f, &cube);
+    m3Body_SetAngularVelocity(world, cube, (m3Vec3){0.0f, 0.059f, 0.0f});
+    CHECK(SleepsAfter(world, cube, false) == 10.0, "and one that turns about its middle");
+
+    world = NewCube(0.11f, &cube);
+    CHECK(SleepsAfter(world, cube, false) == 10.0, "and one that only begins to fall");
+
+    // A pendulum of a meter is slow for under half a second where it turns.
+    world = NewCube(9.81f, &cube);
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.position = (m3Pos3){0.0, 1.0, 0.0};
+    m3SphericalJointDef jd = m3DefaultSphericalJointDef();
+    jd.bodyIdA = NewBody(world, &bd);
+    jd.bodyIdB = cube;
+    jd.localAnchorB = (m3Vec3){0.0f, 1.0f, 0.0f};
+    m3JointId joint;
+    CHECK(m3CreateSphericalJoint(world, &jd, &joint) == m3_success, "a pendulum is hung up");
+    m3Body_SetLinearVelocity(world, cube, (m3Vec3){0.085f, 0.0f, 0.0f});
+    CHECK(SleepsAfter(world, cube, false) == 10.0, "and a pendulum where it turns");
+
+    // A lift at 6 cm/s, with the cube on it.
+    world = NewCube(9.81f, &cube);
+    bd = m3DefaultBodyDef();
+    bd.type = m3_kinematicBody;
+    bd.position = (m3Pos3){0.0, -1.0, 0.0};
+    bd.linearVelocity = (m3Vec3){0.0f, 0.06f, 0.0f};
+    m3ShapeDef sd = m3DefaultShapeDef();
+    NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){2.0f, 0.5f, 2.0f});
+    CHECK(SleepsAfter(world, cube, false) == 10.0, "and one on a slow lift");
+}
+
 int main(void)
 {
     TestARunningWorldLeavesNothingOut();
@@ -410,6 +489,7 @@ int main(void)
     TestAContactEndsWithItsPair();
     TestAStackThatIsHitIsSolvedAtOnce();
     TestABulletWakesWhenItsJointBreaks();
+    TestOnlyWhatStaysFallsAsleep();
     if (s_failures == 0)
     {
         printf("test_at_rest: all checks passed\n");

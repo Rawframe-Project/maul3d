@@ -73,7 +73,8 @@ enum
     M3_HASH_KEY_GENERIC_SPRINGS = 5,
     M3_HASH_KEY_DOMINANCE = 6,
     M3_HASH_KEY_GENERIC_LIMIT_SOFTNESS = 7,
-    M3_HASH_KEY_HEIGHT_FIELD_PAINT = 8
+    M3_HASH_KEY_HEIGHT_FIELD_PAINT = 8,
+    M3_HASH_KEY_STILL = 9
 };
 
 static uint64_t HashKey(uint64_t h, int32_t slot, uint8_t field)
@@ -212,6 +213,18 @@ static uint64_t HashBodies(const m3World* world, uint64_t h)
         }
         h = m3Hash64(h, &world->bodies.awake[i], 1);
         h = m3Hash64(h, &world->bodies.sleepTimes[i], 4);
+        m3Vec3 move = world->bodies.stillMoves[i];
+        m3Vec3 turn = world->bodies.stillTurns[i];
+        if (m3AbsF(move.x) + m3AbsF(move.y) + m3AbsF(move.z) + m3AbsF(turn.x) + m3AbsF(turn.y) +
+                m3AbsF(turn.z) >
+            0.0f)
+        {
+            // The way of a body that was slow folds off its default, keyed by slot: its sleep
+            // timer reads it.
+            h = HashKey(h, i, M3_HASH_KEY_STILL);
+            h = m3Hash64(h, &move, (int64_t)sizeof(move));
+            h = m3Hash64(h, &turn, (int64_t)sizeof(turn));
+        }
     }
     return h;
 }

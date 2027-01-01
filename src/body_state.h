@@ -44,6 +44,13 @@ void m3WakeShapesIn(m3World* world, const double lo[3], const double hi[3]);
 // as one block, so the flag rides for free.
 #define M3_LOCKS_ALLOW_FAST_ROTATION 0x40u
 
+// Whether a body that is fast is still where it was slow: as long as its farthest point is no
+// farther from there than the threshold covers in a tenth of a second, 5 mm by default.
+M3_NODISCARD static inline bool m3IsAtItsPlace(m3Vec3 move, m3Vec3 turn, float threshold)
+{
+    return m3Length3(move) + m3Length3(turn) <= 0.1f * threshold;
+}
+
 // Wakes a dynamic body; static and kinematic bodies never sleep.
 static inline void m3WakeIfDynamic(m3World* world, int32_t body)
 {

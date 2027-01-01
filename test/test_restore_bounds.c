@@ -222,6 +222,8 @@ static const Case s_cases[] = {
     {"held torque", COMPONENT(bodies.bodyTorque, m3Vec3, which_ball, 0), (double)(-M3_FORCE_LIMIT), -1},
     {"sleep threshold positive", SCALAR(bodies.bodySleepThreshold, which_ball), (double)FLT_TRUE_MIN, -1},
     {"sleep time", SCALAR(bodies.sleepTimes, which_ball), (double)(0.0), -1},
+    {"way at rest", COMPONENT(bodies.stillMoves, m3Vec3, which_ball, 0), (double)(0.1f * 0.05f), +1},
+    {"turn at rest", COMPONENT(bodies.stillTurns, m3Vec3, which_ball, 2), (double)(-0.1f * 0.05f), -1},
     // Shapes.
     {"density", SCALAR(shapes.shapeDensity, which_ballShape), (double)(M3_DENSITY_LIMIT), +1},
     {"friction", SCALAR(shapes.shapeFriction, which_ballShape), (double)(0.0), -1},

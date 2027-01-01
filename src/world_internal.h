@@ -637,7 +637,11 @@ typedef struct m3Bodies
     float* angularDamping;
     uint8_t* types;
     uint8_t* awake;    // 0 = sleeping (dynamic bodies only), frozen solid
-    float* sleepTimes; // seconds below the sleep threshold
+    float* sleepTimes; // seconds at rest
+    // How far the body is from where it last was slow, in meters: the way of its
+    // center, and the turns times its farthest point's distance (island.c).
+    m3Vec3* stillMoves;
+    m3Vec3* stillTurns;
     // Derived, not state: how many narrowphase passes in a row found the
     // body still (static, or asleep) at the pose kept here, up to 2. A
     // pair of two bodies at 2 keeps its manifold (narrowphase.c); a
