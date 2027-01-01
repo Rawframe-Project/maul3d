@@ -150,6 +150,8 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/query.c
     src/query_proxy.c
     src/quickhull.c
+    src/ray_hull.c
+    src/ray_seam.c
     src/raycast.c
     src/replay.c
     src/rigid_flow.c
