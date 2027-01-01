@@ -7,6 +7,24 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.19.0](https://github.com/Rawframe-Project/maul3d/compare/v1.18.1...v1.19.0) (2027-01-01)
+
+
+### Added
+
+* **collision:** reach ahead in the tree along a body's speed ([#782](https://github.com/Rawframe-Project/maul3d/issues/782)) ([3a3d28d](https://github.com/Rawframe-Project/maul3d/commit/3a3d28d4a555d971286c4782e1557f4972a75270))
+* **query:** movers that do not meet everything ([#788](https://github.com/Rawframe-Project/maul3d/issues/788)) ([42fd024](https://github.com/Rawframe-Project/maul3d/commit/42fd0244eea303a8cf6cc868fa6200841aea1839)), refs [#779](https://github.com/Rawframe-Project/maul3d/issues/779)
+
+
+### Fixed
+
+* **joint:** a slider keeps the turn its bodies were made at ([#787](https://github.com/Rawframe-Project/maul3d/issues/787)) ([2d04c7c](https://github.com/Rawframe-Project/maul3d/commit/2d04c7c0108f50dfcc7df1594fbeb054f3a8ae22)), refs [#759](https://github.com/Rawframe-Project/maul3d/issues/759)
+
+
+### Changed
+
+* **collision:** two boxes are looked at along their axes first ([#783](https://github.com/Rawframe-Project/maul3d/issues/783)) ([fd62912](https://github.com/Rawframe-Project/maul3d/commit/fd629126dc62450e5f8da306d4dcf8f7f7591cd0))
+
 ## [1.18.1](https://github.com/Rawframe-Project/maul3d/compare/v1.18.0...v1.18.1) (2027-01-01)
 
 A character that a game moves itself has its floor again on slopes. Update from 1.18.0 if you call
