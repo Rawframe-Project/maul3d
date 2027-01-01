@@ -64,7 +64,7 @@ typedef struct m3MoverCollideCtx
     int32_t capacity;
     int32_t count; // kept, at most capacity
     int32_t total; // every plane offered
-    float deepest; // the least separation of all of them
+    float deepest; // the least separation of a static shape
 } m3MoverCollideCtx;
 
 static void MoverPlaneSiftDown(m3MoverPlane* heap, int32_t size, int32_t i)
@@ -129,7 +129,8 @@ M3_NODISCARD static bool MoverGatherCallback(int32_t shape, void* userContext)
             return true;
         }
     }
-    bool held = ctx->exit != NULL && m3MoverIsHeldBy(ctx->world, shape);
+    bool holds = m3MoverIsHeldBy(ctx->world, shape);
+    bool held = ctx->exit != NULL && holds;
     m3Vec3 way = held ? ctx->exit->way : (m3Vec3){0.0f, 0.0f, 0.0f};
     m3Pos3 c = ctx->center;
     m3Pos3 from = {c.x + (double)way.x, c.y + (double)way.y, c.z + (double)way.z};
@@ -137,7 +138,8 @@ M3_NODISCARD static bool MoverGatherCallback(int32_t shape, void* userContext)
     if (m3MoverPlaneOf(ctx->world, shape, from, ctx->halfHeight, ctx->radius, ctx->skin, &plane))
     {
         plane.separation -= held ? m3Dot3(plane.normal, way) : 0.0f;
-        ctx->deepest = m3MinF(ctx->deepest, plane.separation);
+        // A mover is always deep in a body of its own, which asks for no way out.
+        ctx->deepest = holds ? m3MinF(ctx->deepest, plane.separation) : ctx->deepest;
         MoverOfferPlane(ctx, plane);
     }
     return true;
