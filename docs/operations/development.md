@@ -47,7 +47,7 @@ without evaluating the condition.
 
 Every CI cell is a CMake preset in `CMakePresets.json`: a configure, a
 build and a test preset of the same name, built in `out/<preset>`.
-`linux-clang-20-asan` is a Debug build on the scalar backend with the
+`linux-clang-20-asan` is a Debug build at `-O1` on the scalar backend with the
 sanitizers and the assertions on, which CI runs in three parts,
 `linux-clang-20-asan-slow`, `linux-clang-20-asan-long` and
 `linux-clang-20-asan-rest`;
