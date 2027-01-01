@@ -86,6 +86,9 @@ void LawFloat(Law* law);
 void LawMotor(Law* law);
 void LawTurned(Law* law);
 
+// The law of tools/laws_heaps.c.
+void LawHeap(Law* law);
+
 // What a body has of energy by its velocities.
 double LawEnergyOf(const m3World* world, m3BodyId body);
 

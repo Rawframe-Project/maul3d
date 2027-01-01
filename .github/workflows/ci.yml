@@ -232,8 +232,8 @@ jobs:
 
   # Random bodies on ground of many makes, each group against the faults
   # tools/ground-search.txt allows it (docs/operations/development.md): with
-  # seed 1 on a change, and with a new seed every night. The groups run side
-  # by side, and the log holds the ten worst bodies of each.
+  # seed 1, whose bodies are always the same. The groups run side by side, and
+  # the log holds the ten worst bodies of each.
   # Then what physics says, over sizes and step rates, against the misses that
   # tools/laws.txt knows.
   ground-search:
@@ -244,8 +244,6 @@ jobs:
     container: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
     permissions:
       contents: read
-    env:
-      SEED: ${{ github.event_name == 'schedule' && github.run_number || '1' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -259,8 +257,8 @@ jobs:
           search=out/linux-gcc-14/ground_search
           mkdir -p out/search
           "$search" list | xargs -P 4 -I{} sh -c \
-            '"$1" "$2" check tools/ground-search.txt "$3" > "out/search/$2" || echo "$2" >> out/worse' \
-            sh "$search" {} "$SEED"
+            '"$1" "$2" check tools/ground-search.txt 1 > "out/search/$2" || echo "$2" >> out/worse' \
+            sh "$search" {}
           cat out/search/*
           [ ! -e out/worse ] || { echo "::error::worse than allowed: $(tr '\n' ' ' < out/worse)"; exit 1; }
       - name: Laws of physics
@@ -273,6 +271,42 @@ jobs:
             sh "$laws" {}
           cat out/laws/*
           [ ! -e out/broken ] || { echo "::error::not as tools/laws.txt has it: $(tr '\n' ' ' < out/broken)"; exit 1; }
+
+  # The same search with eight seeds that no night had before, two a job. What
+  # goes wrong with one seed in six is found within a night or two.
+  ground-search-night:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    container: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          cmake --preset linux-gcc-14
+          cmake --build --preset linux-gcc-14 -j 4 --target ground_search
+      - name: Search
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          search=out/linux-gcc-14/ground_search
+          first=$((GITHUB_RUN_NUMBER * 8 + PART * 2))
+          mkdir -p out/search
+          for seed in "$first" $((first + 1)); do
+            "$search" list | sed "s/$/ $seed/"
+          done | xargs -P 4 -L 1 sh -c \
+            '"$0" "$1" check tools/ground-search.txt "$2" > "out/search/$1.$2" || echo "$1 $2" >> out/worse' \
+            "$search"
+          cat out/search/*
+          [ ! -e out/worse ] || { echo "::error::worse than allowed, by group and seed: $(tr '\n' ',' < out/worse)"; exit 1; }
 
   # The library and its tests under Emscripten with threads, run by Node: the
   # golden scenes hold there too. The CI image has no Emscripten, so this
@@ -634,7 +668,7 @@ jobs:
   # renaming a job never touches the ruleset.
   required:
     if: always()
-    needs: [changes, docs, zizmor, checks, build, bench, msvc-headers, differential, ground-search, web, fuzz, fuzz-targets, fuzz-nightly, testbed, prune-caches]
+    needs: [changes, docs, zizmor, checks, build, bench, msvc-headers, differential, ground-search, ground-search-night, web, fuzz, fuzz-targets, fuzz-nightly, testbed, prune-caches]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions: {}

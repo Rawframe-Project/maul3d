@@ -190,7 +190,8 @@ thirty seeds. The CI job `ground-search` runs all groups against it:
 - **On a change of the code** with seed 1, whose bodies are always the same.
   A count that is not the file's, higher or lower, fails: measure the
   group's line anew and say in the pull request why it moved.
-- **Every night** with a new seed, which its log names. It fails above the
+- **Every night** with eight new seeds. Its log names the group and the seed
+  that fail, and `ground_search <group> <seed>` runs them again. It fails above the
   mean plus four deviations and one more, so another seed alone hardly ever
   turns it red, and what no seed brought is not allowed at all.
 
@@ -202,8 +203,9 @@ solver.
 A golden value tells that a result has changed, not that it is wrong.
 `tools/laws` asks the engine what physics says: how a body falls, slides,
 rolls and bounces, how long a pendulum takes, that momentum stays and energy
-does not grow, what a tower, a chain or a raft does at rest, and that no shot
-goes through the ground. Most laws are asked over sizes from 2 cm to 50 m,
+does not grow, what a tower, a chain or a raft does at rest, that no shot
+goes through the ground, and that what falls in a heap stays out of each
+other. Most laws are asked over sizes from 2 cm to 50 m,
 over step rates and substeps, and a thousand kilometers from the origin. A
 tolerance stands beside its law in the source with the reason for it. A scene
 that goes wrong counts as a miss: a step that is refused, a body at no number,
