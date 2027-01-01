@@ -1359,6 +1359,114 @@ static void TestGenericMotorFollowsItsSwitch(void)
     m3DestroyWorld(world);
 }
 
+// Two boxes 3 m apart, the second turned about a slant, on a slider or on a generic joint that
+// holds all but the way along its axis. The joint takes them as they stand.
+static void TestSliderKeepsTheTurn(void)
+{
+    for (int32_t kind = 0; kind < 2; ++kind)
+    {
+        m3WorldDef def = m3DefaultWorldDef();
+        def.gravity = (m3Vec3){0.0f, 0.0f, 0.0f};
+        m3World* world = NewWorld(&def);
+        m3BodyId ids[2];
+        for (int32_t i = 0; i < 2; ++i)
+        {
+            m3BodyDef bd = m3DefaultBodyDef();
+            bd.type = m3_dynamicBody;
+            bd.position = (m3Pos3){3.0 * i, 0.0, 0.0};
+            bd.rotation =
+                i == 1 ? (m3Quat){0.5f, 0.5f, 0.5f, 0.5f} : (m3Quat){0.0f, 0.0f, 0.0f, 1.0f};
+            ids[i] = NewBody(world, &bd);
+            m3ShapeDef sd = m3DefaultShapeDef();
+            NewBoxShape(world, ids[i], &sd, (m3Vec3){0.3f, 0.2f, 0.25f});
+        }
+        const m3Vec3 up = {0.0f, 1.0f, 0.0f};
+        m3Vec3 axisB = m3Body_GetLocalVector(world, ids[1], up);
+        m3Vec3 atB = m3Body_GetLocalPoint(world, ids[1], (m3Pos3){0.0, 0.0, 0.0});
+        m3JointId joint;
+        if (kind == 0)
+        {
+            m3PrismaticJointDef jd = m3DefaultPrismaticJointDef();
+            jd.bodyIdA = ids[0];
+            jd.bodyIdB = ids[1];
+            jd.localAnchorB = atB;
+            jd.localAxisA = up;
+            jd.localAxisB = axisB;
+            joint = NewJoint(world, &jd);
+        }
+        else
+        {
+            m3GenericJointDef jd = GenericBase(ids[0], ids[1]);
+            jd.localAnchorB = atB;
+            jd.localAxisA = up;
+            jd.localAxisB = axisB;
+            jd.linearModes[2] = m3_axisFree;
+            joint = NewJoint(world, &jd);
+        }
+        CHECK(m3Joint_IsValid(world, joint), "the slider creates");
+        StepN(world, 60);
+        m3Quat q = m3Body_GetRotation(world, ids[1]);
+        float turned =
+            fabsf(q.x - 0.5f) + fabsf(q.y - 0.5f) + fabsf(q.z - 0.5f) + fabsf(q.w - 0.5f);
+        CHECK(turned < 1.0e-3f, "a slider leaves its bodies at the turn they were made at");
+        m3Pos3 p = m3Body_GetPosition(world, ids[1]);
+        CHECK(fabs(p.x - 3.0) + fabs(p.y) + fabs(p.z) < 1.0e-3, "and where they were");
+        m3DestroyWorld(world);
+    }
+}
+
+// The angle of a hinge whose bodies name the same local axis is the turn of the second against
+// the first, as soon as it is made.
+static void TestHingeAngleAtCreation(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.type = m3_dynamicBody;
+    m3RevoluteJointDef jd = m3DefaultRevoluteJointDef();
+    jd.bodyIdA = NewBody(world, &bd);
+    bd.rotation = (m3Quat){0.0f, 0.0f, sinf(0.35f), cosf(0.35f)};
+    jd.bodyIdB = NewBody(world, &bd);
+    jd.localAxisA = (m3Vec3){0.0f, 0.0f, 1.0f};
+    jd.localAxisB = (m3Vec3){0.0f, 0.0f, 1.0f};
+    m3JointId joint = NewJoint(world, &jd);
+    CHECK(fabsf(m3Joint_GetAngle(world, joint) - 0.7f) < 1.0e-5f, "a hinge tells the turn");
+    m3DestroyWorld(world);
+}
+
+// Two bars that fall, a meter apart along z and turned about it by 120 degrees, on a generic joint
+// that holds all but the way between them: neither is turned.
+static void TestFallingBarsKeepTheTurn(void)
+{
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3BodyId ids[2];
+    const m3Quat turns[2] = {{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.8660254f, 0.5f}};
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = m3_dynamicBody;
+        bd.position = (m3Pos3){0.0, 50.0, (double)i};
+        bd.rotation = turns[i];
+        ids[i] = NewBody(world, &bd);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        NewBoxShape(world, ids[i], &sd, (m3Vec3){0.5f, 0.05f, 0.05f});
+    }
+    m3GenericJointDef jd = GenericBase(ids[0], ids[1]);
+    jd.localAnchorB = (m3Vec3){0.0f, 0.0f, -1.0f};
+    jd.localAxisA = (m3Vec3){0.0f, 0.0f, 1.0f};
+    jd.localAxisB = (m3Vec3){0.0f, 0.0f, 1.0f};
+    jd.linearModes[2] = m3_axisFree;
+    CHECK(m3Joint_IsValid(world, NewJoint(world, &jd)), "the joint creates");
+    StepN(world, 60);
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        m3Quat q = m3Body_GetRotation(world, ids[i]);
+        CHECK(fabsf(q.z - turns[i].z) + fabsf(q.w - turns[i].w) < 1.0e-3f, "the bar is not turned");
+    }
+    m3DestroyWorld(world);
+}
+
 static void TestGenericAsSlider(void)
 {
     // Linear z limited with the rest locked, all angular locked =
@@ -1737,6 +1845,9 @@ int main(void)
     TestPrismaticJacobianFiniteDifference();
     TestElevator();
     TestSliderGravityAlongRail();
+    TestSliderKeepsTheTurn();
+    TestFallingBarsKeepTheTurn();
+    TestHingeAngleAtCreation();
     TestTwistJacobianFiniteDifference();
     TestShoulderCone();
     TestShoulderConeAtRunTime();
