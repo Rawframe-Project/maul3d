@@ -148,8 +148,202 @@ static void TestPlanesFromEverySurface(void)
     }
 }
 
+// A mover whose middle is inside a shape gets the least way out and its depth:
+// of a wall the nearer side, not over it, and under what comes down on its head.
+static void TestInsideAShape(void)
+{
+    static const struct
+    {
+        m3Vec3 half; // of a box; with no height a ball of half.x, with no depth a rod along z,
+                     // or upright with a mover that is a ball
+        m3Vec3 at;
+        m3Vec3 way;
+        float separation;
+        const char* what;
+    } cases[] = {
+        {{0.1f, 2.0f, 2.0f}, {-0.03f, 0.0f, 0.5f}, {1.0f, 0.0f, 0.0f}, -0.37f, "a wall's side"},
+        {{0.1f, 2.0f, 2.0f}, {0.03f, 1.5f, 0.5f}, {-1.0f, 0.0f, 0.0f}, -0.37f, "its other side"},
+        {{2.0f, 0.25f, 2.0f}, {0.2f, 0.5f, 0.0f}, {0.0f, -1.0f, 0.0f}, -0.45f, "under a lift"},
+        {{2.0f, 0.25f, 2.0f}, {0.2f, -0.5f, 0.0f}, {0.0f, 1.0f, 0.0f}, -0.45f, "onto a floor"},
+        {{0.2f, 0.0f, 0.0f}, {0.0f, 0.1f, 0.0f}, {1.0f, 0.0f, 0.0f}, -0.5f, "beside a ball"},
+        {{0.2f, 1.0f, 0.0f}, {0.0f, 0.1f, 0.0f}, {1.0f, 0.0f, 0.0f}, -0.5f, "beside a rod"},
+        {{0.2f, -1.0f, 0.0f}, {0.0f, 0.3f, 0.0f}, {1.0f, 0.0f, 0.0f}, -0.5f, "a ball in a rod"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        m3WorldDef wd = m3DefaultWorldDef();
+        m3World* world = NewWorld(&wd);
+        m3BodyDef bd = m3DefaultBodyDef();
+        m3Vec3 at = cases[i].at;
+        bd.position = (m3Pos3){(double)at.x, (double)at.y, (double)at.z};
+        m3BodyId body = NewBody(world, &bd);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        m3Vec3 half = cases[i].half;
+        if (half.y == 0.0f)
+        {
+            m3Sphere ball = {{0.0f, 0.0f, 0.0f}, half.x};
+            NewSphereShape(world, body, &sd, &ball);
+        }
+        else if (half.z == 0.0f)
+        {
+            m3Capsule rod = {{0.0f, 0.0f, -half.y}, {0.0f, 0.0f, half.y}, half.x};
+            if (half.y < 0.0f)
+            {
+                rod = (m3Capsule){{0.0f, half.y, 0.0f}, {0.0f, -half.y, 0.0f}, half.x};
+            }
+            NewCapsuleShape(world, body, &sd, &rod);
+        }
+        else
+        {
+            NewBoxShape(world, body, &sd, half);
+        }
+        m3MoverPlane plane;
+        int32_t count = m3World_CollideMover(world, (m3Pos3){0.0, 0.0, 0.0},
+                                             half.y < 0.0f ? 0.0f : 0.4f, 0.3f, 0.05f, &plane, 1);
+        float along = m3Dot3(plane.normal, cases[i].way);
+        bool round = half.y == 0.0f || half.z == 0.0f; // either side is as near
+        CHECK(count == 1 && (round ? fabsf(along) : along) > 0.999f, cases[i].what);
+        CHECK(fabsf(plane.separation - cases[i].separation) < 1.0e-4f, cases[i].what);
+        m3DestroyWorld(world);
+    }
+}
+
+// A way out that ends in another shape is none. Near the seam of two boxes of a
+// floor the nearest side of each leads into the other, and the mover has to come
+// out on top; a wall that stands in the floor still lets it out at its side.
+static void TestWayOutIntoAnother(void)
+{
+    for (int32_t i = 0; i < 3; ++i)
+    {
+        m3WorldDef wd = m3DefaultWorldDef();
+        m3World* world = NewWorld(&wd);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        m3BodyId body = m3_nullBodyId;
+        for (int32_t k = 0; k < (i == 2 ? 1 : 2); ++k)
+        {
+            m3BodyDef bd = m3DefaultBodyDef();
+            bd.type = i == 1 ? m3_kinematicBody : m3_staticBody;
+            bd.position = (m3Pos3){i == 2 ? 0.0 : (double)k - 0.5, -0.5, 0.0};
+            if (i == 1 && k == 1)
+            {
+                sd.localPosition.x = 1.0f; // a lift whose floor is two boxes of one body
+            }
+            else
+            {
+                body = NewBody(world, &bd);
+            }
+            NewBoxShape(world, body, &sd, (m3Vec3){i == 2 ? 3.0f : 0.5f, 0.5f, 3.0f});
+        }
+        if (i == 2)
+        {
+            m3BodyDef bd = m3DefaultBodyDef();
+            bd.position = (m3Pos3){0.0, 1.0, 0.0};
+            NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){0.1f, 2.0f, 2.0f});
+        }
+        m3Pos3 at = {0.05, 0.2, 0.0}; // 0.2 m of the line under the floor
+        m3MoverPlane planes[4];
+        int32_t count = m3World_CollideMover(world, at, 0.4f, 0.3f, 0.02f, planes, 4);
+        CHECK(count == 2, "a mover at a seam has a plane of each");
+        m3MoverMove out = m3SolveMover((m3Vec3){0.0f, 0.0f, 0.0f}, planes, count);
+        CHECK(fabsf(out.translation.y - 0.5f) < 1.0e-4f, "it comes out on top of the floor");
+        CHECK(i < 2 || fabsf(out.translation.x - 0.35f) < 1.0e-4f, "and beside the wall");
+        m3DestroyWorld(world);
+    }
+}
+
+// A mover that is pressed into the ground under a ceiling that it does not touch, with no room
+// to stand there. It stays below: to come out on the storey above would be a way through every
+// ceiling.
+static void TestACeilingHolds(void)
+{
+    m3WorldDef wd = m3DefaultWorldDef();
+    m3World* world = NewWorld(&wd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.position = (m3Pos3){0.0, -1.5, 0.0};
+    NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){3.0f, 1.5f, 3.0f});
+    bd.position = (m3Pos3){0.0, 1.35, 0.0}; // from 1.3 m up; the mover is 1.4 m tall
+    NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){3.0f, 0.05f, 3.0f});
+    m3Pos3 at = {0.0, 0.35, 0.0};
+    for (int32_t i = 0; i < 60; ++i)
+    {
+        m3MoverPlane planes[4];
+        int32_t count = m3World_CollideMover(world, at, 0.4f, 0.3f, 0.02f, planes, 4);
+        m3MoverMove move = m3SolveMover((m3Vec3){0.01f, -0.01f, 0.0f}, planes, count);
+        at.y += (double)move.translation.y;
+    }
+    CHECK(at.y > 0.5 && at.y < 0.8, "a mover between ground and ceiling stays there");
+    m3DestroyWorld(world);
+}
+
+// Two sides that push against each other and lean by a hair open far away.
+// The move stays near and is still out of the floor. A true wedge of 30 degrees,
+// whose sides open four times as far off as it overlaps them, is left.
+static void TestPlanesThatContradict(void)
+{
+    m3MoverPlane planes[3] = {{m3_nullShapeId, {0.0f, 1.0f, 0.0f}, -0.5f},
+                              {m3_nullShapeId, {1.0f, 0.01f, 0.0f}, -0.3f},
+                              {m3_nullShapeId, {-1.0f, 0.01f, 0.0f}, -0.2f}};
+    m3MoverMove move = m3SolveMover((m3Vec3){0.0f, 0.0f, 0.0f}, planes, 3);
+    CHECK(m3Length3(move.translation) < 1.0f, "no way out is tens of meters long");
+    CHECK(move.translation.y > 0.499f, "and the floor is left");
+    float turn = 15.0f * M3_PI / 180.0f;
+    planes[0].normal = (m3Vec3){cosf(turn), sinf(turn), 0.0f};
+    planes[1].normal = (m3Vec3){-cosf(turn), sinf(turn), 0.0f};
+    planes[0].separation = -0.1f;
+    planes[1].separation = -0.1f;
+    move = m3SolveMover((m3Vec3){0.0f, 0.0f, 0.0f}, planes, 2);
+    CHECK(fabsf(move.translation.y - 0.1f / sinf(turn)) < 1.0e-4f, "a wedge is left at its mouth");
+}
+
+static float RandomSigned(uint32_t* state)
+{
+    *state = *state * 1664525u + 1013904223u;
+    return (float)(*state >> 8) / 8388608.0f - 1.0f;
+}
+
+// Ground of a few planes that lean by a few degrees, as the corners of tiles give, none of
+// them overlapped. Straight up there is always a clear move, so the solver's is clear and no
+// further from the wish than the best of those. Where four tiles meet it once gave none, and
+// the mover stood there for good.
+static void TestPlanesThatHardlyLean(void)
+{
+    uint32_t state = 7;
+    int32_t into = 0;
+    int32_t far = 0;
+    for (int32_t i = 0; i < 20000; ++i)
+    {
+        m3MoverPlane planes[4];
+        memset(planes, 0, sizeof(planes));
+        float lean = i % 2 == 0 ? 0.15f : 0.02f;
+        m3Vec3 wish = {0.05f * RandomSigned(&state), -0.05f, 0.05f * RandomSigned(&state)};
+        float lift = 0.0f;
+        for (int32_t k = 0; k < 4; ++k)
+        {
+            planes[k].normal = m3Normalize3(
+                (m3Vec3){lean * RandomSigned(&state), 1.0f, lean * RandomSigned(&state)});
+            planes[k].separation = 0.005f * (1.0f + RandomSigned(&state));
+            float gap = planes[k].separation + m3Dot3(planes[k].normal, wish);
+            lift = fmaxf(lift, -gap / planes[k].normal.y);
+        }
+        m3Vec3 d = m3SolveMover(wish, planes, 4).translation;
+        for (int32_t k = 0; k < 4; ++k)
+        {
+            into += planes[k].separation + m3Dot3(planes[k].normal, d) < -2.0e-5f ? 1 : 0;
+        }
+        far += m3Length3(m3Sub3(d, wish)) > lift + 2.0e-5f ? 1 : 0;
+    }
+    CHECK(into == 0, "no move goes into the ground");
+    CHECK(far == 0, "and none is further from the wish than straight up");
+}
+
 int main(void)
 {
+    TestPlanesThatHardlyLean();
+    TestACeilingHolds();
+    TestInsideAShape();
+    TestPlanesThatContradict();
+    TestWayOutIntoAnother();
     TestPlanesFromEverySurface();
     m3WorldDef wd = m3DefaultWorldDef();
     wd.bodyCapacity = 8;

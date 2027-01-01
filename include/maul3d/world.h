@@ -976,6 +976,23 @@ extern "C"
     /// was. A list call only reads, so none is refused as busy. Pass the
     /// smaller of the two to m3SolveMover.
     ///
+    /// A capsule that overlaps something by more than 1 mm gets the planes of
+    /// one way out: to the nearest place where the whole of it is clear, so
+    /// that the shapes of a floor or a corner do not each push their own way.
+    /// The way goes through no wall: the capsule's middle line passes nothing
+    /// that it is outside of. Where the line is in something, no side is known
+    /// to be the right one, so it may pass what the capsule overlaps, but not
+    /// a ceiling above, which the capsule does not touch. One whose whole line
+    /// is in something may pass anything. Static bodies shape the way, and of moving ones
+    /// those that the middle line is in; any other one pushes with its nearest
+    /// side. Where no such place is within twice the capsule's length, or only
+    /// one further than sixty times the overlap, each shape pushes for itself,
+    /// and a mesh, a height field and a voxel chunk push up where the line is
+    /// in them. The side a capsule came from is not known: a wall whose middle
+    /// has passed the line lets it out behind. Meet a fast one with a cast.
+    /// A capsule with no way out looks for one in every call, which takes a
+    /// hundred times as long as the call for one that stands on the ground.
+    ///
     /// @param world       The world.
     /// @param center      The capsule's center.
     /// @param halfHeight  Half the distance between the cap centers.
@@ -998,7 +1015,9 @@ extern "C"
 
     /// The closest translation to the wish that no plane blocks, and
     /// the planes it rests on. Pure function, world-free. Only the
-    /// first M3_MAX_MOVER_PLANES planes take part.
+    /// first M3_MAX_MOVER_PLANES planes take part. Where they leave no clear
+    /// move, as between a floor and a ceiling that press, the one with the
+    /// least overlaps is taken, and the way along them stays open.
     ///
     /// @param wish    The wanted translation.
     /// @param planes  The planes, as m3World_CollideMover wrote them.
