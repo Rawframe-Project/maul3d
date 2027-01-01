@@ -7,6 +7,72 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.19.0](https://github.com/Rawframe-Project/maul3d/compare/v1.18.1...v1.19.0) (2027-01-01)
+
+A game can say what a character that it moves itself collides with, so a door it ignores, the mesh
+of a lake or its own body no longer decides the way out. A slider leaves its bodies turned as they
+are, and worlds full of falling boxes step faster.
+
+**Update all players of a session together.** 1.19.0 refuses the snapshots, journal tapes and
+replay containers of 1.18 with `m3_errorVersion`. A game that keeps snapshots as saves meets that
+too: build the world anew from what the game itself knows, and save again. Code that used 1.18
+compiles as before; build the game and its bindings against the new headers.
+
+**If you came from 1.17 and leave planes out after `m3World_CollideMover`**, for a character's own
+body, a door it ignores or the mesh of a lake, move to the new call with this release. In 1.18.0
+and 1.18.1 what you leave out afterwards can take the slope under the character away.
+
+### Added
+
+- **`m3World_CollideMoverFiltered` and `m3World_CastMoverFiltered`** take an `m3QueryFilter`, as the
+  other queries do. What it does not see gives no plane, shapes no way out and stops no cast, as if
+  it were not there. Put the mover's own body in a category that the filter leaves out, or the
+  mover counts as stuck in it. With a filter, a moving body that the mover is deep in lets it out
+  as a static one does: a door at its nearest side, and a lift does not push it up through itself.
+  The planes give the whole way at once, which can be a meter for a mover that a platform presses
+  into a ceiling; the guide says how to show that as a walk. A hundred standing characters take 37 %
+  fewer instructions than with 1.17.2 and planes left out afterwards, a hundred that walk 36 %.
+  ([#779](https://github.com/Rawframe-Project/maul3d/issues/779),
+  [#788](https://github.com/Rawframe-Project/maul3d/pull/788))
+
+### Changed
+
+- **Bodies that move fast find their neighbors with less work.** A body's box in the tree reaches
+  ahead along its speed now, and less to all other sides. No body moves otherwise for it. A step of
+  50 towers that fall over takes 17 % fewer instructions, one of 5,000 falling boxes 5 %. A level
+  ray across many falling bodies pays for it, as their boxes are longer. An engine that uses Maul3D
+  counted both in its own scenes, in instructions against 1.18.1:
+
+  | Scene | Step | A level ray | Both together |
+  |---|---:|---:|---:|
+  | 2,000 tossed boxes, 256 rays a step | −16 % | +17 % | −14 % |
+  | 5,000 falling boxes, 1,000 rays a step | −26 % | +7 % | −22 % |
+
+  In four games with 16 to 48 bots the whole program changed by −1.4 to +0.4 %. With the debug
+  drawing of the tree you see the longer boxes, and `m3Counters.treeHeight` can differ.
+  ([#782](https://github.com/Rawframe-Project/maul3d/pull/782))
+- **Two boxes are looked at along their axes first**, which tells most pairs that are near but
+  apart. The contacts are the same to the bit. A step of falling boxes takes 11 % fewer
+  instructions, one of 50 falling towers 3 %. Boxes made as hulls of their corners gain as well.
+  ([#783](https://github.com/Rawframe-Project/maul3d/pull/783))
+
+### Fixed
+
+- **A slider turned its bodies in the first step** when they were turned against each other about
+  its axis, and so did a generic joint that holds the turn about its axis. Two boxes, one turned by
+  120 degrees, had 14 times their energy after one step. Such a joint keeps the turn that the bodies
+  have when you make it, so worlds with one step to other results than before. Hinges keep the
+  angle they have: the guide says now where it is zero.
+  ([#759](https://github.com/Rawframe-Project/maul3d/issues/759),
+  [#787](https://github.com/Rawframe-Project/maul3d/pull/787))
+
+### Known
+
+- **An upright capsule that cannot turn is rarely disturbed by a seam of a level floor**, as in 1.17
+  and 1.18. In our search over 2.4 million balls and capsules, 1.17.2 and 1.19.0 have the same five:
+  three are lifted by 3 to 5 mm at more than 8 m/s, and two that go along a seam at about 1.2 m/s
+  drift 3 % aside. ([#789](https://github.com/Rawframe-Project/maul3d/issues/789))
+
 ## [1.18.1](https://github.com/Rawframe-Project/maul3d/compare/v1.18.0...v1.18.1) (2027-01-01)
 
 A character that a game moves itself has its floor again on slopes. Update from 1.18.0 if you call
