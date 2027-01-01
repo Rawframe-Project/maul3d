@@ -87,10 +87,12 @@ pair_list: broad_phase pair_search world_internal
 pair_rank: shape_bounds shape_state world_internal
 pair_search: fpenv key_sort moving pair_rank parallel shape_bounds shape_state world_internal
 parallel: fpenv world_internal
-query: body_state distance fpenv further manifold misuse raycast shape_state world_internal
+query: body_state distance fpenv further manifold misuse ray_seam raycast shape_state world_internal
 query_proxy: distance fpenv manifold misuse query shape_state world_internal
 quickhull: allocator hull world_internal
-raycast: fpenv misuse shape_state world_internal
+ray_hull: world_internal
+ray_seam: ray_hull world_internal
+raycast: fpenv misuse ray_hull ray_seam shape_state world_internal
 replay: misuse state_prefix
 rigid_flow: core
 rigid_flow_wide: lanes simd
