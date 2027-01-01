@@ -25,11 +25,14 @@
 
 #include <string.h>
 
-// A moved leaf is reinserted this far beyond its fresh bounds, so a
-// slow body stays inside it for many steps. Only the tree shape and
-// the candidate list see this margin; pairs are decided on the fresh
-// bounds, so it moves no result.
-#define M3_TREE_MARGIN 0.1
+// A moved leaf is reinserted this far beyond its fresh bounds, so a slow body stays inside
+// it for many steps. Towards where the body goes it reaches as far as that is in a tenth of a
+// second, and no further than two meters: a body that falls would leave any narrow box in each
+// step, and one wide on all sides would touch every neighbor. Only the tree shape and the
+// candidate list see this; pairs are decided on the fresh bounds, so it moves no result.
+#define M3_TREE_MARGIN 0.05
+static const float k_aheadTime = 0.1f; // seconds
+static const float k_aheadMost = 2.0f; // meters
 
 int64_t m3PairUpdateScratchBytes(int32_t shapeCapacity, int32_t pairCapacity)
 {
@@ -511,10 +514,13 @@ void m3ForgetFrozenPairs(m3World* world, int32_t shape)
 static void PutProxy(m3World* world, int32_t shape, const m3Aabb3d* tight)
 {
     m3Aabb3d fat = *tight;
+    m3Vec3 v = world->bodies.linearVelocities[world->shapes.shapeBody[shape]];
+    const float ways[3] = {v.x, v.y, v.z};
     for (int32_t k = 0; k < 3; ++k)
     {
-        fat.lo[k] -= (double)M3_TREE_MARGIN;
-        fat.hi[k] += (double)M3_TREE_MARGIN;
+        float ahead = m3MaxF(-k_aheadMost, m3MinF(k_aheadTime * ways[k], k_aheadMost));
+        fat.lo[k] -= (double)M3_TREE_MARGIN - (double)m3MinF(ahead, 0.0f);
+        fat.hi[k] += (double)M3_TREE_MARGIN + (double)m3MaxF(ahead, 0.0f);
     }
     m3TreeMove(&world->broadphase.tree, world->broadphase.proxyIds[shape], fat.lo, fat.hi);
     world->broadphase.moved[shape] = 1;
