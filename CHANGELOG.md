@@ -9,21 +9,62 @@ API, and an entry says what each changed result changes.
 
 ## [1.19.0](https://github.com/Rawframe-Project/maul3d/compare/v1.18.1...v1.19.0) (2027-01-01)
 
+A game can say what a character that it moves itself collides with, so a trigger, an ignored door
+or its own body no longer decides the way out. A slider leaves its bodies turned as they are, and
+worlds full of falling boxes step faster.
+
+**Update all players of a session together.** 1.19.0 refuses the snapshots, journal tapes and
+replay containers of 1.18 with `m3_errorVersion`. A game that keeps snapshots as saves meets that
+too: build the world anew from what the game itself knows, and save again. Code that used 1.18
+compiles as before; build the game and its bindings against the new headers.
+
+**If you came from 1.17 and leave planes out after `m3World_CollideMover`**, for a character's own
+body, a door it ignores or the mesh of a lake, move to the new call with this release. In 1.18.0
+and 1.18.1 what you leave out afterwards can take the slope under the character away.
 
 ### Added
 
-* **collision:** reach ahead in the tree along a body's speed ([#782](https://github.com/Rawframe-Project/maul3d/issues/782)) ([3a3d28d](https://github.com/Rawframe-Project/maul3d/commit/3a3d28d4a555d971286c4782e1557f4972a75270))
-* **query:** movers that do not meet everything ([#788](https://github.com/Rawframe-Project/maul3d/issues/788)) ([42fd024](https://github.com/Rawframe-Project/maul3d/commit/42fd0244eea303a8cf6cc868fa6200841aea1839)), refs [#779](https://github.com/Rawframe-Project/maul3d/issues/779)
-
-
-### Fixed
-
-* **joint:** a slider keeps the turn its bodies were made at ([#787](https://github.com/Rawframe-Project/maul3d/issues/787)) ([2d04c7c](https://github.com/Rawframe-Project/maul3d/commit/2d04c7c0108f50dfcc7df1594fbeb054f3a8ae22)), refs [#759](https://github.com/Rawframe-Project/maul3d/issues/759)
-
+- **`m3World_CollideMoverFiltered` and `m3World_CastMoverFiltered`** take an `m3QueryFilter`, as the
+  other queries do. What it does not see gives no plane, shapes no way out and stops no cast, as if
+  it were not there. Put the mover's own body in a category that the filter leaves out, or the
+  mover counts as stuck in it. With a filter, a moving body that the mover is deep in lets it out
+  as a static one does: a door at its nearest side, and a lift does not push it up through itself.
+  The planes give the whole way at once, which can be a meter for a mover that a platform presses
+  into a ceiling; the guide says how to show that as a walk. A hundred standing characters take 37 %
+  fewer instructions than with 1.17.2 and planes left out afterwards, a hundred that walk 36 %.
+  ([#779](https://github.com/Rawframe-Project/maul3d/issues/779),
+  [#788](https://github.com/Rawframe-Project/maul3d/pull/788))
 
 ### Changed
 
-* **collision:** two boxes are looked at along their axes first ([#783](https://github.com/Rawframe-Project/maul3d/issues/783)) ([fd62912](https://github.com/Rawframe-Project/maul3d/commit/fd629126dc62450e5f8da306d4dcf8f7f7591cd0))
+- **Bodies that move fast find their neighbors with less work.** A body's box in the tree reaches
+  ahead along its speed now, and less to all other sides. No body moves otherwise for it. A step of
+  50 towers that fall over takes 17 % fewer instructions, one of 5,000 falling boxes 5 %. A level
+  ray across many falling bodies pays for it, as their boxes are longer. An engine that uses Maul3D
+  counted both in its own scenes, in instructions against 1.18.1:
+
+  | Scene | Step | A level ray | Both together |
+  |---|---:|---:|---:|
+  | 2,000 tossed boxes, 256 rays a step | −16 % | +17 % | −14 % |
+  | 5,000 falling boxes, 1,000 rays a step | −26 % | +7 % | −22 % |
+
+  In four games with 16 to 48 bots the whole program changed by −1.4 to +0.4 %. With the debug
+  drawing of the tree you see the longer boxes, and `m3Counters.treeHeight` can differ.
+  ([#782](https://github.com/Rawframe-Project/maul3d/pull/782))
+- **Two boxes are looked at along their axes first**, which tells most pairs that are near but
+  apart. The contacts are the same to the bit. A step of falling boxes takes 11 % fewer
+  instructions, one of 50 falling towers 3 %. Boxes made as hulls of their corners gain as well.
+  ([#783](https://github.com/Rawframe-Project/maul3d/pull/783))
+
+### Fixed
+
+- **A slider turned its bodies in the first step** when they were turned against each other about
+  its axis, and so did a generic joint that holds the turn about its axis. Two boxes, one turned by
+  120 degrees, had 14 times their energy after one step. Such a joint keeps the turn that the bodies
+  have when you make it, so worlds with one step to other results than before. Hinges keep the
+  angle they have: the guide says now where it is zero.
+  ([#759](https://github.com/Rawframe-Project/maul3d/issues/759),
+  [#787](https://github.com/Rawframe-Project/maul3d/pull/787))
 
 ## [1.18.1](https://github.com/Rawframe-Project/maul3d/compare/v1.18.0...v1.18.1) (2027-01-01)
 
