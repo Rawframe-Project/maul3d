@@ -215,7 +215,7 @@ static m3CastResult CharacterCast(m3World* world, int32_t slot, m3Pos3 center, m
     m3Vec3 points[2] = {{0.0f, world->characters.charHalfHeight[slot], 0.0f},
                         {0.0f, -world->characters.charHalfHeight[slot], 0.0f}};
     return m3CastConvexClosestEx(world, center, points, 2, world->characters.charRadius[slot],
-                                 translation, world->characters.charBody[slot]);
+                                 translation, world->characters.charBody[slot], NULL);
 }
 
 // Casts a move of length len a little further than it goes, and tells how
@@ -915,9 +915,9 @@ m3Result m3CharacterStanceInternal(m3World* world, int32_t slot, float halfHeigh
     if (grows)
     {
         m3Vec3 points[2] = {{0.0f, halfHeight, 0.0f}, {0.0f, -halfHeight, 0.0f}};
-        m3CastResult hit =
-            m3CastConvexClosestEx(world, newCenter, points, 2, radius,
-                                  (m3Vec3){0.0f, world->characters.charSkin[slot], 0.0f}, body);
+        m3CastResult hit = m3CastConvexClosestEx(
+            world, newCenter, points, 2, radius,
+            (m3Vec3){0.0f, world->characters.charSkin[slot], 0.0f}, body, NULL);
         if (hit.hit)
         {
             return m3_errorState; // the stand-up veto: something presses

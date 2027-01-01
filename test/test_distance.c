@@ -364,7 +364,8 @@ static void TestACharactersCastFindsAWideFloor(void)
                      (double)NextF(-40.0f, 40.0f)};
         float radius = NextF(0.2f, 0.5f);
         m3Vec3 down = {0.0f, -6.0f, 0.0f};
-        missed += m3CastConvexClosestEx(world, at, points, 2, radius, down, 1).hit ? 0 : 1;
+        m3CastResult hit = m3CastConvexClosestEx(world, at, points, 2, radius, down, 1, NULL);
+        missed += hit.hit ? 0 : 1;
     }
     CHECK(missed == 0, "every one finds the floor");
     m3DestroyWorld(world);

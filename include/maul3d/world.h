@@ -966,6 +966,27 @@ extern "C"
     M3_API bool m3World_CastMover(const m3World* world, m3Pos3 center, float halfHeight,
                                   float radius, m3Vec3 translation, m3CastHit* hitOut);
 
+    /// m3World_CastMover for a mover that does not meet everything: only what
+    /// the filter sees stops it. Give the mover's own body a category that the
+    /// filter leaves out.
+    ///
+    /// @param world        The world.
+    /// @param center       The capsule's center.
+    /// @param halfHeight   Half the distance between the cap centers, not
+    ///                     negative.
+    /// @param radius       The capsule's radius.
+    /// @param translation  The move to cast along.
+    /// @param filter       Which shapes the capsule meets.
+    /// @param hitOut       Receives the closest hit.
+    /// @return Whether the capsule hits a shape; what m3World_CastMover refuses,
+    ///         this refuses in the same way.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time, or by
+    /// several readers at once.
+    M3_API bool m3World_CastMoverFiltered(const m3World* world, m3Pos3 center, float halfHeight,
+                                          float radius, m3Vec3 translation, m3QueryFilter filter,
+                                          m3CastHit* hitOut);
+
     /// Collect contact planes for the mover at rest: every shape
     /// within `skin` of the capsule contributes one plane, the lowest
     /// shape indexes first in ascending order. Like every list call it
@@ -995,7 +1016,8 @@ extern "C"
     /// not: each of its shapes gives its own plane, whatever else there is. So a
     /// host may leave out the planes of its character's own body by their
     /// shapeId, and the others stay right. A static shape that is left out
-    /// afterwards has still shaped the way.
+    /// afterwards has still shaped the way: m3World_CollideMoverFiltered is for
+    /// what the mover does not meet.
     ///
     /// A moving shape whose inside the middle line is in pushes straight up, and
     /// not to its nearest side: a door that the capsule stands in, or a lift that
@@ -1026,6 +1048,38 @@ extern "C"
     M3_API int32_t m3World_CollideMover(const m3World* world, m3Pos3 center, float halfHeight,
                                         float radius, float skin, m3MoverPlane* planesOut,
                                         int32_t capacity);
+
+    /// m3World_CollideMover for a host that says what its mover meets: a shape
+    /// that the filter does not see gives no plane and shapes no way out, as if
+    /// it were not there. Give the mover's own body a category that the filter
+    /// leaves out, or it is taken for something the mover is stuck in.
+    ///
+    /// Since no body here is the mover's own, a moving one that the middle line
+    /// is in shapes the way as a static one does: a door lets the mover out at
+    /// its nearest side, a lift does not push it up through itself, and a
+    /// platform of several shapes lets it out on top. Use it wherever a mover can
+    /// be inside what moves. The planes give the whole way at once: a platform
+    /// that has pressed a mover into a ceiling lets it out beside itself, a
+    /// meter off in one move. A host that shows that as a walk takes a part of
+    /// the move in each step and asks again.
+    ///
+    /// @param world       The world.
+    /// @param center      The capsule's center.
+    /// @param halfHeight  Half the distance between the cap centers.
+    /// @param radius      The capsule's radius.
+    /// @param skin        How far from the capsule a shape still counts.
+    /// @param filter      Which shapes the capsule meets.
+    /// @param planesOut   Receives up to capacity planes.
+    /// @param capacity    planesOut's length, at least 0.
+    /// @return The total number of planes; what m3World_CollideMover refuses,
+    ///         this refuses in the same way.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time, or by
+    /// several readers at once.
+    M3_API int32_t m3World_CollideMoverFiltered(const m3World* world, m3Pos3 center,
+                                                float halfHeight, float radius, float skin,
+                                                m3QueryFilter filter, m3MoverPlane* planesOut,
+                                                int32_t capacity);
 
     /// The closest translation to the wish that no plane blocks, and
     /// the planes it rests on. Pure function, world-free. Only the

@@ -48,7 +48,7 @@ typedef struct ExitSearch
     const m3World* world;
     const m3MoverProbe* at;
     m3Pos3 place; // where the mover is looked at now
-    bool atStart; // also sees whether the line is in anything
+    bool atStart; // also collects the moving bodies, and whether the line is in anything
     bool lost;    // the middle line is in something, so that no side is known to be the right one
     bool free;    // the way may go through what it does not touch where it is
     bool crossed; // the shape is not met at the place, but on the way there
@@ -58,13 +58,20 @@ typedef struct ExitSearch
     float clear; // a gap below this is an overlap
     float limit2;
     float side; // the least that a side of the shape may be off where the mover is
+    m3MoverExit* out;
     int32_t count;
     ExitNode nodes[EXIT_NODES];
 } ExitSearch;
 
-bool m3MoverIsHeldBy(const m3World* world, int32_t shape)
+bool m3MoverIsHeldBy(const m3World* world, int32_t shape, const m3MoverExit* out)
 {
-    return world->bodies.types[world->shapes.shapeBody[shape]] == (uint8_t)m3_staticBody;
+    int32_t body = world->shapes.shapeBody[shape];
+    bool holds = world->bodies.types[body] == (uint8_t)m3_staticBody;
+    for (int32_t i = 0; i < out->bodyCount && !holds; ++i)
+    {
+        holds = out->bodies[i] == body;
+    }
+    return holds;
 }
 
 // Whether the mover's middle line meets the core of a shape that has an inside, whose plane is
@@ -82,18 +89,47 @@ M3_NODISCARD static bool IsInside(const ExitSearch* s, int32_t shape, float gap)
     return gap <= (s->atStart ? 0.003f : 1.0e-5f) - s->at->radius - core;
 }
 
+// Notes a moving body, and keeps the lowest where there are too many.
+static void NoteBody(m3MoverExit* out, int32_t body)
+{
+    int32_t i = out->bodyCount;
+    if (i == M3_EXIT_BODIES && body > out->bodies[i - 1])
+    {
+        return;
+    }
+    i -= i == M3_EXIT_BODIES ? 1 : 0;
+    out->bodyCount = i + 1;
+    for (; i > 0 && out->bodies[i - 1] > body; --i)
+    {
+        out->bodies[i] = out->bodies[i - 1];
+    }
+    out->bodies[i] = body;
+}
+
+// A moving body counts only for a mover with a filter, and where the middle line is in it: one
+// that presses from outside is met by the plane it has.
 M3_NODISCARD static bool MeetAtPlace(int32_t shape, void* userContext)
 {
     ExitSearch* s = (ExitSearch*)userContext;
     m3MoverPlane plane;
-    if (!m3MoverIsHeldBy(s->world, shape) ||
+    bool holds = m3MoverIsHeldBy(s->world, shape, s->out);
+    if (!(holds || (s->atStart && s->at->filter != NULL)) ||
+        !m3MoverSees(s->world, shape, s->at->filter) ||
         !m3MoverPlaneOf(s->world, shape, s->place, s->at->halfHeight, s->at->radius, 0.0f, &plane))
     {
         return true;
     }
-    s->lost = s->lost || (s->atStart && IsInside(s, shape, plane.separation));
-    if (plane.separation < s->clear && (s->deepest < 0 || plane.separation < s->gap ||
-                                        (plane.separation == s->gap && shape < s->deepest)))
+    if (s->atStart && IsInside(s, shape, plane.separation))
+    {
+        s->lost = true;
+        if (!holds)
+        {
+            NoteBody(s->out, s->world->shapes.shapeBody[shape]);
+        }
+    }
+    if (holds && plane.separation < s->clear &&
+        (s->deepest < 0 || plane.separation < s->gap ||
+         (plane.separation == s->gap && shape < s->deepest)))
     {
         s->deepest = shape;
         s->gap = plane.separation;
@@ -108,7 +144,8 @@ M3_NODISCARD static bool MeetOnWay(int32_t shape, void* userContext)
 {
     ExitSearch* s = (ExitSearch*)userContext;
     const float touch = 0.001f;
-    if (!m3MoverIsHeldBy(s->world, shape) || (s->deepest >= 0 && s->deepest < shape))
+    if (!m3MoverSees(s->world, shape, s->at->filter) || !m3MoverIsHeldBy(s->world, shape, s->out) ||
+        (s->deepest >= 0 && s->deepest < shape))
     {
         return true;
     }
@@ -321,9 +358,10 @@ M3_NODISCARD static bool MeetPoint(int32_t shape, void* userContext)
     LineLook* look = (LineLook*)userContext;
     const ExitSearch* s = look->search;
     m3MoverPlane plane;
-    look->clear = !(m3MoverIsHeldBy(s->world, shape) &&
-                    m3MoverPlaneOf(s->world, shape, look->point, 0.0f, look->room, 0.0f, &plane) &&
-                    plane.separation < 0.0f);
+    look->clear =
+        !(m3MoverSees(s->world, shape, s->at->filter) && m3MoverIsHeldBy(s->world, shape, s->out) &&
+          m3MoverPlaneOf(s->world, shape, look->point, 0.0f, look->room, 0.0f, &plane) &&
+          plane.separation < 0.0f);
     return look->clear;
 }
 
@@ -365,14 +403,20 @@ M3_NOINLINE bool m3FindMoverExit(const m3World* world, const m3MoverProbe* at, m
     ExitSearch s;
     s.world = world;
     s.at = at;
+    s.out = out;
     s.clear = -least;
     out->way = none;
     out->planeCount = 0;
+    out->bodyCount = 0;
     s.lost = false;
     s.free = false;
     s.atStart = true;
     LookAt(&s, none);
     s.atStart = false;
+    if (out->bodyCount > 0)
+    {
+        LookAt(&s, none); // now that they are known
+    }
     if (s.deepest < 0)
     {
         return false;

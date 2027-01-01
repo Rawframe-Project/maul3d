@@ -320,6 +320,7 @@ typedef enum Own
     OWN_TALL,   // twice as tall, on the same feet: the mover has just crouched
     OWN_BOX,    // a box around the mover, turned by 45 degrees
     OWN_SHAPES, // three balls and a sword
+    OWN_ROOM,   // none of its own, but a large static box around it that it does not meet
     OWN_KINDS
 } Own;
 
@@ -327,8 +328,11 @@ typedef enum Own
 static m3BodyId GiveBody(m3World* world, m3Pos3 at, Own own)
 {
     m3ShapeDef sd = m3DefaultShapeDef();
+    sd.categoryBits = 2;
     m3BodyDef bd = m3DefaultBodyDef();
-    bd.type = own == OWN_DYNAMIC ? m3_dynamicBody : m3_kinematicBody;
+    bd.type = own == OWN_ROOM      ? m3_staticBody
+              : own == OWN_DYNAMIC ? m3_dynamicBody
+                                   : m3_kinematicBody;
     bd.position = at;
     bd.position.x += own == OWN_BEHIND ? 0.15 : 0.0;
     bd.position.z += own == OWN_FAR ? 0.29 : 0.0;
@@ -337,6 +341,10 @@ static m3BodyId GiveBody(m3World* world, m3Pos3 at, Own own)
     if (own == OWN_BOX)
     {
         NewBoxShape(world, body, &sd, (m3Vec3){0.3f, 0.7f, 0.3f});
+    }
+    else if (own == OWN_ROOM)
+    {
+        NewBoxShape(world, body, &sd, (m3Vec3){2.0f, 1.6f, 2.0f});
     }
     else if (own == OWN_SHAPES)
     {
@@ -362,14 +370,21 @@ enum
     OWN_PLANES = 16
 };
 
-// The planes of a mover without those of the body of its own that it may have.
-static int32_t PlanesBesideItsOwn(int32_t ground, float gap, Own own, m3MoverPlane* planes)
+// The planes of a mover without those of the body of its own that it may have, which are left
+// out afterwards or by a filter.
+static int32_t PlanesBesideItsOwn(int32_t ground, float gap, Own own, bool byFilter,
+                                  m3MoverPlane* planes)
 {
     m3WorldDef wd = m3DefaultWorldDef();
     m3World* world = NewWorld(&wd);
     m3Pos3 at = LayGround(world, ground, gap);
     m3BodyId self = own == OWN_NONE ? m3_nullBodyId : GiveBody(world, at, own);
-    int32_t count = m3World_CollideMover(world, at, 0.4f, 0.3f, 0.02f, planes, OWN_PLANES);
+    m3QueryFilter filter = m3DefaultQueryFilter();
+    filter.maskBits = ~2ull;
+    int32_t count =
+        byFilter
+            ? m3World_CollideMoverFiltered(world, at, 0.4f, 0.3f, 0.02f, filter, planes, OWN_PLANES)
+            : m3World_CollideMover(world, at, 0.4f, 0.3f, 0.02f, planes, OWN_PLANES);
     int32_t kept = 0;
     for (int32_t i = 0; i < count && i < OWN_PLANES; ++i)
     {
@@ -379,7 +394,15 @@ static int32_t PlanesBesideItsOwn(int32_t ground, float gap, Own own, m3MoverPla
             kept += 1;
         }
     }
-    CHECK(own == OWN_NONE || kept < count, "the mover's own body gives a plane as well");
+    CHECK((own != OWN_NONE && !byFilter) == (kept < count),
+          "only a filter leaves it out by itself");
+    m3CastHit hit;
+    m3Vec3 down = {0.0f, -1.0f, 0.0f};
+    at.y += 0.2;
+    bool found = m3World_CastMoverFiltered(world, at, 0.4f, 0.3f, down, filter, &hit);
+    found = found && m3Shape_GetBody(world, hit.shapeId).index1 != self.index1;
+    // At the wall it may be in it the whole way.
+    CHECK(found && (ground == 4 || hit.fraction > 0.1f), "and it stops no cast");
     m3DestroyWorld(world);
     return kept;
 }
@@ -394,20 +417,91 @@ static void TestABodyOfItsOwn(void)
     {
         int32_t ground = i / 4;
         m3MoverPlane alone[OWN_PLANES];
-        int32_t want = PlanesBesideItsOwn(ground, gaps[i % 4], OWN_NONE, alone);
-        for (Own own = OWN_KINEMATIC; own < OWN_KINDS; own = (Own)(own + 1))
+        int32_t want = PlanesBesideItsOwn(ground, gaps[i % 4], OWN_NONE, false, alone);
+        for (int32_t k = 2 * OWN_KINEMATIC; k < 2 * OWN_KINDS; ++k)
         {
-            m3MoverPlane planes[OWN_PLANES];
-            int32_t count = PlanesBesideItsOwn(ground, gaps[i % 4], own, planes);
-            bool same = want > 0 && count == want;
-            for (int32_t k = 0; k < want && same; ++k)
+            Own own = (Own)(k / 2);
+            bool byFilter = k % 2 == 1;
+            if (own == OWN_ROOM && !byFilter)
             {
-                m3Vec3 off = m3Sub3(planes[k].normal, alone[k].normal);
-                same = planes[k].shapeId.index1 == alone[k].shapeId.index1 &&
-                       m3Dot3(off, off) == 0.0f && planes[k].separation == alone[k].separation;
+                continue; // what is static shapes the way, unless a filter leaves it out
+            }
+            m3MoverPlane planes[OWN_PLANES];
+            int32_t count = PlanesBesideItsOwn(ground, gaps[i % 4], own, byFilter, planes);
+            bool same = want > 0 && count == want;
+            for (int32_t n = 0; n < want && same; ++n)
+            {
+                m3Vec3 off = m3Sub3(planes[n].normal, alone[n].normal);
+                same = planes[n].shapeId.index1 == alone[n].shapeId.index1 &&
+                       m3Dot3(off, off) == 0.0f && planes[n].separation == alone[n].separation;
             }
             CHECK(same, "a mover with a body of its own stands as one without");
         }
+    }
+}
+
+// What is around a mover there: a large static box, a static door through its middle, one that
+// moves, and a flat mesh at its waist. Each has a category of its own, and bits say which there
+// are.
+static void AddFour(m3World* world, m3Pos3 at, uint64_t bits)
+{
+    static const m3Vec3 halves[3] = {{2.0f, 1.6f, 2.0f}, {0.05f, 1.0f, 0.6f}, {0.6f, 1.0f, 0.05f}};
+    static const m3Vec3 quad[4] = {
+        {-3.0f, 0.0f, -3.0f}, {3.0f, 0.0f, -3.0f}, {3.0f, 0.0f, 3.0f}, {-3.0f, 0.0f, 3.0f}};
+    static const uint16_t triangles[6] = {0, 2, 1, 0, 3, 2};
+    for (int32_t i = 0; i < 4; ++i)
+    {
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = i == 2 ? m3_kinematicBody : m3_staticBody;
+        bd.position = (m3Pos3){at.x + 0.02 * (double)i, at.y, at.z + 0.01};
+        m3ShapeDef sd = m3DefaultShapeDef();
+        sd.categoryBits = 2ull << i;
+        if ((bits >> i & 1) != 0 && i == 3)
+        {
+            NewMeshShape(world, NewBody(world, &bd), &sd, quad, 4, triangles, 2);
+        }
+        else if ((bits >> i & 1) != 0)
+        {
+            NewBoxShape(world, NewBody(world, &bd), &sd, halves[i]);
+        }
+    }
+}
+
+// A door that a mover may pass from now on, a trigger that it meets in one call and not in the
+// next: each call gives what it would if the shapes that its filter leaves out were not there,
+// whatever the one before it asked.
+static void TestAFilterFromCallToCall(void)
+{
+    static const uint64_t seen[] = {0, 1, 0, 2, 11, 7, 4, 0, 8, 15, 0};
+    for (int32_t ground = 0; ground < GROUNDS; ++ground)
+    {
+        m3WorldDef wd = m3DefaultWorldDef();
+        m3World* world = NewWorld(&wd);
+        m3Pos3 at = LayGround(world, ground, -0.002f);
+        AddFour(world, at, 15);
+        for (size_t i = 0; i < sizeof(seen) / sizeof(seen[0]); ++i)
+        {
+            m3World* fresh = NewWorld(&wd);
+            (void)LayGround(fresh, ground, -0.002f);
+            AddFour(fresh, at, seen[i]);
+            m3QueryFilter filter = m3DefaultQueryFilter();
+            filter.maskBits = ~(2ull * (15ull & ~seen[i]));
+            m3MoverPlane got[OWN_PLANES];
+            m3MoverPlane want[OWN_PLANES];
+            int32_t count =
+                m3World_CollideMoverFiltered(world, at, 0.4f, 0.3f, 0.02f, filter, got, OWN_PLANES);
+            bool same =
+                count == m3World_CollideMoverFiltered(fresh, at, 0.4f, 0.3f, 0.02f,
+                                                      m3DefaultQueryFilter(), want, OWN_PLANES);
+            for (int32_t n = 0; n < count && n < OWN_PLANES && same; ++n)
+            {
+                m3Vec3 off = m3Sub3(got[n].normal, want[n].normal);
+                same = m3Dot3(off, off) == 0.0f && got[n].separation == want[n].separation;
+            }
+            CHECK(count > 0 && same, "what the filter leaves out is as if it were not there");
+            m3DestroyWorld(fresh);
+        }
+        m3DestroyWorld(world);
     }
 }
 
@@ -431,6 +525,83 @@ static void TestADoorAndAWall(void)
           "the wall and the door push against each other");
     m3MoverMove move = m3SolveMover((m3Vec3){0.0f, 0.0f, 0.0f}, planes, count);
     CHECK(m3Length3(move.translation) < 0.11f, "and the mover goes through neither");
+    m3DestroyWorld(world);
+}
+
+// A mover that stands in a moving door, or under a lift that has come down past its middle. With
+// a filter the host has said what its mover meets, and it comes out at the nearest side. Without,
+// the body could be its own: it pushes up, and leaves the way of the others alone.
+static void TestInsideWhatMoves(void)
+{
+    static const struct
+    {
+        m3Vec3 half;
+        m3Vec3 at;
+        m3Vec3 way;
+    } cases[] = {{{0.05f, 1.0f, 0.5f}, {-0.02f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}},
+                 {{1.5f, 0.1f, 1.5f}, {0.0f, 0.3f, 0.0f}, {0.0f, -1.0f, 0.0f}}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        m3WorldDef wd = m3DefaultWorldDef();
+        m3World* world = NewWorld(&wd);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = m3_kinematicBody;
+        m3Vec3 at = cases[i].at;
+        bd.position = (m3Pos3){(double)at.x, (double)at.y, (double)at.z};
+        NewBoxShape(world, NewBody(world, &bd), &sd, cases[i].half);
+        m3Pos3 none = {0.0, 0.0, 0.0};
+        m3MoverPlane plane;
+        int32_t count = m3World_CollideMoverFiltered(world, none, 0.4f, 0.3f, 0.02f,
+                                                     m3DefaultQueryFilter(), &plane, 1);
+        CHECK(count == 1 && m3Dot3(plane.normal, cases[i].way) > 0.999f,
+              "with a filter a moving body lets a mover out at its nearest side");
+        count = m3World_CollideMover(world, none, 0.4f, 0.3f, 0.02f, &plane, 1);
+        CHECK(count == 1 && plane.normal.y > 0.999f, "without one it pushes up");
+        m3DestroyWorld(world);
+    }
+}
+
+// A platform has pressed a mover into the ceiling. With a filter it comes out at the side in one
+// move, or in small parts of it on the same way, asked anew for each.
+static void TestOutFromUnderACeiling(void)
+{
+    m3WorldDef wd = m3DefaultWorldDef();
+    m3World* world = NewWorld(&wd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.position = (m3Pos3){0.0, 1.2, 0.0};
+    NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){5.0f, 0.5f, 5.0f});
+    bd.type = m3_kinematicBody;
+    bd.position = (m3Pos3){0.3, -0.6, 0.1};
+    NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){1.0f, 0.3f, 1.2f});
+    m3QueryFilter all = m3DefaultQueryFilter();
+    double ends[2] = {0.0, 0.0};
+    int32_t calls[2] = {0, 0};
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        m3Pos3 at = {0.0, 0.0, 0.0};
+        float most = i == 0 ? 10.0f : 0.05f;
+        for (; calls[i] < 60; ++calls[i])
+        {
+            m3MoverPlane planes[4];
+            int32_t count =
+                m3World_CollideMoverFiltered(world, at, 0.4f, 0.3f, 0.0f, all, planes, 4);
+            m3MoverMove move = m3SolveMover((m3Vec3){0.0f, 0.0f, 0.0f}, planes, count);
+            float length = m3Length3(move.translation);
+            if (length < 0.002f)
+            {
+                break;
+            }
+            m3Vec3 part = m3MulSV3(fminf(1.0f, most / length), move.translation);
+            at.x += (double)part.x;
+            at.y += (double)part.y;
+            at.z += (double)part.z;
+        }
+        ends[i] = at.x;
+    }
+    CHECK(calls[0] == 1 && ends[0] < -0.9 && ends[0] > -1.05, "it comes out at the nearest side");
+    CHECK(calls[1] > 15 && calls[1] < 30 && fabs(ends[1] - ends[0]) < 0.01, "and so in parts");
     m3DestroyWorld(world);
 }
 
@@ -504,7 +675,10 @@ int main(void)
     TestWayOutIntoAnother();
     TestPlanesFromEverySurface();
     TestABodyOfItsOwn();
+    TestAFilterFromCallToCall();
     TestADoorAndAWall();
+    TestInsideWhatMoves();
+    TestOutFromUnderACeiling();
     m3WorldDef wd = m3DefaultWorldDef();
     wd.bodyCapacity = 8;
     wd.shapeCapacity = 8;

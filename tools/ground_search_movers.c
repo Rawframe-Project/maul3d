@@ -66,14 +66,15 @@ static m3World* LayFloor(const Floor* f)
 // Sinks a capsule into the floor, by a hair to half its radius or in every third
 // by more, so that its middle line is inside, and lets it stand, walk or run for
 // a second. A harm is one that is not on top then, or was thrown. Each shape of a body that
-// moves pushes for itself, so into a platform of many boxes none is sunk with its middle line.
+// moves pushes for itself, but with a filter: so a mover that is deep in a platform of many
+// boxes has one.
 static void SinkMover(SearchTally* tally, SearchRandom* random, const m3World* world,
                       const Floor* f, int32_t scene)
 {
     double radius = SearchBetween(random, 0.1, 0.5);
     double half = SearchChance(random, 0.1) ? 0.0 : SearchBetween(random, 0.1, 0.8);
     double low = 0.5 * radius;
-    bool deep = SearchPick(random, 3) == 0 && !f->moves;
+    bool deep = SearchPick(random, 3) == 0;
     double sunk = deep ? radius + SearchBetween(random, 0.0, 0.4) * fmin(f->high, 2.0 * half + 0.1)
                        : pow(10.0, SearchBetween(random, -4.0, log10(low)));
     double speed = SearchChance(random, 0.3) ? 0.0 : SearchBetween(random, 0.5, 8.0);
@@ -89,8 +90,12 @@ static void SinkMover(SearchTally* tally, SearchRandom* random, const m3World* w
     for (int32_t i = 0; i < TICKS; ++i)
     {
         m3MoverPlane planes[M3_MAX_MOVER_PLANES];
-        int32_t count = m3World_CollideMover(world, at, (float)half, (float)radius, s_skin, planes,
-                                             M3_MAX_MOVER_PLANES);
+        int32_t count =
+            deep && f->moves
+                ? m3World_CollideMoverFiltered(world, at, (float)half, (float)radius, s_skin,
+                                               m3DefaultQueryFilter(), planes, M3_MAX_MOVER_PLANES)
+                : m3World_CollideMover(world, at, (float)half, (float)radius, s_skin, planes,
+                                       M3_MAX_MOVER_PLANES);
         m3Vec3 wish = {(float)(speed * tick * cos(way)), -0.05f, (float)(speed * tick * sin(way))};
         m3MoverMove move =
             m3SolveMover(wish, planes, count < M3_MAX_MOVER_PLANES ? count : M3_MAX_MOVER_PLANES);
