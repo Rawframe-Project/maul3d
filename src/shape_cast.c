@@ -771,11 +771,11 @@ bool m3World_CastHullClosest(const m3World* world, m3Pos3 base, const m3Vec3* po
 
 m3CastResult m3CastConvexClosestEx(const m3World* worldPtr, m3Pos3 base, const m3Vec3* points,
                                    int32_t pointCount, float radius, m3Vec3 translation,
-                                   int32_t ignoreBody)
+                                   int32_t ignoreBody, const m3QueryFilter* filter)
 {
     m3ShapeCastContext ctx;
     if (!PrepareCast(&ctx, worldPtr, base, points, pointCount, radius, translation,
-                     m3DefaultQueryFilter()))
+                     filter != NULL ? *filter : m3DefaultQueryFilter()))
     {
         m3Refuse(worldPtr, m3_errorInvalid);
         return ctx.best;

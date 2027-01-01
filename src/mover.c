@@ -22,9 +22,9 @@
 // or hashes. Hosts compose them into their own movers; the engine
 // keeps its kinematic controller as the built-in path.
 
-M3_NODISCARD static M3_NOINLINE bool WorldCastMoverWorker(const m3World* world, m3Pos3 center,
-                                                          float halfHeight, float radius,
-                                                          m3Vec3 translation, m3CastHit* hitOut)
+M3_NODISCARD static M3_NOINLINE bool
+WorldCastMoverWorker(const m3World* world, m3Pos3 center, float halfHeight, float radius,
+                     m3Vec3 translation, const m3QueryFilter* filter, m3CastHit* hitOut)
 {
     if (hitOut == NULL)
     {
@@ -39,15 +39,26 @@ M3_NODISCARD static M3_NOINLINE bool WorldCastMoverWorker(const m3World* world, 
         return false;
     }
     m3Vec3 points[2] = {{0.0f, halfHeight, 0.0f}, {0.0f, -halfHeight, 0.0f}};
-    return m3TakeCastHit(m3CastConvexClosestEx(world, center, points, 2, radius, translation, -1),
-                         hitOut);
+    return m3TakeCastHit(
+        m3CastConvexClosestEx(world, center, points, 2, radius, translation, -1, filter), hitOut);
+}
+
+bool m3World_CastMoverFiltered(const m3World* world, m3Pos3 center, float halfHeight, float radius,
+                               m3Vec3 translation, m3QueryFilter filter, m3CastHit* hitOut)
+{
+    uint64_t env = m3FloatEnvEnter();
+    bool result =
+        WorldCastMoverWorker(world, center, halfHeight, radius, translation, &filter, hitOut);
+    m3FloatEnvLeave(env);
+    return result;
 }
 
 bool m3World_CastMover(const m3World* world, m3Pos3 center, float halfHeight, float radius,
                        m3Vec3 translation, m3CastHit* hitOut)
 {
     uint64_t env = m3FloatEnvEnter();
-    bool result = WorldCastMoverWorker(world, center, halfHeight, radius, translation, hitOut);
+    bool result =
+        WorldCastMoverWorker(world, center, halfHeight, radius, translation, NULL, hitOut);
     m3FloatEnvLeave(env);
     return result;
 }
@@ -59,8 +70,9 @@ typedef struct m3MoverCollideCtx
     float halfHeight;
     float radius;
     float skin;
-    const m3MoverExit* exit; // NULL for a mover that is in nothing
-    m3MoverPlane* planes;    // bounded max-heap on the shape slot while collecting
+    const m3QueryFilter* filter; // NULL for all
+    const m3MoverExit* exit;     // NULL for a mover that is in nothing
+    m3MoverPlane* planes;        // bounded max-heap on the shape slot while collecting
     int32_t capacity;
     int32_t count; // kept, at most capacity
     int32_t total; // every plane offered
@@ -121,6 +133,10 @@ static void MoverOfferPlane(m3MoverCollideCtx* ctx, m3MoverPlane plane)
 M3_NODISCARD static bool MoverGatherCallback(int32_t shape, void* userContext)
 {
     m3MoverCollideCtx* ctx = (m3MoverCollideCtx*)userContext;
+    if (!m3MoverSees(ctx->world, shape, ctx->filter))
+    {
+        return true;
+    }
     for (int32_t i = 0; ctx->exit != NULL && i < ctx->exit->planeCount; ++i)
     {
         if (ctx->exit->planes[i].shapeId.index1 == (uint32_t)shape + 1u)
@@ -129,8 +145,7 @@ M3_NODISCARD static bool MoverGatherCallback(int32_t shape, void* userContext)
             return true;
         }
     }
-    bool holds = m3MoverIsHeldBy(ctx->world, shape);
-    bool held = ctx->exit != NULL && holds;
+    bool held = ctx->exit != NULL && m3MoverIsHeldBy(ctx->world, shape, ctx->exit);
     m3Vec3 way = held ? ctx->exit->way : (m3Vec3){0.0f, 0.0f, 0.0f};
     m3Pos3 c = ctx->center;
     m3Pos3 from = {c.x + (double)way.x, c.y + (double)way.y, c.z + (double)way.z};
@@ -138,7 +153,11 @@ M3_NODISCARD static bool MoverGatherCallback(int32_t shape, void* userContext)
     if (m3MoverPlaneOf(ctx->world, shape, from, ctx->halfHeight, ctx->radius, ctx->skin, &plane))
     {
         plane.separation -= held ? m3Dot3(plane.normal, way) : 0.0f;
-        // A mover is always deep in a body of its own, which asks for no way out.
+        // A mover is always deep in a body of its own, which asks for no way out. With a filter
+        // it has none here.
+        int32_t body = ctx->world->shapes.shapeBody[shape];
+        bool holds =
+            ctx->filter != NULL || ctx->world->bodies.types[body] == (uint8_t)m3_staticBody;
         ctx->deepest = holds ? m3MinF(ctx->deepest, plane.separation) : ctx->deepest;
         MoverOfferPlane(ctx, plane);
     }
@@ -226,6 +245,7 @@ static void GatherPlanes(m3MoverCollideCtx* ctx)
 
 static M3_NOINLINE int32_t WorldCollideMoverWorker(const m3World* world, m3Pos3 center,
                                                    float halfHeight, float radius, float skin,
+                                                   const m3QueryFilter* filter,
                                                    m3MoverPlane* planesOut, int32_t capacity)
 {
     if (world == NULL || !m3ListOutputValid(planesOut, capacity) || !m3FinitePos3(center) ||
@@ -241,6 +261,7 @@ static M3_NOINLINE int32_t WorldCollideMoverWorker(const m3World* world, m3Pos3 
     ctx.halfHeight = halfHeight;
     ctx.radius = radius;
     ctx.skin = skin;
+    ctx.filter = filter;
     // Most movers stand clear. One that is in something looks for where it comes out, and
     // takes the planes anew. So the first look goes into an array of its own: the caller's
     // keeps what it held behind the planes that count.
@@ -257,6 +278,7 @@ static M3_NOINLINE int32_t WorldCollideMoverWorker(const m3World* world, m3Pos3 
         at.center = center;
         at.halfHeight = halfHeight;
         at.radius = radius;
+        at.filter = filter;
         if (m3FindMoverExit(world, &at, &exit))
         {
             ctx.exit = &exit;
@@ -289,7 +311,18 @@ int32_t m3World_CollideMover(const m3World* world, m3Pos3 center, float halfHeig
 {
     uint64_t env = m3FloatEnvEnter();
     int32_t result =
-        WorldCollideMoverWorker(world, center, halfHeight, radius, skin, planesOut, capacity);
+        WorldCollideMoverWorker(world, center, halfHeight, radius, skin, NULL, planesOut, capacity);
+    m3FloatEnvLeave(env);
+    return result;
+}
+
+int32_t m3World_CollideMoverFiltered(const m3World* world, m3Pos3 center, float halfHeight,
+                                     float radius, float skin, m3QueryFilter filter,
+                                     m3MoverPlane* planesOut, int32_t capacity)
+{
+    uint64_t env = m3FloatEnvEnter();
+    int32_t result = WorldCollideMoverWorker(world, center, halfHeight, radius, skin, &filter,
+                                             planesOut, capacity);
     m3FloatEnvLeave(env);
     return result;
 }

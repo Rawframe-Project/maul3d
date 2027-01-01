@@ -74,7 +74,9 @@ if (found)
   `m3World_OverlapHull` list the shapes that overlap a region, exactly
   per shape and not by bounding boxes, in ascending shape order.
 - **Movers.** `m3World_CastMover` and `m3World_CollideMover` cast a
-  capsule and list the planes around it, and `m3SolveMover` and
+  capsule and list the planes around it, for a mover that does not meet
+  everything `m3World_CastMoverFiltered` and
+  `m3World_CollideMoverFiltered`, and `m3SolveMover` and
   `m3ClipMoverVelocity` turn those planes into a move, for hosts that
   build their own character ([the character
   controller](character.md#a-character-with-real-mass)).
@@ -82,8 +84,8 @@ if (found)
 Every query takes an `m3QueryFilter`, which works like a shape's filter
 ([collision filters](bodies-and-shapes.md#collision-filters));
 `m3DefaultQueryFilter` sees everything, sensors too. Disabled bodies are
-invisible to every query. Movers, characters and a vehicle's wheels take
-no filter and pass through sensors.
+invisible to every query. Movers, characters and a vehicle's wheels pass
+through sensors, and only the two filtered mover calls take a filter.
 
 A call that fills an array takes the array's capacity right after it,
 writes at most that many entries, and returns the total, which may be

@@ -1535,6 +1535,12 @@ static int32_t ListMover(const ListScene* sc, void* out, int32_t capacity)
                                 (m3MoverPlane*)out, capacity);
 }
 
+static int32_t ListMoverFiltered(const ListScene* sc, void* out, int32_t capacity)
+{
+    return m3World_CollideMoverFiltered(sc->world, (m3Pos3){0.0, 0.5, 1.0}, 0.2f, 0.3f, 1.0f,
+                                        m3DefaultQueryFilter(), (m3MoverPlane*)out, capacity);
+}
+
 static int32_t ListBodyContacts(const ListScene* sc, void* out, int32_t capacity)
 {
     return m3Body_GetContactData(sc->world, sc->floorBody, (m3ContactData*)out, capacity);
@@ -1623,6 +1629,7 @@ static void TestListOutputs(void)
         {ListSweptBox, "CastBoxAll", sizeof(m3CastHit)},
         {ListSweptHull, "CastHullAll", sizeof(m3CastHit)},
         {ListMover, "CollideMover", sizeof(m3MoverPlane)},
+        {ListMoverFiltered, "CollideMoverFiltered", sizeof(m3MoverPlane)},
         {ListBodyContacts, "Body_GetContactData", sizeof(m3ContactData)},
         {ListShapeContacts, "Shape_GetContactData", sizeof(m3ContactData)},
         {ListWorldContacts, "World_GetContactData", sizeof(m3ContactData)},

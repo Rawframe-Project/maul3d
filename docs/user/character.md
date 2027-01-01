@@ -160,7 +160,14 @@ from a dynamic body on the public API:
   character's legs can deliver;
 - grounding read from `m3World_CollideMover`, which lists the
   surfaces around a capsule. Skip the planes on the character's own
-  shape, found with `m3Shape_GetBody`, and look for one facing up.
+  shape, found with `m3Shape_GetBody`, and look for one facing up. For
+  more that it does not collide with, and for a mover that can be inside
+  a door or under a lift, give `m3World_CollideMoverFiltered` a filter
+  that leaves the character's own body out: what is skipped afterwards
+  still decides which way is out. With a filter a moving body shapes the
+  way too, and the planes give the whole of it at once: out from between
+  a platform and a ceiling that can be a meter. To show it as a walk,
+  take a part of the move in each step and ask again.
 
 `m3World_CastMover`, `m3SolveMover` and `m3ClipMoverVelocity` answer
 the rest of a custom mover's questions without changing the world.

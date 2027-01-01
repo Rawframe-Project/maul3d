@@ -11,9 +11,10 @@
 
 M3_NODISCARD bool m3WorldExplodeInternal(m3World* world, const m3ExplosionDef* def);
 
+// The nearest hit of a cast that leaves one body out. A filter of NULL sees all.
 m3CastResult m3CastConvexClosestEx(const m3World* world, m3Pos3 base, const m3Vec3* points,
                                    int32_t pointCount, float radius, m3Vec3 translation,
-                                   int32_t ignoreBody);
+                                   int32_t ignoreBody, const m3QueryFilter* filter);
 
 // The hits of an every-hit cast: the nearest of them that fit, by fraction and
 // then shape index, and a count of all. hits may be NULL when capacity is 0.
