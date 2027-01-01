@@ -7,6 +7,13 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.18.1](https://github.com/Rawframe-Project/maul3d/compare/v1.18.0...v1.18.1) (2027-01-01)
+
+
+### Fixed
+
+* **query:** a mover's own body does not decide its way out ([#780](https://github.com/Rawframe-Project/maul3d/issues/780)) ([9eac55b](https://github.com/Rawframe-Project/maul3d/commit/9eac55b708c447cf87621fd16299a29dfaf9e7a7))
+
 ## [1.18.0](https://github.com/Rawframe-Project/maul3d/compare/v1.17.2...v1.18.0) (2027-01-01)
 
 Boxes that fall in heaps stay out of each other, a thin body that hits something comes away with
