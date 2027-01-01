@@ -553,7 +553,8 @@ static const struct
     {"pendulum", Pendulum}, {"closed", Closed},  {"spin", Spin},      {"rest", Rest},
     {"heavy", Heavy},       {"tower", Tower},    {"shots", LawShots}, {"press", LawPress},
     {"belt", LawBelt},      {"chain", LawChain}, {"float", LawFloat}, {"motor", LawMotor},
-    {"turned", LawTurned},  {"still", Still},    {"heap", LawHeap},
+    {"turned", LawTurned},  {"still", Still},    {"heap", LawHeap},   {"ice", LawIce},
+    {"struck", LawStruck},  {"hits", LawHits},
 };
 
 // Takes from the file what it says of the law: how many cases it asks, and which of them miss.

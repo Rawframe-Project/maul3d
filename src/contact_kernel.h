@@ -40,6 +40,7 @@ typedef struct m3ContactBlock
     bool rolls;         // any lane has rolling resistance
     bool lands;         // any lane has a contact that lands
     bool rounds;        // any lane has a ball or a capsule
+    bool turns;         // any lane has a body that turns far in the step
     int32_t bodyA[M3_LANES];
     int32_t bodyB[M3_LANES];
     int32_t constraint[M3_LANES];

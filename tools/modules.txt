@@ -7,18 +7,19 @@ body_read: body_state broad_phase fpenv misuse world_internal
 body_sleep: body body_state fpenv journal misuse world_internal
 body_state: broad_phase pair_search misuse shape_bounds world_internal
 broad_phase: further key_sort moving pair_search parallel shape_bounds shape_state tree_rebuild world_internal
-bullets: contact_constraint continuous fast_bodies manifold shape_bounds world_internal
+bullets: contact_constraint continuous fast_bodies integrate manifold shape_bounds world_internal
 character: body broad_phase fpenv journal misuse mover moving query raycast shape solver_math world_internal
 contact_ahead: contact_constraint contact_surface further manifold narrowphase pair_motion world_internal
 contact_constraint: solver_math world_internal
-contact_kernel: contact_constraint fpenv lanes simd world_internal
+contact_kernel: contact_constraint contact_mass fpenv lanes simd world_internal
+contact_mass: contact_constraint solver_math world_internal
 contact_meet: manifold narrowphase pair_motion shape_state world_internal
-contact_prepare: contact_ahead contact_seams contact_solver contact_surface further manifold parallel shape_state solver_math world_internal
+contact_prepare: contact_ahead contact_mass contact_seams contact_solver contact_surface further manifold parallel shape_state solver_math world_internal
 contact_seams: contact_constraint contact_surface further manifold narrowphase parallel shape_state world_internal
 contact_surface: raycast world_internal
-contact_solver: contact_constraint contact_kernel further parallel solver_math world_internal
+contact_solver: contact_constraint contact_kernel contact_mass further parallel solver_math world_internal
 contact_update: allocator contact_meet further kept_contact moving narrowphase parallel world_internal
-continuous: contact_constraint distance fast_bodies further manifold moving pair_search query raycast shape_state world_internal
+continuous: contact_constraint distance fast_bodies further integrate manifold moving pair_search query raycast shape_state world_internal
 core:
 cpu:
 destruction: body body_state distance fpenv journal manifold misuse query shape_state voxel world_internal

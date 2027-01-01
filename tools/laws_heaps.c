@@ -343,7 +343,17 @@ static void FallingColumns(Law* law)
             }
         }
     }
-    AskOfHeap(law, (double)count / COLUMNS, 0.08,
+    // A box that fell out of the scene overlaps nobody, and would make the number better.
+    bool all = true;
+    for (int32_t i = 0; i < COLUMNS * HIGH; ++i)
+    {
+        int32_t column = i / HIGH;
+        int32_t row = column / 20;
+        m3Pos3 p = m3Body_GetPosition(world, ids[column][i % HIGH]);
+        all = all && p.y > 0.0 && p.y < 10.0 && fabs(p.x + 38.0 - 4.0 * (column % 20)) < 10.0 &&
+              fabs(p.z + 38.0 - 4.0 * row) < 10.0;
+    }
+    AskOfHeap(law, LawIf(all, (double)count / COLUMNS), 0.08,
               "columns that strike deeper than a fifth of a box");
     m3DestroyWorld(world);
 }

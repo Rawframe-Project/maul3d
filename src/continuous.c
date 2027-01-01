@@ -25,6 +25,7 @@
 
 #include "fast_bodies.h"
 #include "further.h"
+#include "integrate.h"
 #include "manifold.h"
 #include "pair_search.h"
 #include "query.h"
@@ -850,7 +851,7 @@ bool m3HoldInFront(m3Sweeper* sw)
         }
     }
     world->bodies.transforms[body].p = start;
-    world->bodies.transforms[body].q = sw->sweep.q1;
+    m3TurnBodyTo(world, body, sw->sweep.q1);
     return true;
 }
 
@@ -927,7 +928,7 @@ void m3PutBack(const m3Sweeper* sw)
     {
         m3Transform xf = m3GetSweepTransform(&sw->sweep, sw->fraction);
         m3Transform* to = &sw->world->bodies.transforms[sw->body];
-        to->q = xf.q;
+        m3TurnBodyTo(sw->world, sw->body, xf.q);
         to->p = (m3Pos3){sw->base.x + xf.p.x, sw->base.y + xf.p.y, sw->base.z + xf.p.z};
     }
 }

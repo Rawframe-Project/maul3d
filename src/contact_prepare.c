@@ -13,6 +13,7 @@
 // Their license is in LICENSES/MIT-box3d.txt.
 
 #include "contact_ahead.h"
+#include "contact_mass.h"
 #include "contact_seams.h"
 #include "contact_solver.h"
 #include "contact_surface.h"
@@ -137,17 +138,6 @@ static m3Vec3 PointVelocity(const m3World* world, int32_t body, m3Vec3 arm)
     return m3Add3(v, m3Cross3(w, arm));
 }
 
-// The inverse mass a row along dir through the arms meets; zero for a
-// row that cannot move.
-static inline float RowMass(const m3ContactConstraint* c, m3Vec3 rA, m3Vec3 rB, m3Vec3 dir)
-{
-    m3Vec3 turnA = m3Cross3(rA, dir);
-    m3Vec3 turnB = m3Cross3(rB, dir);
-    float k = c->invMassA + c->invMassB + m3Dot3(turnA, m3MulMV3(c->invIA, turnA)) +
-              m3Dot3(turnB, m3MulMV3(c->invIB, turnB));
-    return k > 0.0f ? 1.0f / k : 0.0f;
-}
-
 static float RadiusOf(const m3World* world, int32_t shape)
 {
     uint8_t type = world->shapes.shapeType[shape];
@@ -168,40 +158,12 @@ static void PreparePoints(const m3World* world, m3ContactConstraint* c, const m3
         cp->rB = mp->anchorB;
         cp->baseSeparation =
             mp->separation - (m3Dot3(cp->rB, c->normal) - m3Dot3(cp->rA, c->normal));
-        cp->normalMass = RowMass(c, cp->rA, cp->rB, c->normal);
         m3Vec3 vA = PointVelocity(world, c->bodyA, cp->rA);
         m3Vec3 vB = PointVelocity(world, c->bodyB, cp->rB);
         cp->relativeVelocity = m3Dot3(m3Sub3(vB, vA), c->normal);
         cp->normalImpulse = mp->normalImpulse;
         cp->totalNormalImpulse = 0.0f;
     }
-}
-
-// The inverse of the tangent pair's symmetric 2x2 mass matrix. The direct
-// inverse stands whenever the determinant is a normal float, so every
-// ordinary pair keeps its bits; otherwise, a zero determinant included,
-// the pair is inverted at the scale of its larger diagonal. A singular
-// pair, or one that is not finite even at that scale, gets zero: no
-// tangent rows.
-static void InvertPair(float k11, float k22, float k12, m3ContactConstraint* c)
-{
-    float det = k11 * k22 - k12 * k12;
-    if (det >= FLT_MIN && det <= FLT_MAX)
-    {
-        float inv = 1.0f / det;
-        c->frictionK11 = k22 * inv;
-        c->frictionK22 = k11 * inv;
-        c->frictionK12 = -k12 * inv;
-        return;
-    }
-    float r[3] = {0.0f, 0.0f, 0.0f};
-    if (!(det < 0.0f))
-    {
-        (void)m3InvertPairAtScale(k11, k22, k12, m3MaxF(k11, k22), r);
-    }
-    c->frictionK11 = r[0];
-    c->frictionK22 = r[1];
-    c->frictionK12 = r[2];
 }
 
 // Whether a contact of several points lands in this step: none of them pushed
@@ -220,10 +182,9 @@ M3_NODISCARD static bool Lands(const m3ContactConstraint* c)
 }
 
 // The rows at the manifold's center: the row that all points of a contact that
-// lands share; the tangent pair, inverted once,
-// whose warm impulse comes from the manifold's world-frame store so a
-// new tangent basis cannot scramble it; the twist row about the normal
-// with each point's lever arm for its budget; and the rolling row.
+// lands share; the tangent pair, whose warm impulse comes from the manifold's world-frame store so
+// a new tangent basis cannot scramble it; the twist row about the normal with each point's lever
+// arm for its budget; and the rolling row.
 static void PrepareCenterRows(m3ContactConstraint* c, const m3Manifold* manifold)
 {
     m3Vec3 sumA = {0.0f, 0.0f, 0.0f};
@@ -237,28 +198,15 @@ static void PrepareCenterRows(m3ContactConstraint* c, const m3Manifold* manifold
     c->originA = m3MulSV3(share, sumA);
     c->originB = m3MulSV3(share, sumB);
     c->share = share;
-    c->pressMass = Lands(c) ? RowMass(c, c->originA, c->originB, c->normal) : 0.0f;
+    c->lands = Lands(c);
     for (int32_t k = 0; k < c->pointCount; ++k)
     {
         c->points[k].leverArm = m3Length3(m3Sub3(c->points[k].rA, c->originA));
     }
 
-    m3Vec3 a1 = m3Cross3(c->originA, c->t1);
-    m3Vec3 a2 = m3Cross3(c->originA, c->t2);
-    m3Vec3 b1 = m3Cross3(c->originB, c->t1);
-    m3Vec3 b2 = m3Cross3(c->originB, c->t2);
-    float k11 = c->invMassA + c->invMassB + m3Dot3(a1, m3MulMV3(c->invIA, a1)) +
-                m3Dot3(b1, m3MulMV3(c->invIB, b1));
-    float k22 = c->invMassA + c->invMassB + m3Dot3(a2, m3MulMV3(c->invIA, a2)) +
-                m3Dot3(b2, m3MulMV3(c->invIB, b2));
-    float k12 = m3Dot3(a1, m3MulMV3(c->invIA, a2)) + m3Dot3(b1, m3MulMV3(c->invIB, b2));
-    InvertPair(k11, k22, k12, c);
     c->frictionImpulse1 = m3Dot3(manifold->frictionImpulse, c->t1);
     c->frictionImpulse2 = m3Dot3(manifold->frictionImpulse, c->t2);
 
-    m3Vec3 spin = m3Add3(m3MulMV3(c->invIA, c->normal), m3MulMV3(c->invIB, c->normal));
-    float twistK = m3Dot3(c->normal, spin);
-    c->twistMass = twistK > 0.0f ? 1.0f / twistK : 0.0f;
     c->twistImpulse = manifold->twistImpulse;
 
     // Without resistance no row takes a stored impulse back, so none is loaded:
@@ -266,9 +214,6 @@ static void PrepareCenterRows(m3ContactConstraint* c, const m3Manifold* manifold
     if (c->rollingResistance > 0.0f)
     {
         c->rollingImpulse = manifold->rollingImpulse;
-        c->rollingK.cx = m3Add3(c->invIA.cx, c->invIB.cx);
-        c->rollingK.cy = m3Add3(c->invIA.cy, c->invIB.cy);
-        c->rollingK.cz = m3Add3(c->invIA.cz, c->invIB.cz);
     }
 }
 
@@ -311,7 +256,24 @@ typedef struct PrepareTask
     const m3Softness* soft;
     const m3Mat3* inertia; // of each body, in the world
     float h;
+    float dt;
 } PrepareTask;
+
+// Whether a body turns so far in the step that its contacts need its inertia anew in each
+// substep. A cube's is the same at every turn, and a thin rod's points elsewhere after a
+// little one: the turn counts by how uneven the moments are.
+M3_NODISCARD static bool TurnsFar(const m3World* world, int32_t body, float dt)
+{
+    const float least = 0.05f; // radians, where one moment is twice another
+    if (world->bodies.types[body] != (uint8_t)m3_dynamicBody)
+    {
+        return false;
+    }
+    m3Vec3 moments = world->bodies.principalMoments[body]; // the largest first
+    float uneven = moments.z > 0.0f ? moments.x / moments.z - 1.0f : 0.0f;
+    m3Vec3 turn = m3MulSV3(dt * uneven, world->bodies.angularVelocities[body]);
+    return m3Dot3(turn, turn) > least * least;
+}
 
 // Holds a bullet's contact with a body that may move without any give, in a step in which
 // the give would let the two far into each other. A soft contact takes away all but some
@@ -380,6 +342,8 @@ static void PrepareConstraint(const PrepareTask* task, m3ContactConstraint* c, i
     PreparePoints(world, c, manifold);
     HoldBullet(world, c, pair, task->h);
     PrepareCenterRows(c, manifold);
+    m3ContactMasses(c);
+    c->turns = TurnsFar(world, c->bodyA, task->dt) || TurnsFar(world, c->bodyB, task->dt);
     HoldWarmStart(c);
 }
 
@@ -526,7 +490,7 @@ int32_t m3PrepareContacts(m3World* world, m3ContactConstraint* constraints, cons
     }
     int32_t count = PutAsideLast(world, constraints, *listed);
     // Each constraint is made from its manifold and its bodies alone.
-    PrepareTask task = {world, constraints, soft, inertia, h};
+    PrepareTask task = {world, constraints, soft, inertia, h, dt};
     const int32_t least = 64;
     if (world->enqueueTask != NULL && count > 2 * least)
     {

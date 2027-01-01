@@ -46,6 +46,8 @@ typedef struct m3ContactConstraint
     int32_t pointCount;
     bool aside;   // listed, and not solved in this step
     bool ownFace; // set aside for a face of its own ground only, not of another
+    bool lands;   // several points that did not push in the last step close in
+    bool turns;   // a body turns so far in the step that its inertia is taken anew
     m3Vec3 normal;
     m3Vec3 t1;
     m3Vec3 t2;
@@ -70,7 +72,7 @@ typedef struct m3ContactConstraint
     float restitution;
     float invMassA;
     float invMassB;
-    m3Mat3 invIA; // world inverse inertia, fixed at prepare
+    m3Mat3 invIA; // world inverse inertia, as the step begins or as it turns
     m3Mat3 invIB;
     m3Softness softness;
     float rollingResistance; // mixed by maximum, scaled by the pair's extent

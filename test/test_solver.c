@@ -543,6 +543,134 @@ static void TestGyroscopicHoldsEnergy(void)
     CHECK(worstMomentum <= 1.0e-4, "a tumbling box keeps its world angular momentum");
 }
 
+// Ice pushes a tumbling box straight up, so what turns it about the vertical stays, through
+// every strike. An impulse on the inertia of the step's start takes some of it, and so does a pose
+// put back to an impact under a spin that stays.
+static void TestIceKeepsTheTurnAboutTheVertical(void)
+{
+    const m3Vec3 halves[2] = {{0.05f, 0.5f, 0.05f}, {0.5f, 0.03f, 0.5f}}; // a rod, a plate
+    for (int32_t i = 0; i < 6; ++i)
+    {
+        m3World* world = MakeWorld();
+        AddGroundPlane(world, 0.0f);
+        m3Vec3 h = halves[i % 2];
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = m3_dynamicBody;
+        bd.position = (m3Pos3){0.0, 1.5, 0.0};
+        bd.rotation = (m3Quat){0.0f, 0.0f, 0.24740396f, 0.96891242f};
+        bd.angularVelocity = (m3Vec3){3.0f, 6.0f, 12.0f};
+        m3BodyId body = NewBody(world, &bd);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        sd.friction = 0.0f;
+        NewBoxShape(world, body, &sd, h);
+        double x = (double)h.x * (double)h.x;
+        double y = (double)h.y * (double)h.y;
+        double z = (double)h.z * (double)h.z;
+        const double moments[3] = {y + z, x + z, x + y};
+        double was[3];
+        double is[3];
+        BoxMomentum(moments, bd.angularVelocity, bd.rotation, was);
+        for (int32_t step = 0; step < 120; ++step)
+        {
+            (void)m3World_Step(world, 1.0f / 60.0f, 1 << (i / 2 * 2)); // 1, 4 and 16
+        }
+        BoxMomentum(moments, m3Body_GetAngularVelocity(world, body),
+                    m3Body_GetRotation(world, body), is);
+        CHECK(m3Body_GetPosition(world, body).y < 0.6, "it lies or stands on the ice");
+        CHECK(fabs(is[1] / was[1] - 1.0) < 0.005, "ice leaves the turn about the vertical");
+        m3DestroyWorld(world);
+    }
+}
+
+// Wires of 200 m and 2 km, 2 mm thick, strike the ground at 60 m/s. About such an
+// axis the rounding of a pose alone would make a spin of 1e11 rad/s, which no snapshot may hold.
+static void TestAWireKeepsItsSpinInBounds(void)
+{
+    for (int32_t i = 0; i < 16; ++i)
+    {
+        float half = i % 2 == 0 ? 100.0f : 1000.0f;
+        m3World* world = MakeWorld();
+        m3ShapeDef sd = m3DefaultShapeDef();
+        m3BodyDef bd = m3DefaultBodyDef();
+        NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){2000.0f, 1.0f, 2000.0f});
+        bd.type = m3_dynamicBody;
+        bd.position = (m3Pos3){0.0, 1.05 + 0.3 * (double)half, 0.0};
+        float angle = 0.15f + 0.05f * (float)(i / 2);
+        bd.rotation =
+            m3NormalizeQuat((m3Quat){0.0f, 0.3f * sinf(angle), 0.954f * sinf(angle), cosf(angle)});
+        bd.linearVelocity = (m3Vec3){5.0f, -60.0f, 3.0f};
+        bd.angularVelocity = (m3Vec3){20.0f, 15.0f, -25.0f};
+        m3BodyId body = NewBody(world, &bd);
+        const m3Capsule wire = {{-half, 0.0f, 0.0f}, {half, 0.0f, 0.0f}, 0.001f};
+        NewCapsuleShape(world, body, &sd, &wire);
+        float most = 0.0f;
+        for (int32_t step = 0; step < 40; ++step)
+        {
+            (void)m3World_Step(world, 1.0f / 60.0f, 4);
+            most = fmaxf(most, m3Length3(m3Body_GetAngularVelocity(world, body)));
+        }
+        CHECK(most < 1.001e5f, "a wire spins within the speed limit");
+        m3DestroyWorld(world);
+    }
+}
+
+// Rods of 1 m, 2 cm and 2 mm thick, tumble and spin into a wall that is smooth or rough, every
+// second pair struck by a ball just before. They come away with no more energy than they and
+// the ball had. An impulse on the inertia of the step's start gave a rod of 2 cm up to a million
+// times as much, and a spin taken from the momentum at a pose that it never passed 1e4 rad/s.
+static void TestARodGainsNothingFromAWall(void)
+{
+    for (int32_t i = 0; i < 32; ++i)
+    {
+        m3WorldDef def = m3DefaultWorldDef();
+        def.gravity = (m3Vec3){0.0f, 0.0f, 0.0f};
+        m3World* world = NewWorld(&def);
+        m3ShapeDef sd = m3DefaultShapeDef();
+        sd.friction = i % 8 >= 4 ? 0.6f : 0.0f;
+        m3BodyDef bd = m3DefaultBodyDef();
+        NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){0.5f, 20.0f, 20.0f});
+        const float radius = i % 2 == 0 ? 0.01f : 0.001f;
+        float a = 0.3f * (float)(i / 2);
+        m3Quat q = m3NormalizeQuat((m3Quat){sinf(a), cosf(2.0f * a), sinf(3.0f * a), 0.7f});
+        bd.type = m3_dynamicBody;
+        bd.position = (m3Pos3){2.0 + 0.03 * (double)(i / 2), 0.0, 0.0};
+        bd.rotation = q;
+        bd.linearVelocity = (m3Vec3){-15.0f - 0.3f * (float)(i / 2), 1.0f, 2.0f};
+        bd.angularVelocity = m3RotateVec3(q, (m3Vec3){12.0f, 12.0f, 0.0f});
+        m3BodyId rod = NewBody(world, &bd);
+        const m3Capsule shape = {{0.0f, -0.5f, 0.0f}, {0.0f, 0.5f, 0.0f}, radius};
+        NewCapsuleShape(world, rod, &sd, &shape);
+        m3Vec3 v = bd.linearVelocity;
+        // Its turning is a hundredth of this, which the check leaves room for.
+        double first = 0.5 * (double)m3Body_GetMass(world, rod) * (double)m3Dot3(v, v);
+        if (i % 4 >= 2)
+        {
+            bd.position = (m3Pos3){bd.position.x - 0.25, 0.3, 0.1};
+            bd.linearVelocity = (m3Vec3){-10.0f, 0.0f, 0.0f};
+            bd.angularVelocity = (m3Vec3){0.0f, 0.0f, 0.0f};
+            m3BodyId ball = NewBody(world, &bd);
+            sd.density = 100.0f;
+            const m3Sphere round = {{0.0f, 0.0f, 0.0f}, 0.05f};
+            NewSphereShape(world, ball, &sd, &round);
+            first += 50.0 * (double)m3Body_GetMass(world, ball);
+        }
+        float most = 0.0f;
+        for (int32_t step = 0; step < 40; ++step)
+        {
+            (void)m3World_Step(world, 1.0f / 60.0f, 4);
+            most = fmaxf(most, m3Length3(m3Body_GetAngularVelocity(world, rod)));
+        }
+        v = m3Body_GetLinearVelocity(world, rod);
+        m3Mat3 inertia = m3Body_GetCentralInertia(world, rod);
+        m3Vec3 w = m3Body_GetLocalVector(world, rod, m3Body_GetAngularVelocity(world, rod));
+        double last = 0.5 * (double)m3Body_GetMass(world, rod) * (double)m3Dot3(v, v) +
+                      0.5 * (double)m3Dot3(w, m3MulMV3(inertia, w));
+        CHECK(last < 1.1 * first, "a rod gains nothing from a wall");
+        CHECK(most < 1.0e4f, "and is not set spinning");
+        m3DestroyWorld(world);
+    }
+}
+
 // A symmetric top keeps its energy and precesses at the rate
 // Euler's equations give. A 2 m stick of radius 0.05 m spins at 10 rad/s,
 // 45 degrees off its axis, for 10 s at four substeps, once along each body
@@ -1635,6 +1763,9 @@ int main(void)
     TestSphereRestsOnCapsule();
     TestGyroscopicTumble();
     TestGyroscopicHoldsEnergy();
+    TestIceKeepsTheTurnAboutTheVertical();
+    TestAWireKeepsItsSpinInBounds();
+    TestARodGainsNothingFromAWall();
     TestSymmetricTopKeepsEnergy();
     TestDeepSphereRecovers();
     TestDeepCapsuleRecovers();
