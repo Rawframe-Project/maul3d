@@ -22,6 +22,7 @@
 
 #include "contact_kernel.h"
 
+#include "contact_mass.h"
 #include "fpenv.h"
 #include "lanes.h"
 #include "simd.h"
@@ -507,30 +508,6 @@ static void FrictionRows(Pair* p, m3ContactBlock* b, Budget budget)
     Push(p, delta, originA, originB, AllLanes());
 }
 
-void m3RunContactBlock(m3World* world, const m3ContactPlan* plan, m3ContactBlock* block,
-                       m3ContactStage stage)
-{
-    Pair p = GatherPair(world, block);
-    if (stage == m3_contactWarmStart)
-    {
-        WarmStart(&p, block);
-    }
-    else
-    {
-        Budget budget = NormalRows(world, plan, &p, block, stage == m3_contactSolve);
-        if (stage == m3_contactRelax)
-        {
-            TwistRow(&p, block, budget);
-            if (block->rolls)
-            {
-                RollingRow(&p, block, budget);
-            }
-            FrictionRows(&p, block, budget);
-        }
-    }
-    ScatterPair(world, block, &p);
-}
-
 static float Mask(bool on)
 {
     uint32_t bits = on ? 0xFFFFFFFFu : 0u;
@@ -553,6 +530,65 @@ static void PutMat(float dst[9][M3_LANES], int32_t lane, const m3Mat3* m)
     PutV3((float (*)[M3_LANES])dst[6], lane, m->cz);
 }
 
+// What turns with the bodies: their inverse inertias and the masses of the rows.
+static void PutMasses(m3ContactBlock* block, int32_t lane, const m3ContactConstraint* c)
+{
+    PutMat(block->invIA, lane, &c->invIA);
+    PutMat(block->invIB, lane, &c->invIB);
+    block->frictionK11[lane] = c->frictionK11;
+    block->frictionK12[lane] = c->frictionK12;
+    block->frictionK22[lane] = c->frictionK22;
+    block->twistMass[lane] = c->twistMass;
+    block->pressMass[lane] = c->pressMass;
+    PutMat(block->rollingK, lane, &c->rollingK);
+    for (int32_t k = 0; k < c->pointCount; ++k)
+    {
+        block->points[k].normalMass[lane] = c->points[k].normalMass;
+    }
+}
+
+static M3_NOINLINE void TurnBlock(const m3World* world, const m3ContactPlan* plan,
+                                  m3ContactBlock* block)
+{
+    for (int32_t lane = 0; lane < block->lanes; ++lane)
+    {
+        m3ContactConstraint* c = &plan->constraints[block->constraint[lane]];
+        if (c->turns)
+        {
+            m3TurnContact(world, c);
+            PutMasses(block, lane, c);
+        }
+    }
+}
+
+void m3RunContactBlock(m3World* world, const m3ContactPlan* plan, m3ContactBlock* block,
+                       m3ContactStage stage)
+{
+    if (stage == m3_contactRelax && block->turns)
+    {
+        TurnBlock(world, plan, block);
+    }
+    Pair p = GatherPair(world, block);
+    if (stage == m3_contactWarmStart)
+    {
+        WarmStart(&p, block);
+    }
+    else
+    {
+        Budget budget = NormalRows(world, plan, &p, block, stage == m3_contactSolve);
+        if (stage == m3_contactRelax)
+        {
+            TwistRow(&p, block, budget);
+            if (block->rolls)
+            {
+                RollingRow(&p, block, budget);
+            }
+            FrictionRows(&p, block, budget);
+        }
+    }
+    ScatterPair(world, block, &p);
+}
+
 void m3PackContactLane(const m3World* world, m3ContactBlock* block, int32_t lane,
                        const m3ContactConstraint* c, int32_t index)
 {
@@ -566,33 +602,27 @@ void m3PackContactLane(const m3World* world, m3ContactBlock* block, int32_t lane
     PutV3(block->t2, lane, c->t2);
     PutV3(block->originA, lane, c->originA);
     PutV3(block->originB, lane, c->originB);
-    block->frictionK11[lane] = c->frictionK11;
-    block->frictionK12[lane] = c->frictionK12;
-    block->frictionK22[lane] = c->frictionK22;
     block->frictionImpulse1[lane] = c->frictionImpulse1;
     block->frictionImpulse2[lane] = c->frictionImpulse2;
     block->radiusA[lane] = c->radiusA;
     block->radiusB[lane] = c->radiusB;
     block->rounds = block->rounds || c->radiusA > 0.0f || c->radiusB > 0.0f;
-    block->twistMass[lane] = c->twistMass;
-    block->pressMass[lane] = c->pressMass;
     block->share[lane] = c->share;
-    block->lands = block->lands || c->pressMass > 0.0f;
+    block->lands = block->lands || c->lands;
+    block->turns = block->turns || c->turns;
+    PutMasses(block, lane, c);
     block->twistImpulse[lane] = c->twistImpulse;
     block->tangentVelocity1[lane] = c->tangentVelocity1;
     block->tangentVelocity2[lane] = c->tangentVelocity2;
     block->friction[lane] = c->friction;
     block->invMassA[lane] = c->invMassA;
     block->invMassB[lane] = c->invMassB;
-    PutMat(block->invIA, lane, &c->invIA);
-    PutMat(block->invIB, lane, &c->invIB);
     block->biasRate[lane] = c->softness.biasRate;
     block->massScale[lane] = c->softness.massScale;
     block->impulseScale[lane] = c->softness.impulseScale;
     block->rollingResistance[lane] = c->rollingResistance;
     block->rolls = block->rolls || c->rollingResistance > 0.0f;
     PutV3(block->rollingImpulse, lane, c->rollingImpulse);
-    PutMat(block->rollingK, lane, &c->rollingK);
     for (int32_t k = 0; k < M3_MANIFOLD_MAX_POINTS; ++k)
     {
         m3LanePoint* pt = &block->points[k];
@@ -602,7 +632,6 @@ void m3PackContactLane(const m3World* world, m3ContactBlock* block, int32_t lane
         PutV3(pt->rA, lane, has ? cp->rA : zero);
         PutV3(pt->rB, lane, has ? cp->rB : zero);
         pt->baseSeparation[lane] = has ? cp->baseSeparation : 0.0f;
-        pt->normalMass[lane] = has ? cp->normalMass : 0.0f;
         pt->leverArm[lane] = has ? cp->leverArm : 0.0f;
         pt->normalImpulse[lane] = has ? cp->normalImpulse : 0.0f;
         pt->totalNormalImpulse[lane] = has ? cp->totalNormalImpulse : 0.0f;

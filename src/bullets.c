@@ -17,6 +17,7 @@
 
 #include "continuous.h"
 #include "fast_bodies.h"
+#include "integrate.h"
 #include "manifold.h"
 
 // Whether a bullet goes along with a body that moves: that is no lighter as a contact
@@ -120,7 +121,9 @@ M3_NODISCARD static bool GoesAlong(const m3Sweeper* first, uint8_t* marks)
     int32_t body = first->body;
     m3Transform* xf = &world->bodies.transforms[body];
     const m3Transform own = *xf;
+    const m3Vec3 spin = world->bodies.angularVelocities[body];
     m3PutBack(first);
+    world->bodies.angularVelocities[body] = spin; // it goes on by another's way, not its own
     m3Vec3 arm = m3RotateVec3(xf->q, world->bodies.localCenters[body]);
     m3Sweeper leg = *first;
     leg.base = (m3Pos3){xf->p.x + (double)arm.x, xf->p.y + (double)arm.y, xf->p.z + (double)arm.z};

@@ -85,6 +85,9 @@ void LawChain(Law* law);
 void LawFloat(Law* law);
 void LawMotor(Law* law);
 void LawTurned(Law* law);
+void LawIce(Law* law);
+void LawStruck(Law* law);
+void LawHits(Law* law);
 
 // The law of tools/laws_heaps.c.
 void LawHeap(Law* law);

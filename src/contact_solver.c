@@ -18,6 +18,7 @@
 #include "contact_solver.h"
 
 #include "contact_kernel.h"
+#include "contact_mass.h"
 #include "further.h"
 #include "parallel.h"
 #include "solver_math.h"
@@ -291,6 +292,10 @@ static void FrictionRows(Pair* p, m3ContactConstraint* c, Budget budget)
 static void SolveConstraint(m3World* world, const m3ContactPlan* plan, m3ContactConstraint* c,
                             m3ContactStage stage)
 {
+    if (stage == m3_contactRelax && c->turns)
+    {
+        m3TurnContact(world, c);
+    }
     Pair p = LoadPair(world, c);
     if (stage == m3_contactWarmStart)
     {

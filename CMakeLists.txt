@@ -74,6 +74,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/bullets.c
     src/character.c
     src/contact_kernel.c
+    src/contact_mass.c
     src/contact_meet.c
     src/contact_prepare.c
     src/contact_ahead.c

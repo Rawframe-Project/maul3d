@@ -18,6 +18,9 @@ closed asks 180
 spin asks 270
 rest asks 120
 heap asks 4
+ice asks 60
+struck asks 35
+hits asks 35
 
 # Contacts are springs, and a light box gives way under a heavy one (#712). At 240
 # substeps a second and a hundred times its mass a box of 10 cm gives way by a
@@ -206,3 +209,13 @@ float 2.77 1.00 m, 0.9 of the water, at 240 Hz x 4, 0e+00 m out
 float 2.77 1.00 m, 0.9 of the water, at 60 Hz x 1, 0e+00 m out
 float 2.77 1.00 m, 0.9 of the water, at 60 Hz x 8, 0e+00 m out
 float 2.77 1.00 m, 0.9 of the water, at 60 Hz x 4, 1e+06 m out
+
+# Contacts hold on to where they touch as the step begins. A blade that the strike itself sets
+# tumbling goes on turning about that arm, and a part of it goes about the vertical.
+struck 3.37 a blade at 60 Hz x 1
+struck 4.11 a blade at 60 Hz x 2
+struck 1.1 a blade at 60 Hz x 4
+# For a rod that is 500 times as long as it is thick the same arm makes a turn about its axis.
+hits 14.6 a rod of 2 mm at 60 Hz x 1
+hits 20.1 a rod of 2 mm at 60 Hz x 8
+hits 43.2 a rod of 2 mm at 60 Hz x 16

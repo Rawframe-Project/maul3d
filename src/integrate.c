@@ -211,6 +211,44 @@ M3_NODISCARD static bool TurnsFreely(const m3World* world, int32_t i)
            m3FreeRotationApplies(world->bodies.principalMoments[i]);
 }
 
+// Twice the turning energy of a spin in the principal frame, over the largest moment.
+static float TurningEnergy(m3Vec3 scaled, m3Vec3 w)
+{
+    return scaled.x * w.x * w.x + scaled.y * w.y * w.y + scaled.z * w.z * w.z;
+}
+
+void m3TurnBodyTo(m3World* world, int32_t i, m3Quat q)
+{
+    m3Quat was = world->bodies.transforms[i].q;
+    world->bodies.transforms[i].q = q;
+    if (!TurnsFreely(world, i) || (was.x == q.x && was.y == q.y && was.z == q.z && was.w == q.w))
+    {
+        return;
+    }
+    // The momentum in the principal frame of the one pose, turned into the
+    // other's. Only the ratios of the moments count.
+    m3Vec3 moments = world->bodies.principalMoments[i];
+    m3Vec3 scaled = {1.0f, moments.y / moments.x, moments.z / moments.x};
+    m3Quat from = m3NormalizeQuat(m3MulQuat(was, world->bodies.principalFrames[i]));
+    m3Quat to = m3NormalizeQuat(m3MulQuat(q, world->bodies.principalFrames[i]));
+    m3Vec3 w = m3InvRotateVec3(from, world->bodies.angularVelocities[i]);
+    m3Vec3 momentum = {w.x, scaled.y * w.y, scaled.z * w.z};
+    momentum = m3InvRotateVec3(to, m3RotateVec3(from, momentum));
+    m3Vec3 next = {momentum.x, momentum.y / scaled.y, momentum.z / scaled.z};
+    // The pose lies between two poses of the body's way and not on it. The little that it is
+    // off by makes a spin out of nothing about a thin axis, where a true turn leaves what
+    // there was nearly as it was. Free turning keeps the energy, so the rest may not add any.
+    float had = TurningEnergy(scaled, w);
+    const float rounding = 1.0001f;
+    if (!(TurningEnergy(scaled, next) <= rounding * had))
+    {
+        next.z = w.z;
+        float has = TurningEnergy(scaled, next);
+        next = has > had ? m3MulSV3(sqrtf(had / has), next) : next;
+    }
+    world->bodies.angularVelocities[i] = m3CapSpeed(m3RotateVec3(to, next), M3_SPEED_LIMIT);
+}
+
 // Motion locks: locked components re-zero every substep, in the stored
 // velocity too, so contacts cannot bank motion on a frozen axis.
 static void HoldLocks(m3World* world, int32_t i)

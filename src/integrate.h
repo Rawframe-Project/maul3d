@@ -39,4 +39,9 @@ void m3IntegratePositions(m3World* world, const int32_t* movers, int32_t begin, 
 void m3NudgeBody(m3World* world, int32_t i, m3Vec3 way, m3Vec3 turn, m3Vec3* deltaPos,
                  m3Quat* deltaRot);
 
+// Turns a body to a pose of its way through the step, as where it is pulled back to
+// an impact. A body that turns freely has another spin at every pose of its way and
+// the same angular momentum, and so it has here.
+void m3TurnBodyTo(m3World* world, int32_t i, m3Quat q);
+
 #endif // MAUL3D_SRC_INTEGRATE_H
