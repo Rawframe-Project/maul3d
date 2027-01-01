@@ -276,6 +276,105 @@ static void TestACeilingHolds(void)
     m3DestroyWorld(world);
 }
 
+enum
+{
+    GROUNDS = 5
+};
+
+// A slope of 20 or of 40 degrees, tiles, a slope of tiles, or a floor with a wall: a mover at the
+// origin is `gap` off each of them. Returns where it stands.
+static m3Pos3 LayGround(m3World* world, int32_t kind, float gap)
+{
+    const float turns[GROUNDS] = {20.0f, 40.0f, 0.0f, 20.0f, 0.0f};
+    float turn = turns[kind] * M3_PI / 180.0f;
+    float c = cosf(turn);
+    float s = sinf(turn);
+    bool tiles = kind == 2 || kind == 3;
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.rotation = (m3Quat){0.0f, 0.0f, sinf(0.5f * turn), cosf(0.5f * turn)};
+    for (int32_t i = 0; i < (tiles ? 25 : 1); ++i)
+    {
+        int32_t row = i / 5;
+        float x = tiles ? 0.5f * (float)(i % 5 - 2) + 0.03f : 0.0f;
+        float z = tiles ? 0.5f * (float)(row - 2) + 0.02f : 0.0f;
+        float half = tiles ? 0.25f : 5.0f;
+        bd.position = (m3Pos3){(double)(x * c + 0.5f * s), (double)(x * s - 0.5f * c), (double)z};
+        NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){half, 0.5f, half});
+    }
+    if (kind == 4)
+    {
+        bd.rotation = (m3Quat){0.0f, 0.0f, 0.0f, 1.0f};
+        bd.position = (m3Pos3){(double)(-0.8f - gap), 2.0, 0.0};
+        NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){0.5f, 2.0f, 5.0f});
+    }
+    return (m3Pos3){0.0, (double)(0.4f + (0.3f + gap) / c), 0.0};
+}
+
+enum
+{
+    OWN_PLANES = 16
+};
+
+// The planes of a mover 1.4 m tall, without those of the body of its own that it may have: a
+// kinematic one, a dynamic one, or one that is a tick behind and not crouched as the mover is.
+static int32_t PlanesBesideItsOwn(int32_t ground, float gap, int32_t own, m3MoverPlane* planes)
+{
+    m3WorldDef wd = m3DefaultWorldDef();
+    m3World* world = NewWorld(&wd);
+    m3Pos3 at = LayGround(world, ground, gap);
+    m3BodyId self = m3_nullBodyId;
+    if (own > 0)
+    {
+        m3ShapeDef sd = m3DefaultShapeDef();
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.type = own == 2 ? m3_dynamicBody : m3_kinematicBody;
+        bd.position = at;
+        bd.position.x += own == 3 ? 0.08 : 0.0;
+        self = NewBody(world, &bd);
+        m3Capsule capsule = {{0.0f, -0.4f, 0.0f}, {0.0f, own == 3 ? 0.7f : 0.4f, 0.0f}, 0.3f};
+        NewCapsuleShape(world, self, &sd, &capsule);
+    }
+    int32_t count = m3World_CollideMover(world, at, 0.4f, 0.3f, 0.02f, planes, OWN_PLANES);
+    int32_t kept = 0;
+    for (int32_t i = 0; i < count && i < OWN_PLANES; ++i)
+    {
+        if (own == 0 || m3Shape_GetBody(world, planes[i].shapeId).index1 != self.index1)
+        {
+            planes[kept] = planes[i];
+            kept += 1;
+        }
+    }
+    CHECK(own == 0 || kept < count, "the mover's own body gives a plane as well");
+    m3DestroyWorld(world);
+    return kept;
+}
+
+// A game gives its character a body of its own, so that the world feels it, and leaves that out
+// of the planes. The character then stands on everything as one without a body does, to the bit:
+// its own body must not decide where the way out is.
+static void TestABodyOfItsOwn(void)
+{
+    const float gaps[4] = {0.004f, -0.0005f, -0.002f, -0.05f};
+    for (int32_t i = 0; i < GROUNDS * 4 * 3; ++i)
+    {
+        int32_t scene = i / 3;
+        int32_t ground = scene / 4;
+        m3MoverPlane alone[OWN_PLANES];
+        m3MoverPlane planes[OWN_PLANES];
+        int32_t want = PlanesBesideItsOwn(ground, gaps[scene % 4], 0, alone);
+        int32_t count = PlanesBesideItsOwn(ground, gaps[scene % 4], 1 + i % 3, planes);
+        bool same = want > 0 && count == want;
+        for (int32_t k = 0; k < want && same; ++k)
+        {
+            m3Vec3 off = m3Sub3(planes[k].normal, alone[k].normal);
+            same = planes[k].shapeId.index1 == alone[k].shapeId.index1 &&
+                   m3Dot3(off, off) == 0.0f && planes[k].separation == alone[k].separation;
+        }
+        CHECK(same, "a mover with a body of its own stands as one without");
+    }
+}
+
 // Two sides that push against each other and lean by a hair open far away.
 // The move stays near and is still out of the floor. A true wedge of 30 degrees,
 // whose sides open four times as far off as it overlaps them, is left.
@@ -345,6 +444,7 @@ int main(void)
     TestPlanesThatContradict();
     TestWayOutIntoAnother();
     TestPlanesFromEverySurface();
+    TestABodyOfItsOwn();
     m3WorldDef wd = m3DefaultWorldDef();
     wd.bodyCapacity = 8;
     wd.shapeCapacity = 8;

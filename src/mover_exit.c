@@ -18,6 +18,7 @@
 #include "manifold.h"
 #include "mover_plane.h"
 #include "mover_solve.h"
+#include "shape_bounds.h"
 #include "shape_state.h"
 
 #include <float.h>
@@ -106,6 +107,36 @@ static void NoteBody(m3MoverExit* out, int32_t body)
     out->bodies[i] = body;
 }
 
+// Whether a moving body is the mover's own: a game gives its character one, which goes where the
+// character goes, and leaves its plane out of the answer. Nothing says so, but it is about as
+// large as the mover and stands where it stands, maybe a tick behind or not crouched yet. It
+// must not lead the way. A floor or a lift is larger, and a door is thinner or further aside.
+M3_NODISCARD static bool IsItsOwn(const ExitSearch* s, int32_t body)
+{
+    const m3World* world = s->world;
+    double lo[3] = {DBL_MAX, DBL_MAX, DBL_MAX};
+    double hi[3] = {-DBL_MAX, -DBL_MAX, -DBL_MAX};
+    for (int32_t i = world->bodies.bodyShapeHead[body]; i != -1; i = world->shapes.shapeNext[i])
+    {
+        if (world->shapes.shapeType[i] == (uint8_t)m3_planeShape)
+        {
+            return false;
+        }
+        m3Aabb3d box = m3ShapeBounds(world, i);
+        for (int32_t k = 0; k < 3 && world->shapes.shapeSensor[i] == 0; ++k)
+        {
+            lo[k] = fmin(lo[k], box.lo[k]);
+            hi[k] = fmax(hi[k], box.hi[k]);
+        }
+    }
+    double radius = (double)s->at->radius;
+    double tall = 1.5 * (radius + (double)s->at->halfHeight);
+    m3Pos3 c = s->at->center;
+    return lo[0] >= c.x - 2.0 * radius && hi[0] <= c.x + 2.0 * radius && hi[0] - lo[0] >= radius &&
+           lo[2] >= c.z - 2.0 * radius && hi[2] <= c.z + 2.0 * radius && hi[2] - lo[2] >= radius &&
+           lo[1] >= c.y - tall && hi[1] <= c.y + tall;
+}
+
 // A moving body counts only where the mover's middle line is in it: one that presses from
 // outside is met by the plane it has.
 M3_NODISCARD static bool MeetAtPlace(int32_t shape, void* userContext)
@@ -119,10 +150,12 @@ M3_NODISCARD static bool MeetAtPlace(int32_t shape, void* userContext)
     bool holds = m3MoverIsHeldBy(s->world, shape, s->out);
     if (s->atStart && IsInside(s, shape, plane.separation))
     {
-        s->lost = true;
-        if (!holds)
+        int32_t body = s->world->shapes.shapeBody[shape];
+        bool leads = holds || !IsItsOwn(s, body);
+        s->lost = s->lost || leads;
+        if (leads && !holds)
         {
-            NoteBody(s->out, s->world->shapes.shapeBody[shape]);
+            NoteBody(s->out, body);
         }
     }
     if (holds && plane.separation < s->clear &&

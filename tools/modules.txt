@@ -78,7 +78,7 @@ misuse: world_internal
 motor_joint_params: fpenv joint joint_solver journal misuse world_internal
 moving: solver_math world_internal
 mover: fpenv misuse mover_exit mover_plane query shape_state world_internal
-mover_exit: distance fpenv manifold mover_plane mover_solve shape_state world_internal
+mover_exit: distance fpenv manifold mover_plane mover_solve shape_bounds shape_state world_internal
 mover_plane: distance manifold shape_state world_internal
 mover_solve: fpenv misuse world_internal
 narrowphase: distance further manifold shape_state world_internal

@@ -995,6 +995,13 @@ extern "C"
     /// A capsule with no way out looks for one in every call, which takes a
     /// hundred times as long as the call for one that stands on the ground.
     ///
+    /// The mover's own body counts as well, and its plane is among them: leave
+    /// it out by the plane's shapeId. It does not shape the way. Nothing says
+    /// which body that is, so a moving one that stands where the capsule does
+    /// and is about as large is taken for it. Anything else that the capsule
+    /// is in does shape the way, and leaving out its plane afterwards leaves
+    /// the others as they are, or missing where they are out of reach from there.
+    ///
     /// @param world       The world.
     /// @param center      The capsule's center.
     /// @param halfHeight  Half the distance between the cap centers.
