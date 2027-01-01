@@ -1,0 +1,25 @@
+# Counts of a request on its final code. Of a trial branch only.
+name: counts
+on:
+  push:
+    branches: [trial/counts]
+permissions: {}
+jobs:
+  count:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1 30 crossing resting belts balls borders cavities, 1 30 edges sliding pits buried lines, 1 30 landing, 1 30 steps,
+          1 15 rough, 16 30 rough, 1 15 deep, 16 30 deep, 1 8 long, 9 16 long, 17 23 long, 24 30 long]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          PART: ${{ matrix.part }}
+        run: bash trial/ground.sh $PART
