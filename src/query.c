@@ -16,6 +16,7 @@
 #include "further.h"
 #include "manifold.h"
 #include "misuse.h"
+#include "ray_seam.h"
 #include "raycast.h"
 #include "shape_state.h"
 #include "world_internal.h"
@@ -34,6 +35,9 @@ typedef struct m3RayAllContext
     m3Vec3 translation;
     m3HitList list;
     m3QueryFilter filter;
+    m3RaySeams seams;
+    int32_t stopCount; // the hulls that stop the ray at a seam, and where
+    m3CastResult stops[M3_RAY_PASSES];
 } m3RayAllContext;
 
 // The single-shape ray test lives in raycast.c; queries reuse it
@@ -73,6 +77,25 @@ void m3HitListAdd(m3HitList* list, const m3CastResult* hit)
     }
 }
 
+// Adds where the ray meets a shape: at a seam, or else where it meets the shape alone.
+static void RayAllAdd(m3RayAllContext* ctx, int32_t shape)
+{
+    for (int32_t k = 0; k < ctx->stopCount; ++k)
+    {
+        if (ctx->stops[k].shapeId.index1 == (uint32_t)shape + 1u)
+        {
+            m3HitListAdd(&ctx->list, &ctx->stops[k]);
+            return;
+        }
+    }
+    m3CastResult hit =
+        m3RayTestOneShape(ctx->world, shape, ctx->origin, ctx->translation, &ctx->seams);
+    if (hit.hit)
+    {
+        m3HitListAdd(&ctx->list, &hit);
+    }
+}
+
 // Every hit counts, so the sweep always goes to the end of the ray.
 static float RayAllCallback(int32_t shape, void* userContext)
 {
@@ -86,12 +109,30 @@ static float RayAllCallback(int32_t shape, void* userContext)
     {
         return 1.0f; // filtered out
     }
-    m3CastResult hit = m3RayTestOneShape(ctx->world, shape, ctx->origin, ctx->translation);
-    if (hit.hit)
-    {
-        m3HitListAdd(&ctx->list, &hit);
-    }
+    RayAllAdd(ctx, shape);
     return 1.0f;
+}
+
+static void RayAllGather(m3RayAllContext* ctx)
+{
+    const m3World* world = ctx->world;
+    ctx->list.count = 0;
+    ctx->list.total = 0;
+    ctx->seams.count = 0;
+    const double from[3] = {ctx->origin.x, ctx->origin.y, ctx->origin.z};
+    const double delta[3] = {(double)ctx->translation.x, (double)ctx->translation.y,
+                             (double)ctx->translation.z};
+    m3TreeSweep(&world->broadphase.tree, from, delta, m3SweepPad(delta, 0.0), 1.0f, RayAllCallback,
+                ctx);
+    for (int32_t k = 0; k < world->shapes.planeCount; ++k)
+    {
+        int32_t s = world->shapes.planeShapes[k];
+        if (m3FilterPass(ctx->filter.categoryBits, ctx->filter.maskBits,
+                         world->shapes.shapeCategory[s], world->shapes.shapeMask[s]))
+        {
+            RayAllAdd(ctx, s);
+        }
+    }
 }
 
 static M3_NOINLINE int32_t WorldCastRayAllWorker(const m3World* world, m3Pos3 origin,
@@ -106,23 +147,30 @@ static M3_NOINLINE int32_t WorldCastRayAllWorker(const m3World* world, m3Pos3 or
     {
         return m3RefuseList(world, hitsOut, capacity, sizeof(*hitsOut));
     }
-    m3RayAllContext ctx = {world, origin, translation, {hitsOut, capacity, 0, 0}, filter};
-    const double from[3] = {origin.x, origin.y, origin.z};
-    const double delta[3] = {(double)translation.x, (double)translation.y, (double)translation.z};
-    m3TreeSweep(&world->broadphase.tree, from, delta, m3SweepPad(delta, 0.0), 1.0f, RayAllCallback,
-                &ctx);
-    for (int32_t k = 0; k < world->shapes.planeCount; ++k)
+    m3RayAllContext ctx;
+    ctx.world = world;
+    ctx.origin = origin;
+    ctx.translation = translation;
+    ctx.list = (m3HitList){hitsOut, capacity, 0, 0};
+    ctx.filter = filter;
+    ctx.stopCount = 0;
+    RayAllGather(&ctx);
+    int32_t stops = 0;
+    for (int32_t k = 0; k < ctx.seams.count; ++k)
     {
-        int32_t s = world->shapes.planeShapes[k];
-        if (m3FilterPass(filter.categoryBits, filter.maskBits, world->shapes.shapeCategory[s],
-                         world->shapes.shapeMask[s]))
+        const m3HullPass* pass = &ctx.seams.passes[k];
+        float at;
+        if (m3SeamStops(&ctx.seams, k, translation, &at))
         {
-            m3CastResult hit = m3RayTestOneShape(world, s, origin, translation);
-            if (hit.hit)
-            {
-                m3HitListAdd(&ctx.list, &hit);
-            }
+            ctx.stops[stops++] =
+                m3CastResultAt(world, pass->shape, origin, translation, at, pass->normal);
         }
+    }
+    if (stops > 0)
+    {
+        // Rare. It finds no fewer hits than before, so it writes over all of them.
+        ctx.stopCount = stops;
+        RayAllGather(&ctx);
     }
     return ctx.list.total;
 }

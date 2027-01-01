@@ -2135,6 +2135,169 @@ static void TestASharpCastFromFarAwayHasANormal(void)
     m3DestroyWorld(world);
 }
 
+static uint32_t s_tileSeed = 7u;
+
+static float TileRandom(float most)
+{
+    s_tileSeed = s_tileSeed * 1664525u + 1013904223u;
+    return most * ((float)(s_tileSeed >> 8) / 8388608.0f - 1.0f);
+}
+
+// Nine boxes side by side on a tilted or a turned floor, each long and thin and turned by a
+// quarter or a half of its own, so that each rounds a ray in another way.
+static m3World* NewPlanks(m3Quat turn, float length)
+{
+    static const m3Quat own[3] = {
+        {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.0f, 1.0f}};
+    const m3Vec3 halves[3] = {
+        {0.5f, 0.5f, 0.5f * length}, {0.5f * length, 0.5f, 0.5f}, {0.5f, 0.5f * length, 0.5f}};
+    m3WorldDef worldDef = m3DefaultWorldDef();
+    m3World* world = NewWorld(&worldDef);
+    for (int32_t i = 0; i < 9; ++i)
+    {
+        int32_t row = i / 3;
+        m3Vec3 at = {(float)(i % 3 - 1), -0.5f, length * (float)(row - 1)};
+        at = m3RotateVec3(turn, at);
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.position = (m3Pos3){(double)at.x, (double)at.y, (double)at.z};
+        bd.rotation = m3NormalizeQuat(m3MulQuat(turn, m3NormalizeQuat(own[i % 3])));
+        m3ShapeDef def = m3DefaultShapeDef();
+        NewBoxShape(world, NewBody(world, &bd), &def, halves[i % 3]);
+    }
+    return world;
+}
+
+// A ray in the plane where two boxes meet hits the floor they make. Each box rounds the ray
+// into its own frame, and both saw it pass outside: one such ray in ten fell through.
+static void TestNoRayFallsBetweenTwoBoxes(void)
+{
+    m3QueryFilter all = m3DefaultQueryFilter();
+    int32_t fell = 0;
+    int32_t unlike = 0;
+    int32_t stopped = 0;
+    for (int32_t level = 0; level < 60; ++level)
+    {
+        m3Quat turn = {0.0f, level % 2 == 0 ? 1.0f : TileRandom(1.0f), 0.0f, 1.0f};
+        turn.x = level % 3 == 0 ? TileRandom(0.3f) : 0.0f;
+        turn = m3NormalizeQuat(turn);
+        float length = level % 5 < 2 ? 1.0f : 100.0f;
+        m3World* world = NewPlanks(turn, length);
+        for (int32_t i = 0; i < 40; ++i)
+        {
+            float x = i % 4 < 2 ? 0.5f : -0.5f;
+            float z = i % 8 == 0 ? 0.5f * length : TileRandom(1.4f * length);
+            m3Vec3 at = m3RotateVec3(turn, (m3Vec3){x, 0.0f, z});
+            m3Vec3 up = m3RotateVec3(turn, (m3Vec3){0.0f, 3.0f, TileRandom(2.0f * length)});
+            m3Pos3 from = {(double)at.x + (double)up.x, (double)at.y + (double)up.y,
+                           (double)at.z + (double)up.z};
+            m3CastHit hit;
+            bool met = m3World_CastRayClosest(world, from, m3MulSV3(-2.0f, up), all, &hit);
+            fell += !met || hit.fraction > 0.501f ? 1 : 0;
+            m3CastHit first;
+            int32_t count = m3World_CastRayAll(world, from, m3MulSV3(-2.0f, up), all, &first, 1);
+            unlike += count < 1 || first.fraction != hit.fraction ? 1 : 0;
+            // And back from there, a hair above: the point itself may lie below the top.
+            m3Vec3 lift = m3RotateVec3(turn, (m3Vec3){0.0f, 1.0e-6f, 0.0f});
+            m3Pos3 above = {hit.point.x + (double)lift.x, hit.point.y + (double)lift.y,
+                            hit.point.z + (double)lift.z};
+            m3CastHit back;
+            stopped +=
+                length < 2.0f && m3World_CastRayClosest(world, above, up, all, &back) ? 1 : 0;
+        }
+        m3DestroyWorld(world);
+    }
+    // The same picture turned by a quarter: a ray a hair above the floor passes the side of
+    // the next box as closely, and nothing closes its other side. Every second one runs along
+    // a seam, where it is a hair beside two boxes as well.
+    for (int32_t level = 0; level < 20; ++level)
+    {
+        m3Quat turn = {0.0f, level < 10 ? 0.0f : TileRandom(1.0f), 0.0f, 1.0f};
+        turn = m3NormalizeQuat(turn);
+        m3World* world = NewPlanks(turn, 1.0f);
+        for (int32_t i = 0; i < 40; ++i)
+        {
+            bool along = i % 2 != 0;
+            m3Vec3 from = {along ? 0.5f : TileRandom(1.4f), 0.0f, TileRandom(1.4f)};
+            m3Vec3 way = {along ? 0.0f : TileRandom(5.0f), 0.0f, TileRandom(5.0f)};
+            from = m3RotateVec3(turn, from);
+            double above = 4.0e-7 * (1 + i % 5);
+            m3CastHit hit;
+            stopped +=
+                m3World_CastRayClosest(world, (m3Pos3){(double)from.x, above, (double)from.z},
+                                       m3RotateVec3(turn, way), all, &hit)
+                    ? 1
+                    : 0;
+        }
+        m3DestroyWorld(world);
+    }
+    CHECK(fell == 0, "no ray falls between two boxes");
+    CHECK(unlike == 0, "and the list of its hits begins with the nearest one");
+    CHECK(stopped == 0, "a ray back from there, or a hair above the floor, is free");
+}
+
+// Down a wall, from where another ray met it, to the boxes at its foot.
+static void TestARayDownAWallMeetsTheFloor(void)
+{
+    m3QueryFilter all = m3DefaultQueryFilter();
+    int32_t fell = 0;
+    for (int32_t level = 0; level < 30; ++level)
+    {
+        m3Quat turn = m3NormalizeQuat((m3Quat){0.0f, TileRandom(1.0f), 0.0f, 1.0f});
+        m3World* world = NewPlanks(turn, 1.0f);
+        m3Vec3 middle = m3RotateVec3(turn, (m3Vec3){0.75f, 1.0f, 0.0f});
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.position = (m3Pos3){(double)middle.x, (double)middle.y, (double)middle.z};
+        bd.rotation = turn;
+        m3ShapeDef def = m3DefaultShapeDef();
+        NewBoxShape(world, NewBody(world, &bd), &def, (m3Vec3){0.25f, 1.0f, 1.5f});
+        for (int32_t i = 0; i < 40; ++i)
+        {
+            m3Vec3 from = {0.0f, 1.0f + TileRandom(0.9f), TileRandom(1.4f)};
+            m3Vec3 o = m3RotateVec3(turn, from);
+            m3CastHit wall;
+            bool met =
+                m3World_CastRayClosest(world, (m3Pos3){(double)o.x, (double)o.y, (double)o.z},
+                                       m3RotateVec3(turn, (m3Vec3){2.0f, 0.0f, 0.0f}), all, &wall);
+            m3CastHit foot;
+            met = met && m3World_CastRayClosest(world, wall.point, (m3Vec3){0.0f, -2.0f, 0.0f}, all,
+                                                &foot);
+            fell += !met || fabs(foot.point.y) > 1.0e-5 ? 1 : 0;
+        }
+        m3DestroyWorld(world);
+    }
+    CHECK(fell == 0, "no ray falls between a wall and the floor");
+}
+
+// Two rows of two boxes, with less than rounding between the left ones and the right ones. A
+// ray down between two boxes is stopped, but not between a box and a sensor. One that runs along
+// the gap, a hair above all, is outside of each box by its side and by its top, and free.
+static void TestWhatClosesASeam(void)
+{
+    for (int32_t sensor = 0; sensor < 2; ++sensor)
+    {
+        m3WorldDef worldDef = m3DefaultWorldDef();
+        m3World* world = NewWorld(&worldDef);
+        for (int32_t i = 0; i < 4; ++i)
+        {
+            bool right = i % 2 != 0;
+            m3ShapeDef def = m3DefaultShapeDef();
+            def.isSensor = sensor != 0 && !right;
+            m3BodyDef bd = m3DefaultBodyDef();
+            bd.position = (m3Pos3){right ? 1.0 + 4.0e-7 : -1.0, 0.0, i < 2 ? 0.0 : 2.0};
+            NewBoxShape(world, NewBody(world, &bd), &def, (m3Vec3){1.0f, 1.0f, 1.0f});
+        }
+        m3QueryFilter all = m3DefaultQueryFilter();
+        m3CastHit hit;
+        bool met = m3World_CastRayClosest(world, (m3Pos3){2.0e-7, 3.0, 0.1},
+                                          (m3Vec3){0.0f, -6.0f, 0.0f}, all, &hit);
+        CHECK(met == (sensor == 0), "two boxes close a seam, a box and a sensor do not");
+        met = m3World_CastRayClosest(world, (m3Pos3){2.0e-7, 1.0 + 2.0e-7, -0.5},
+                                     (m3Vec3){0.0f, 0.0f, 6.0f}, all, &hit);
+        CHECK(!met, "a ray along a seam, a hair above it, is free");
+        m3DestroyWorld(world);
+    }
+}
+
 int main(void)
 {
     TestASharpCastFromFarAwayHasANormal();
@@ -2169,6 +2332,9 @@ int main(void)
     TestHitsNameTheElement();
     TestOtherShapesNameNone();
     TestCastsAtAWideFloor();
+    TestNoRayFallsBetweenTwoBoxes();
+    TestARayDownAWallMeetsTheFloor();
+    TestWhatClosesASeam();
     if (s_failures == 0)
     {
         printf("test_queries: all checks passed\n");

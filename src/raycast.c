@@ -11,9 +11,8 @@
 // from the list of planes.
 // Front faces only, everywhere: winding is a contract.
 //
-// Altered from Box3D's sphere.c and hull.c.
-// Theirs: the steps against a sphere, by the closest approach, and against a hull, face by
-// face.
+// Altered from Box3D's sphere.c.
+// Theirs: the steps against a sphere, by the closest approach.
 // Ours: capsules, voxels, triangles and height fields, rays that are long or start far
 // away, and front faces only.
 // Their license is in LICENSES/MIT-box3d.txt.
@@ -22,20 +21,13 @@
 
 #include "fpenv.h"
 #include "misuse.h"
+#include "ray_hull.h"
+#include "ray_seam.h"
 #include "shape_state.h"
 #include "world_internal.h"
 
 #include <float.h>
 #include <string.h>
-
-typedef struct m3RayLocalHit
-{
-    float fraction; // along the full translation
-    m3Vec3 normal;  // body frame
-    int hit;
-    int32_t material; // a mesh triangle's material group, else 0
-    int32_t element;  // the mesh triangle or height field cell, else -1
-} m3RayLocalHit;
 
 // A circle about a center, in a plane that holds the ray, met in the
 // ray's own terms: the ray's unit direction u, the distance along it to
@@ -156,77 +148,6 @@ static m3RayLocalHit RayCapsule(m3Vec3 o, m3Vec3 d, m3Vec3 p1, m3Vec3 p2, float 
     return best;
 }
 
-// Convex hull: clip the ray against every face plane (enter on
-// front-facing planes, exit on back-facing); classic slab logic. A ray
-// that begins inside enters by the face it is least far behind, when that
-// is within the margin.
-static m3RayLocalHit RayHull(m3Vec3 o, m3Vec3 d, const m3HullData* hull, float margin)
-{
-    float nearest = margin > 0.0f ? margin : -1.0f;
-    m3RayLocalHit out = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, -1};
-    float tEnter = 0.0f;
-    float tExit = 1.0f;
-    m3Vec3 enterNormal = {0.0f, 0.0f, 0.0f};
-    int haveEnter = 0;
-    for (int32_t f = 0; f < hull->faceCount; ++f)
-    {
-        m3Vec3 n = hull->faceNormals[f];
-        float dist = m3Dot3(n, o) - hull->faceOffsets[f];
-        float denom = m3Dot3(n, d);
-        if (denom == 0.0f)
-        {
-            if (dist > 0.0f)
-            {
-                return out; // parallel and outside this face: miss
-            }
-            continue;
-        }
-        float t = -dist / denom;
-        if (denom < 0.0f)
-        {
-            if (!haveEnter && dist <= 0.0f && -dist <= nearest)
-            {
-                nearest = -dist;
-                enterNormal = n;
-            }
-            // Entering through this plane.
-            if (t > tEnter)
-            {
-                tEnter = t;
-                enterNormal = n;
-                haveEnter = 1;
-            }
-        }
-        else
-        {
-            // Exiting through this plane.
-            tExit = m3MinF(tExit, t);
-        }
-        if (tEnter > tExit)
-        {
-            return out;
-        }
-    }
-    if (!haveEnter && !(nearest >= 0.0f && m3Dot3(enterNormal, enterNormal) > 0.0f))
-    {
-        return out; // started inside: no front-face hit
-    }
-    out.fraction = tEnter;
-    out.normal = enterNormal;
-    out.hit = 1;
-    return out;
-}
-
-// How far rounding can move a point of a ray in a shape's frame, in
-// meters: the origin rounds into the frame, and a vertex into the plane a
-// TriangleRay sees, each by a few units in the last place of the sizes in
-// play. extent is the largest coordinate of the surface.
-static float RaySlack(m3Vec3 o, float extent)
-{
-    float size = extent + m3MaxF(m3AbsF(o.x), m3MaxF(m3AbsF(o.y), m3AbsF(o.z)));
-    return 4.0f * FLT_EPSILON * size;
-}
-
 // A coordinate on the border of a grid, 0 or end, moved outward by the
 // slack. A neighbor's frame rounds the same ray another way, and without
 // this a ray could pass between the two. Callers hold the slack to a
@@ -320,7 +241,7 @@ static m3RayLocalHit RayVoxel(m3Vec3 o, m3Vec3 d, const m3VoxelSurface* surface,
 {
     m3RayLocalHit best = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, -1};
     float size = (float)M3_VOXEL_DIM * cellSize;
-    float slack = RaySlack(o, size);
+    float slack = m3RaySlack(o, size);
     m3SurfacePath path = {o, m3Add3(o, d), 2.0f * slack + margin, 1.0f};
     slack = m3MinF(slack, 0.25f * cellSize);
     m3MeshBvhHits gather;
@@ -534,7 +455,7 @@ static m3RayLocalHit RayMesh(m3Vec3 o, m3Vec3 d, const m3MeshData* mesh, const m
     TriangleRay ray = MakeTriangleRay(o, d, margin);
     // The whole mesh sets only how wide the gather looks, no less than any
     // triangle reaches; each triangle answers by its own size.
-    float slack = RaySlack(o, BoxExtent(bvh->rootLo, bvh->rootHi));
+    float slack = m3RaySlack(o, BoxExtent(bvh->rootLo, bvh->rootHi));
     m3SurfacePath path = {o, m3Add3(o, d), 4.0f * slack + margin, 1.0f};
     m3MeshBvhHits gather;
     m3MeshBvhGatherPath(bvh, &path, &gather);
@@ -589,7 +510,7 @@ static m3RayLocalHit RayHeightField(m3Vec3 o, m3Vec3 d, const m3HeightFieldData*
     m3Vec3 lo = {0.0f, hf->minHeight, 0.0f};
     m3Vec3 hi = {(float)(hf->nx - 1) * hf->cellSize, hf->maxHeight,
                  (float)(hf->nz - 1) * hf->cellSize};
-    float slack = RaySlack(o, BoxExtent(lo, hi));
+    float slack = m3RaySlack(o, BoxExtent(lo, hi));
     FieldRay field = {.ray = MakeTriangleRay(o, d, margin), .hf = hf};
     field.path = (m3SurfacePath){o, m3Add3(o, d), 2.0f * slack + margin, 1.0f};
     field.slack = m3MinF(slack, 0.25f * hf->cellSize);
@@ -626,22 +547,37 @@ typedef struct m3RayCastContext
     bool pastSensors;     // a character's or a wheel's ray: sensors do not stop it
     float margin;         // how far behind a face the ray may begin: 0 for a cast
     m3QueryFilter filter; // The query behaves like a shape
+    m3RaySeams* seams;    // NULL: what it passes by a hair is not asked for
 } m3RayCastContext;
 
 // Keeps a shape's hit as the cast's best.
 static void KeepRay(m3RayCastContext* ctx, int32_t shape, const m3Transform* xf,
                     const m3RayLocalHit* local)
 {
-    ctx->best.hit = true;
-    ctx->best.fraction = local->fraction;
-    ctx->best.normal = m3RotateVec3(xf->q, local->normal);
-    ctx->best.point.x = ctx->origin.x + (double)(local->fraction * ctx->translation.x);
-    ctx->best.point.y = ctx->origin.y + (double)(local->fraction * ctx->translation.y);
-    ctx->best.point.z = ctx->origin.z + (double)(local->fraction * ctx->translation.z);
-    ctx->best.shapeId = (m3ShapeId){shape + 1, ctx->world->shapes.shapePool.generations[shape]};
+    ctx->best = m3CastResultAt(ctx->world, shape, ctx->origin, ctx->translation, local->fraction,
+                               m3RotateVec3(xf->q, local->normal));
     ctx->best.material = local->material;
     ctx->best.element = local->element;
     ctx->bestShape = shape;
+}
+
+// A hull, and what the ray passes of it by a hair.
+static m3RayLocalHit RayHullShape(m3RayCastContext* ctx, int32_t shape, m3Quat turn, m3Vec3 o,
+                                  m3Vec3 d, float margin)
+{
+    m3HullPass pass;
+    pass.shape = -1;
+    m3RayLocalHit hit =
+        m3RayHull(o, d, m3ShapeHull(ctx->world, shape), margin, ctx->seams != NULL ? &pass : NULL);
+    if (pass.shape >= 0)
+    {
+        pass.shape = shape;
+        pass.sensor = ctx->world->shapes.shapeSensor[shape] != 0;
+        pass.normal = m3RotateVec3(turn, pass.normal);
+        pass.side = m3RotateVec3(turn, pass.side);
+        m3NotePass(ctx->seams, &pass);
+    }
+    return hit;
 }
 
 static void RayTestShape(m3RayCastContext* ctx, int32_t shape)
@@ -675,7 +611,7 @@ static void RayTestShape(m3RayCastContext* ctx, int32_t shape)
     m3Vec3 d = m3InvRotateVec3(xf->q, ctx->translation);
 
     // A margin takes the rounding of the origin into the frame with it.
-    float margin = ctx->margin > 0.0f ? ctx->margin + RaySlack(o, 0.0f) : 0.0f;
+    float margin = ctx->margin > 0.0f ? ctx->margin + m3RaySlack(o, 0.0f) : 0.0f;
     m3RayLocalHit local = {0.0f, {0.0f, 0.0f, 0.0f}, 0, 0, -1};
     uint8_t type = world->shapes.shapeType[shape];
     if (type == (uint8_t)m3_sphereShape)
@@ -689,7 +625,7 @@ static void RayTestShape(m3RayCastContext* ctx, int32_t shape)
     }
     else if (type == (uint8_t)m3_hullShape)
     {
-        local = RayHull(o, d, m3ShapeHull(world, shape), margin);
+        local = RayHullShape(ctx, shape, xf->q, o, d, margin);
     }
     else if (type == (uint8_t)m3_meshShape)
     {
@@ -724,16 +660,24 @@ static void RayTestShape(m3RayCastContext* ctx, int32_t shape)
     KeepRay(ctx, shape, xf, &local);
 }
 
-// The single-shape test as an internal hook (the multi-hit query in
-// query.c walks candidates itself and reuses this).
-m3CastResult m3RayTestOneShape(const m3World* world, int32_t shape, m3Pos3 origin,
-                               m3Vec3 translation)
+m3CastResult m3CastResultAt(const m3World* world, int32_t shape, m3Pos3 origin, m3Vec3 translation,
+                            float fraction, m3Vec3 normal)
 {
-    return m3PathMeetsShape(world, shape, origin, translation, 0.0f);
+    m3CastResult result;
+    memset(&result, 0, sizeof(result));
+    result.shapeId = (m3ShapeId){shape + 1, world->shapes.shapePool.generations[shape]};
+    result.point.x = origin.x + (double)(fraction * translation.x);
+    result.point.y = origin.y + (double)(fraction * translation.y);
+    result.point.z = origin.z + (double)(fraction * translation.z);
+    result.normal = normal;
+    result.fraction = fraction;
+    result.element = -1;
+    result.hit = true;
+    return result;
 }
 
-m3CastResult m3PathMeetsShape(const m3World* world, int32_t shape, m3Pos3 origin,
-                              m3Vec3 translation, float margin)
+static m3CastResult RayOneShape(const m3World* world, int32_t shape, m3Pos3 origin,
+                                m3Vec3 translation, float margin, m3RaySeams* seams)
 {
     m3RayCastContext ctx;
     memset(&ctx, 0, sizeof(ctx));
@@ -745,8 +689,42 @@ m3CastResult m3PathMeetsShape(const m3World* world, int32_t shape, m3Pos3 origin
     ctx.origin = origin;
     ctx.translation = translation;
     ctx.bestShape = INT32_MAX;
+    ctx.seams = seams;
     RayTestShape(&ctx, shape);
     return ctx.best;
+}
+
+// The single-shape test as an internal hook (the multi-hit query in
+// query.c walks candidates itself and reuses this).
+m3CastResult m3RayTestOneShape(const m3World* world, int32_t shape, m3Pos3 origin,
+                               m3Vec3 translation, m3RaySeams* seams)
+{
+    return RayOneShape(world, shape, origin, translation, 0.0f, seams);
+}
+
+m3CastResult m3PathMeetsShape(const m3World* world, int32_t shape, m3Pos3 origin,
+                              m3Vec3 translation, float margin)
+{
+    return RayOneShape(world, shape, origin, translation, margin, NULL);
+}
+
+// The seams that come before the best hit. A leaf that the sweep has left out begins further on
+// than the best, so nothing it holds is missed here.
+static void KeepSeams(m3RayCastContext* ctx)
+{
+    for (int32_t k = 0; k < ctx->seams->count; ++k)
+    {
+        const m3HullPass* pass = &ctx->seams->passes[k];
+        float at;
+        if (m3SeamStops(ctx->seams, k, ctx->translation, &at) &&
+            (!ctx->best.hit || at < ctx->best.fraction ||
+             (at == ctx->best.fraction && pass->shape <= ctx->bestShape)))
+        {
+            ctx->best = m3CastResultAt(ctx->world, pass->shape, ctx->origin, ctx->translation, at,
+                                       pass->normal);
+            ctx->bestShape = pass->shape;
+        }
+    }
 }
 
 // Tells the sweep how far it still has to look.
@@ -782,6 +760,9 @@ static m3CastResult RayClosest(const m3World* world, m3Pos3 origin, m3Vec3 trans
     ctx.origin = origin;
     ctx.translation = translation;
     ctx.bestShape = INT32_MAX;
+    m3RaySeams seams;
+    seams.count = 0;
+    ctx.seams = &seams;
 
     // The leaves along the ray, nearest first, until one further on could only be hit
     // later; then the planes.
@@ -794,6 +775,7 @@ static m3CastResult RayClosest(const m3World* world, m3Pos3 origin, m3Vec3 trans
     {
         RayTestShape(&ctx, world->shapes.planeShapes[k]);
     }
+    KeepSeams(&ctx);
     return ctx.best;
 }
 

@@ -6,6 +6,7 @@
 #ifndef MAUL3D_SRC_RAYCAST_H
 #define MAUL3D_SRC_RAYCAST_H
 
+#include "ray_seam.h"
 #include "world_internal.h"
 
 // A cast's closest hit as the cast code passes it around: the public hit
@@ -42,9 +43,14 @@ M3_NODISCARD static inline bool m3TakeCastHit(m3CastResult result, m3CastHit* hi
 }
 
 // Monotonic milliseconds (core.c): the profile clock. Observer only.
-// Ray against one shape, in world space; used by the ray queries.
+// Ray against one shape, in world space; used by the ray queries. Hulls that it passes by no
+// more than rounding go to the seams.
 m3CastResult m3RayTestOneShape(const m3World* world, int32_t shape, m3Pos3 origin,
-                               m3Vec3 translation);
+                               m3Vec3 translation, m3RaySeams* seams);
+
+// A hit of a shape that is no mesh or height field.
+m3CastResult m3CastResultAt(const m3World* world, int32_t shape, m3Pos3 origin, m3Vec3 translation,
+                            float fraction, m3Vec3 normal);
 
 // The same for the path of a point that is in front of the shape, but for
 // rounding: one that begins behind a face by at most margin meters begins
