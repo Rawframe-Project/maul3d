@@ -7,6 +7,27 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.18.0](https://github.com/Rawframe-Project/maul3d/compare/v1.17.2...v1.18.0) (2027-01-01)
+
+
+### Added
+
+* **collision:** a full pair table keeps what touches ([#769](https://github.com/Rawframe-Project/maul3d/issues/769)) ([64c30e8](https://github.com/Rawframe-Project/maul3d/commit/64c30e8c573a0eac3412bb1e44064461e6758334))
+* **collision:** hold overlapping edges at more than one point ([#761](https://github.com/Rawframe-Project/maul3d/issues/761)) ([b0aad7e](https://github.com/Rawframe-Project/maul3d/commit/b0aad7e4a5862430998d7a64a5d1bce73ca83c62))
+* **solver:** an impulse meets a body's inertia as it has turned ([#767](https://github.com/Rawframe-Project/maul3d/issues/767)) ([d06cf42](https://github.com/Rawframe-Project/maul3d/commit/d06cf42581ec2bc0157294f24446d8fcb2e6b616))
+
+
+### Fixed
+
+* **character:** a mover inside shapes comes out where it is clear ([#765](https://github.com/Rawframe-Project/maul3d/issues/765)) ([e0251f8](https://github.com/Rawframe-Project/maul3d/commit/e0251f86ab8bca6111d1729877821882b2272e98))
+* **query:** a mover's array stays as it was behind its planes ([#770](https://github.com/Rawframe-Project/maul3d/issues/770)) ([a975f7a](https://github.com/Rawframe-Project/maul3d/commit/a975f7a99d28e732e042918711cc7882a8e6ac26))
+* **query:** no ray falls between two boxes side by side ([#771](https://github.com/Rawframe-Project/maul3d/issues/771)) ([a1ac3e2](https://github.com/Rawframe-Project/maul3d/commit/a1ac3e261c399f28934283d8901b221177becc58))
+
+
+### Changed
+
+* **query:** casts and characters do less for the same answer ([#762](https://github.com/Rawframe-Project/maul3d/issues/762)) ([71a8f14](https://github.com/Rawframe-Project/maul3d/commit/71a8f14acd437f144db512a36e5d626db10872dd))
+
 ## [1.17.2](https://github.com/Rawframe-Project/maul3d/compare/v1.17.1...v1.17.2) (2026-12-31)
 
 Joints and stacks hold still when a world takes fewer than 240 substeps a second: at 30 Hz with
