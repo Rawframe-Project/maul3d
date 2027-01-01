@@ -292,15 +292,29 @@ static int32_t Rebalance(m3Tree* tree, int32_t node)
     }
 }
 
-// Refits boxes and heights from node up to the root, rebalancing on the
-// way.
-static void RepairUpward(m3Tree* tree, int32_t node)
+// What a node's parent takes from it.
+M3_NODISCARD static bool LooksAlike(const m3TreeNode* a, const m3TreeNode* b)
 {
-    while (node != M3_TREE_NULL)
+    return a->lo[0] == b->lo[0] && a->lo[1] == b->lo[1] && a->lo[2] == b->lo[2] &&
+           a->hi[0] == b->hi[0] && a->hi[1] == b->hi[1] && a->hi[2] == b->hi[2] &&
+           a->height == b->height && a->mask == b->mask;
+}
+
+// Refits boxes and heights from node upward, rebalancing on the way, until
+// a parent finds what it had: then nothing above can change. before is the
+// node that stood in node's place.
+static void RepairUpward(m3Tree* tree, int32_t node, m3TreeNode before)
+{
+    for (;;)
     {
         Refit(tree->nodes, node);
-        node = Rebalance(tree, node);
-        node = tree->nodes[node].parent;
+        int32_t top = Rebalance(tree, node);
+        node = tree->nodes[top].parent;
+        if (node == M3_TREE_NULL || LooksAlike(tree->nodes + top, &before))
+        {
+            return;
+        }
+        before = tree->nodes[node];
     }
 }
 
@@ -322,9 +336,10 @@ static int32_t PickSibling(const m3Tree* tree, const double lo[3], const double 
     int32_t best = node;
     double bestCost = UnionArea(nodes + node, lo, hi);
     double inherited = 0.0;
+    double growth = bestCost - NodeArea(nodes + node);
     while (nodes[node].height > 0)
     {
-        inherited += UnionArea(nodes + node, lo, hi) - NodeArea(nodes + node);
+        inherited += growth;
         if (inherited + boxArea >= bestCost)
         {
             break;
@@ -337,6 +352,7 @@ static int32_t PickSibling(const m3Tree* tree, const double lo[3], const double 
         double growB = areaB - NodeArea(nodes + b);
         bool takeB = growB < growA || (growB == growA && areaB < areaA);
         node = takeB ? b : a;
+        growth = takeB ? growB : growA;
         double cost = inherited + (takeB ? areaB : areaA);
         if (cost < bestCost)
         {
@@ -358,12 +374,13 @@ static void Attach(m3Tree* tree, int32_t leaf, int32_t junction)
         return;
     }
     int32_t sibling = PickSibling(tree, nodes[leaf].lo, nodes[leaf].hi);
+    const m3TreeNode before = nodes[sibling];
     Relink(tree, nodes[sibling].parent, sibling, junction);
     nodes[junction].child1 = sibling;
     nodes[junction].child2 = leaf;
     nodes[sibling].parent = junction;
     nodes[leaf].parent = junction;
-    RepairUpward(tree, junction);
+    RepairUpward(tree, junction, before);
 }
 
 // Takes leaf out of the tree and returns its old parent node, which is
@@ -381,7 +398,10 @@ static int32_t Detach(m3Tree* tree, int32_t leaf)
     int32_t sibling = nodes[parent].child1 == leaf ? nodes[parent].child2 : nodes[parent].child1;
     int32_t grandParent = nodes[parent].parent;
     Relink(tree, grandParent, parent, sibling);
-    RepairUpward(tree, grandParent);
+    if (grandParent != M3_TREE_NULL)
+    {
+        RepairUpward(tree, grandParent, nodes[grandParent]);
+    }
     return parent;
 }
 
@@ -515,13 +535,16 @@ typedef struct SweepPath
     double lowest[3]; // the box around the whole path, with the pad
     double highest[3];
     bool down[3]; // it enters by the high face
+    bool brief;   // it is shorter than the pad is wide
 } SweepPath;
 
 static SweepPath MakeSweepPath(const double origin[3], const double delta[3], double pad)
 {
     SweepPath path;
+    double length = 0.0;
     for (int32_t k = 0; k < 3; ++k)
     {
+        length += delta[k] < 0.0 ? -delta[k] : delta[k];
         double below = origin[k] - pad;
         double above = origin[k] + pad;
         bool still = delta[k] == 0.0;
@@ -534,6 +557,7 @@ static SweepPath MakeSweepPath(const double origin[3], const double delta[3], do
         path.enterFrom[k] = still ? DBL_MAX : path.down[k] ? below : above;
         path.leaveFrom[k] = still ? -DBL_MAX : path.down[k] ? above : below;
     }
+    path.brief = length < pad;
     return path;
 }
 
@@ -548,6 +572,10 @@ static inline double SweepEntry(const m3TreeNode* node, const SweepPath* path, d
     if (outside)
     {
         return limit + 1.0;
+    }
+    if (path->brief)
+    {
+        return 0.0; // where it enters hardly tells one node from another
     }
     double enter = 0.0;
     double leave = limit;

@@ -113,6 +113,28 @@ m3TOIOutput m3TimeOfImpact(const m3TOIInput* input);
 // that culls by the box has already worked out.
 m3TOIOutput m3CastTimeOfImpact(const m3TOIInput* input, bool boxA);
 
+// The same cast in A's frame, against many shapes A that share one sweep, as the pieces of a
+// mesh do: what does not depend on the piece is worked out once. m3CastAlong fills in the
+// rest, and is only for a cast that does not turn.
+typedef struct m3PathCast
+{
+    m3DistanceInput in; // B placed at fraction 0
+    m3Vec3 path;        // B's motion over the whole sweep, frame A
+    m3Quat qA;          // A's rotation, to turn the normal back
+    float target;
+    float tolerance;
+    float maxFraction;
+    bool turns;        // one of the sweeps turns
+    bool boxA;         // A is a box hull in m3BuildBoxHull's order
+    bool placed;       // B's points are placed below: it has at most two
+    m3Vec3 placedB[2]; // B's points in A's frame at fraction 0
+} m3PathCast;
+
+void m3BeginPathCast(m3PathCast* rc, const m3Sweep* sweepA, const m3Sweep* sweepB,
+                     const m3DistanceProxy* proxyB);
+m3TOIOutput m3CastAlong(m3PathCast* rc, const m3DistanceProxy* proxyA, bool boxA,
+                        float maxFraction);
+
 // Whether a proxy is a box hull as m3BuildBoxHull lays it out: eight
 // corners at the signs of its half extents, in that order. The half
 // extents are its corner 6.

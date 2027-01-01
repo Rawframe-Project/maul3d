@@ -141,8 +141,40 @@ typedef struct NearestCtx
     bool found;
 } NearestCtx;
 
+// How far lo..hi lies from the stretch between a and b, on one axis.
+static float GapAlong(float lo, float hi, float a, float b)
+{
+    return m3MaxF(0.0f, m3MaxF(lo - m3MaxF(a, b), m3MinF(a, b) - hi));
+}
+
+// Whether a piece is surely no nearer than the best so far, by the boxes around it and the
+// segment. The slack is far more than the search for a distance is off by.
+M3_NODISCARD static bool LiesFurther(const NearestCtx* near, const m3DistanceProxy* piece)
+{
+    m3Vec3 lo = piece->points[0];
+    m3Vec3 hi = lo;
+    for (int32_t i = 1; i < piece->count; ++i)
+    {
+        m3Vec3 p = piece->points[i];
+        lo = (m3Vec3){m3MinF(lo.x, p.x), m3MinF(lo.y, p.y), m3MinF(lo.z, p.z)};
+        hi = (m3Vec3){m3MaxF(hi.x, p.x), m3MaxF(hi.y, p.y), m3MaxF(hi.z, p.z)};
+    }
+    m3Vec3 a = near->caps[0];
+    m3Vec3 b = near->caps[1];
+    m3Vec3 gap = {GapAlong(lo.x, hi.x, a.x, b.x), GapAlong(lo.y, hi.y, a.y, b.y),
+                  GapAlong(lo.z, hi.z, a.z, b.z)};
+    float wide = m3MaxF(m3MaxF(m3MaxF(-lo.x, hi.x), m3MaxF(-lo.y, hi.y)), m3MaxF(-lo.z, hi.z));
+    float best = near->best.distance;
+    float reach = best + 1.0e-3f * m3MaxF(best, wide);
+    return best == 0.0f || m3Dot3(gap, gap) > reach * reach;
+}
+
 static void OfferPiece(NearestCtx* near, m3DistanceProxy piece)
 {
+    if (near->found && LiesFurther(near, &piece))
+    {
+        return;
+    }
     m3DistanceOutput out = PieceDistance(piece, near->caps);
     if (!near->found || out.distance < near->best.distance)
     {
