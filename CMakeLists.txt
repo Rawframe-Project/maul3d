@@ -141,6 +141,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/moving.c
     src/narrowphase.c
     src/pair_list.c
+    src/pair_rank.c
     src/pair_search.c
     src/parallel.c
     src/query.c

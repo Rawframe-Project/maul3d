@@ -135,6 +135,12 @@ static void AllFinite(const m3World* world)
     }
 }
 
+void LawHasRoom(const m3World* world)
+{
+    bool room = m3World_GetCounters(world).touchingDropped == 0;
+    LawMust(room ? m3_success : m3_errorCapacity, "a scene with room for what touches");
+}
+
 void LawGo(m3World* world, const LawSetting* s, int32_t steps)
 {
     for (int32_t i = 0; i < steps; ++i)
@@ -142,6 +148,7 @@ void LawGo(m3World* world, const LawSetting* s, int32_t steps)
         LawMust(m3World_Step(world, (float)(1.0 / s->hz), s->substeps), "a step");
     }
     AllFinite(world);
+    LawHasRoom(world);
 }
 
 m3BodyId LawBody(m3World* world, m3BodyType type, m3Pos3 at)

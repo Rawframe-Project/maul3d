@@ -12,6 +12,7 @@
 #include "fpenv.h"
 #include "key_sort.h"
 #include "moving.h"
+#include "pair_rank.h"
 #include "parallel.h"
 #include "shape_bounds.h"
 #include "shape_state.h"
@@ -149,25 +150,21 @@ bool m3PairAllowed(const m3World* world, int32_t i, int32_t j)
     return true;
 }
 
-// Adds a pair to the table. A full table keeps the lowest keys: it turns
-// into a max-heap once, and from then on a lower key takes the highest
-// one's place and the higher of the two is dropped. Which pairs are kept
-// depends on the pair set alone, not on the order they are found in, so
+// Adds a pair to the table. A full table keeps the pairs that rank first: it
+// turns into a heap once, and from then on a pair takes the place of the one
+// that ranks last, or is dropped itself. Which pairs are kept depends on the
+// pair set and the world's state alone, not on the order they are found in, so
 // every walk and every task split keeps the same ones.
 void m3PushPairFull(m3World* world, uint64_t key)
 {
     m3Contacts* contacts = &world->contacts;
     if (contacts->pairsHeaped == 0)
     {
-        m3HeapKeys(contacts->pairKeys, contacts->pairCount);
+        m3HeapPairs(world, contacts->pairKeys, contacts->pairRanks, contacts->pairCount);
         contacts->pairsHeaped = 1;
     }
     contacts->pairsDropped += 1;
-    if (contacts->pairCount > 0 && key < contacts->pairKeys[0])
-    {
-        contacts->pairKeys[0] = key;
-        m3SiftDownKey(contacts->pairKeys, contacts->pairCount, 0);
-    }
+    m3PushPairHeap(world, contacts->pairKeys, contacts->pairRanks, contacts->pairCount, key);
 }
 
 void m3EmitPair(m3World* world, int32_t i, int32_t j)

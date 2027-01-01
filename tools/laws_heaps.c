@@ -56,6 +56,7 @@ static void Go(m3World* world, int32_t steps)
     {
         LawMust(m3World_Step(world, 1.0f / 60.0f, 4), "a step");
     }
+    LawHasRoom(world);
 }
 
 // How deep two cubes lie in each other: the least way out along any of the fifteen axes that

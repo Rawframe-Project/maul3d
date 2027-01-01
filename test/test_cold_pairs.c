@@ -260,9 +260,9 @@ static m3World* BuildHeap(bool rebuildFirst)
     return world;
 }
 
-// A full frozen buffer keeps the lowest keys, as the pair table does, so
+// A full frozen buffer keeps what ranks first, as the pair table does, so
 // a world keeps the same cold pairs whatever its tree's shape.
-static void TestFullFrozenBufferKeepsTheLowestKeys(void)
+static void TestFullFrozenBufferKeepsTheSamePairs(void)
 {
     m3World* kept = BuildHeap(false);
     m3World* rebuilt = BuildHeap(true);
@@ -545,7 +545,7 @@ static void TestRestoredTwinsOfHeaps(void)
 int main(void)
 {
     TestColdPairChangesSurviveRestore();
-    TestFullFrozenBufferKeepsTheLowestKeys();
+    TestFullFrozenBufferKeepsTheSamePairs();
     TestARestoredWorldFindsTheSamePairs();
     TestAPairWithABodyAwakeCountsOnce();
     TestALongStepLeavesNoPairBehind();

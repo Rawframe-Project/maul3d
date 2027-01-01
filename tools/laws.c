@@ -554,7 +554,7 @@ static const struct
     {"heavy", Heavy},       {"tower", Tower},    {"shots", LawShots}, {"press", LawPress},
     {"belt", LawBelt},      {"chain", LawChain}, {"float", LawFloat}, {"motor", LawMotor},
     {"turned", LawTurned},  {"still", Still},    {"heap", LawHeap},   {"ice", LawIce},
-    {"struck", LawStruck},  {"hits", LawHits},
+    {"struck", LawStruck},  {"hits", LawHits},   {"crowd", LawCrowd},
 };
 
 // Takes from the file what it says of the law: how many cases it asks, and which of them miss.

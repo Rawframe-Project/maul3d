@@ -69,6 +69,9 @@ double LawIf(bool happened, double error);
 
 void LawMust(m3Result result, const char* what);
 m3World* LawNewWorld(const m3WorldDef* def);
+// Stops where a world had no room for the contacts of what touches: no law holds there.
+void LawHasRoom(const m3World* world);
+
 m3World* LawWorld(double gravity);
 void LawGo(m3World* world, const LawSetting* s, int32_t steps);
 m3BodyId LawBody(m3World* world, m3BodyType type, m3Pos3 at);
@@ -88,6 +91,7 @@ void LawTurned(Law* law);
 void LawIce(Law* law);
 void LawStruck(Law* law);
 void LawHits(Law* law);
+void LawCrowd(Law* law);
 
 // The law of tools/laws_heaps.c.
 void LawHeap(Law* law);

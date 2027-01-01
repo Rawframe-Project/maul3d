@@ -39,8 +39,8 @@ M3_NODISCARD static inline bool m3PairHot(const m3World* world, int32_t i, int32
     return world->bodies.types[bodyJ] != (uint8_t)m3_staticBody && world->bodies.awake[bodyJ] != 0;
 }
 
-// Adds a pair to a full table, which keeps the lowest keys in whatever order
-// they come.
+// Adds a pair to a full table, which keeps those that rank first (pair_rank.h)
+// in whatever order they come.
 void m3PushPairFull(m3World* world, uint64_t key);
 
 // Adds a pair to the table, by its key or by its shapes.

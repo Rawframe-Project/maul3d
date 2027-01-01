@@ -6,7 +6,6 @@
 
 #include <godot_cpp/classes/node3d.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
-
 #include <maul3d/body.h>
 #include <maul3d/shape.h>
 #include <maul3d/world.h>
@@ -29,8 +28,7 @@ class M3World3D : public godot::Node3D
     void _exit_tree() override;
     void _physics_process(double delta) override;
 
-    int64_t create_dynamic_box(godot::Vector3 position, godot::Vector3 half_extents,
-                               float density);
+    int64_t create_dynamic_box(godot::Vector3 position, godot::Vector3 half_extents, float density);
     int64_t create_static_floor();
     godot::Transform3D body_transform(int64_t body) const;
     void set_body_velocity(int64_t body, godot::Vector3 velocity);
@@ -48,6 +46,7 @@ class M3World3D : public godot::Node3D
   private:
     m3World* world_ = nullptr;
     int substepCount_ = 4;
+    bool warnedOfPairs_ = false; // once a world
 };
 
 } // namespace maul3d_godot

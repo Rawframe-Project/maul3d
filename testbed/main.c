@@ -2105,6 +2105,10 @@ int main(void)
                     TextFormat("bodies %d awake %d contacts %d", tc.bodyCount, tc.awakeCount,
                                tc.contactCount),
                     (Color){170, 190, 220, 255});
+            if (tc.touchingDropped > 0)
+            {
+                UiLabel(&ui, "too few pairs: what touches is dropped", (Color){255, 120, 90, 255});
+            }
             UiLabel(&ui,
                     TextFormat("islands %d colors %d tree h%d", tc.islandCount, tc.colorCount,
                                tc.treeHeight),
