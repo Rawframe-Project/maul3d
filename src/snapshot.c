@@ -18,6 +18,7 @@
 #include "further.h"
 #include "heightfield_paint.h"
 #include "hull.h"
+#include "hull_box.h"
 #include "misuse.h"
 #include "shape.h"
 #include "snapshot_header.h"
@@ -728,6 +729,10 @@ static void LandHulls(m3World* world, const m3RestoreStage* stage, int32_t befor
         bool landed = m3WalkHullSlot(&walk, world->hulls.hullData[i]);
         M3_ASSERT(landed); // the counts were checked before the stage
         (void)landed;
+        if (world->hulls.hullData[i] != NULL) // a free slot may have none
+        {
+            m3MeasureHullBox(world->hulls.hullData[i], &world->hulls.hullBoxes[i]);
+        }
     }
     for (int32_t i = stage->hullSlots; i < before; ++i)
     {

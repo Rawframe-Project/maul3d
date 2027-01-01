@@ -16,6 +16,7 @@
 
 #include "hull.h"
 
+#include "hull_box.h"
 #include "world_internal.h"
 
 #include <float.h>
@@ -439,6 +440,7 @@ int32_t m3InternHull(m3World* world, const m3HullData* data)
         return -1;
     }
     *world->hulls.hullData[index] = *data;
+    m3MeasureHullBox(data, &world->hulls.hullBoxes[index]);
     world->hulls.hullRefCounts[index] = 1;
     return index;
 }

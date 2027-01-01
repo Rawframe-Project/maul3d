@@ -134,6 +134,24 @@ typedef struct m3HullData
 
 _Static_assert(sizeof(m3HullData) == 5808, "hull data must be padding-free");
 
+enum
+{
+    M3_BOX_EDGES = 12
+};
+
+// A hull that is a box, as its three axes (hull_box.c). DERIVED from the hull.
+typedef struct m3HullBox
+{
+    float axisX[4]; // an axis in each of the first three lanes
+    float axisY[4];
+    float axisZ[4];
+    float half[4];
+    m3Vec3 center;
+    float largest; // the largest coordinate of a corner, which sets how it was rounded
+    uint8_t direction[M3_BOX_EDGES]; // the axis that each edge runs along
+    int32_t isBox;                   // 0 for any other hull, which has nothing else here
+} m3HullBox;
+
 // Static triangle mesh content: immutable, heap-allocated per slot and
 // sized by its counts (a fixed block at 65k triangles would cost
 // megabytes per empty slot), with 16-bit vertex indices.
@@ -716,6 +734,7 @@ typedef struct m3Hulls
     // one; NULL until then. Free slots are taken first, so a world holds as
     // many as it had different hulls at one time.
     m3HullData** hullData;
+    m3HullBox* hullBoxes; // DERIVED: measured with each hull that a slot takes
     int32_t* hullRefCounts;
 } m3Hulls;
 

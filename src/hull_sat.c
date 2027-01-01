@@ -25,6 +25,7 @@
 // Their license is in LICENSES/MIT-box3d.txt.
 
 #include "fpenv.h"
+#include "hull_box.h"
 #include "manifold.h"
 #include "simd.h"
 #include "world_internal.h"
@@ -375,28 +376,53 @@ M3_NODISCARD static bool TryEdges(const PosedHull* a, const PosedHull* b, int32_
     return separation > reach;
 }
 
+// Which registers of a box's edges hold one that runs in a direction that is
+// to be searched with an edge of the other box, a bit each.
+static uint32_t QuadsOver(const m3BoxPair* boxes, int32_t edgeB, uint32_t over)
+{
+    uint32_t with = over >> boxes->b->direction[edgeB]; // bit 3 i for A's direction i
+    uint32_t quads = 0;
+    for (int32_t e = 0; e < M3_BOX_EDGES; ++e)
+    {
+        quads |= (with >> (3 * boxes->a->direction[e]) & 1u) << (e / 4);
+    }
+    return quads;
+}
+
 // The deepest separation over the edge pairs that form faces of the
 // Minkowski difference A - B, whose arcs are A's (u, v) and B's negated
 // (-u, -v), among those over the least one that counts. Each axis is the
 // edges' cross product, turned outward. One that clears the reach
 // settles the test.
+//
+// Of two boxes only the directions are searched that over names, and no pair
+// outside them is over the least one: so the search ends where it ends over all.
 static M3_NOINLINE EdgeAxis BestEdges(const PosedHull* a, const PosedHull* b, float least,
-                                      float reach)
+                                      float reach, const m3BoxPair* boxes, uint32_t over)
 {
     EdgeAxis best = {least, -1, -1, {0.0f, 1.0f, 0.0f}};
     EdgeColumns edges;
     LayEdges(a, &edges);
     for (int32_t ib = 0; ib < b->hull->edgeCount; ib += 2)
     {
+        uint32_t quads = boxes != NULL ? QuadsOver(boxes, ib / 2, over) : ~0u;
+        if (quads == 0)
+        {
+            continue;
+        }
         Edge edge = EdgeOf(b, ib);
         Edge4 edge4 = {Splat(edge.at), Splat(edge.along), Splat(m3Neg3(edge.u)),
                        Splat(m3Neg3(edge.v)), Splat(m3Cross3(m3Neg3(edge.u), m3Neg3(edge.v)))};
         for (int32_t k = 0; k < edges.count; k += 4)
         {
-            int32_t over = EdgesOver(&edges, k, &edge4, m3F4Set1(best.separation));
-            for (int32_t i = 0; over != 0 && i < 4 && k + i < edges.count; ++i)
+            if (boxes != NULL && (quads >> (k / 4) & 1u) == 0)
             {
-                if ((over >> i & 1) != 0 && TryEdges(a, b, 2 * (k + i), ib, reach, &best))
+                continue;
+            }
+            int32_t lanes = EdgesOver(&edges, k, &edge4, m3F4Set1(best.separation));
+            for (int32_t i = 0; lanes != 0 && i < 4 && k + i < edges.count; ++i)
+            {
+                if ((lanes >> i & 1) != 0 && TryEdges(a, b, 2 * (k + i), ib, reach, &best))
                 {
                     return best;
                 }
@@ -647,8 +673,9 @@ static M3_NOINLINE m3Manifold EdgeAxisContact(const PosedHull* a, const PosedHul
     return ContactOfPolygon(poly, count, &along, &edges.points[0], reach);
 }
 
-m3Manifold m3CollideHulls(const m3HullData* hullA, const m3HullData* hullB, m3Quat q, m3Vec3 p,
-                          float reach)
+// The whole test, with what two boxes were told before it, or NULL.
+static m3Manifold Collide(const m3HullData* hullA, const m3HullData* hullB, m3Quat q, m3Vec3 p,
+                          float reach, const m3BoxPair* boxes)
 {
     m3Manifold empty;
     memset(&empty, 0, sizeof(empty));
@@ -671,11 +698,39 @@ m3Manifold m3CollideHulls(const m3HullData* hullA, const m3HullData* hullB, m3Qu
     // features from step to step.
     const float tolerance = 0.1f * 0.005f;
     float faceBest = m3MaxF(faceA.separation, faceB.separation);
-    EdgeAxis edge = BestEdges(&a, &b, faceBest + tolerance, reach);
+    uint32_t over = boxes != NULL ? m3BoxEdgesOver(boxes, faceBest + tolerance) : ~0u;
+    EdgeAxis edge = {0.0f, -1, -1, {0.0f, 1.0f, 0.0f}};
+    if (over != 0)
+    {
+        edge = BestEdges(&a, &b, faceBest + tolerance, reach, boxes, over);
+    }
     if (edge.edgeA >= 0)
     {
         return edge.separation > reach ? empty : EdgeAxisContact(&a, &b, &edge, reach);
     }
     bool refIsA = faceB.separation <= faceA.separation + tolerance;
     return FaceContact(&a, &b, refIsA, refIsA ? faceA.face : faceB.face, reach);
+}
+
+m3Manifold m3CollideHulls(const m3HullData* hullA, const m3HullData* hullB, m3Quat q, m3Vec3 p,
+                          float reach)
+{
+    return Collide(hullA, hullB, q, p, reach, NULL);
+}
+
+m3Manifold m3CollideShapeHulls(const m3World* world, int32_t shapeA, int32_t shapeB, m3Quat q,
+                               m3Vec3 p, float reach)
+{
+    const m3HullBox* boxA = &world->hulls.hullBoxes[world->shapes.shapeHullIndex[shapeA]];
+    const m3HullBox* boxB = &world->hulls.hullBoxes[world->shapes.shapeHullIndex[shapeB]];
+    bool boxes = boxA->isBox != 0 && boxB->isBox != 0;
+    m3BoxPair pair;
+    if (boxes && m3PlaceBoxes(boxA, boxB, q, p, &pair) > reach + pair.margin)
+    {
+        m3Manifold empty;
+        memset(&empty, 0, sizeof(empty));
+        return empty;
+    }
+    return Collide(m3ShapeHull(world, shapeA), m3ShapeHull(world, shapeB), q, p, reach,
+                   boxes ? &pair : NULL);
 }

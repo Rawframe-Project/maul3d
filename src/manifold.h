@@ -64,6 +64,11 @@ m3DistanceProxy m3MakeShapeProxy(const m3World* world, int32_t shape, m3Vec3 scr
 m3Manifold m3CollideHulls(const m3HullData* hullA, const m3HullData* hullB, m3Quat q, m3Vec3 p,
                           float reach);
 
+// The same for the hulls of two shapes, to the bit, and faster where both are
+// boxes.
+m3Manifold m3CollideShapeHulls(const m3World* world, int32_t shapeA, int32_t shapeB, m3Quat q,
+                               m3Vec3 p, float reach);
+
 // Pure collide kernels (world-independent, tested in isolation).
 // Normals point from A to B. d is the center offset B minus A in
 // floats (exact enough near contact).

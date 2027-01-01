@@ -28,8 +28,8 @@ M3_NODISCARD static bool TouchAfter(const m3World* world, const int32_t shapes[2
     m3Transform b = m3ShapeOnBody(world, shapes[1], m3PoseAfter(world, &motions[1], t));
     m3Quat back = {-a.q.x, -a.q.y, -a.q.z, a.q.w};
     m3Vec3 between = {(float)(b.p.x - a.p.x), (float)(b.p.y - a.p.y), (float)(b.p.z - a.p.z)};
-    m3Manifold then = m3CollideHulls(m3ShapeHull(world, shapes[0]), m3ShapeHull(world, shapes[1]),
-                                     m3MulQuat(back, b.q), m3InvRotateVec3(a.q, between), touch);
+    m3Manifold then = m3CollideShapeHulls(world, shapes[0], shapes[1], m3MulQuat(back, b.q),
+                                          m3InvRotateVec3(a.q, between), touch);
     return then.pointCount > 0;
 }
 
