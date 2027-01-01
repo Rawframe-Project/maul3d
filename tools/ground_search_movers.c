@@ -50,8 +50,9 @@ static m3World* LayFloor(const Floor* f)
         }
         else
         {
-            body =
-                i == 0 ? SearchBody(world, f->moves ? m3_kinematicBody : m3_staticBody, (m3Pos3){0.0, 0.0, 0.0}, level) : body;
+            body = i == 0 ? SearchBody(world, f->moves ? m3_kinematicBody : m3_staticBody,
+                                       (m3Pos3){0.0, 0.0, 0.0}, level)
+                          : body;
             shape.localPosition = (m3Vec3){(float)at.x, (float)at.y, (float)at.z};
         }
         float half = (float)(0.5 * (f->size + f->joint));
@@ -109,9 +110,10 @@ static void SinkMover(SearchTally* tally, SearchRandom* random, const m3World* w
         "scene %d: under %.0f mm, over %.0f, aside %.0f; radius %.2f half %.2f sunk %.4f at "
         "%.2f %.2f, %.1f m/s; boxes of %.1f x %.1f, joint %.3f%s",
         scene, 1e3 * under, 1e3 * highest, 1e3 * aside, radius, half, sunk, from.x, from.z, speed,
-        f->size, f->high, f->joint, f->moves     ? ", a platform"
-                                         : f->oneBody ? ", one body"
-                                                      : "");
+        f->size, f->high, f->joint,
+        f->moves     ? ", a platform"
+        : f->oneBody ? ", one body"
+                     : "");
     tally->highest = fmax(tally->highest, highest);
 }
 

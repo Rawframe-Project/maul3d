@@ -985,11 +985,11 @@ extern "C"
     /// that it is outside of. Where the line is in something, no side is known
     /// to be the right one, so it may pass what the capsule overlaps, but not
     /// a ceiling above, which the capsule does not touch. One whose whole line
-    /// is in something may pass anything. Where no such place is within twice the capsule's length, or only
-    /// one further than sixty times the overlap, each shape pushes for itself,
-    /// and a mesh, a height field and a voxel chunk push up where the line is
-    /// in them. The side a capsule came from is not known: a wall whose middle
-    /// has passed the line lets it out behind. Meet a fast one with a cast.
+    /// is in something may pass anything. Where no such place is within twice the capsule's length,
+    /// or only one further than sixty times the overlap, each shape pushes for itself, and a mesh,
+    /// a height field and a voxel chunk push up where the line is in them. The side a capsule came
+    /// from is not known: a wall whose middle has passed the line lets it out behind. Meet a fast
+    /// one with a cast.
     ///
     /// Static bodies shape that way together. A kinematic or a dynamic body does
     /// not: each of its shapes gives its own plane, whatever else there is. So a

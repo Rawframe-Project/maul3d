@@ -92,9 +92,8 @@ M3_NODISCARD static bool MeetAtPlace(int32_t shape, void* userContext)
         return true;
     }
     s->lost = s->lost || (s->atStart && IsInside(s, shape, plane.separation));
-    if (plane.separation < s->clear &&
-        (s->deepest < 0 || plane.separation < s->gap ||
-         (plane.separation == s->gap && shape < s->deepest)))
+    if (plane.separation < s->clear && (s->deepest < 0 || plane.separation < s->gap ||
+                                        (plane.separation == s->gap && shape < s->deepest)))
     {
         s->deepest = shape;
         s->gap = plane.separation;
