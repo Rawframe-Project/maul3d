@@ -7,6 +7,100 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.18.0](https://github.com/Rawframe-Project/maul3d/compare/v1.17.2...v1.18.0) (2027-01-01)
+
+Boxes that fall in heaps stay out of each other, a thin body that hits something comes away with
+the spin it should have, and a ray aimed at the line between two boxes of a floor hits the floor.
+A full table of contact pairs keeps what touches, and a character that a game moves itself is led
+out of walls and floors by one way instead of several.
+
+**Update all players of a session together.** 1.18.0 refuses the snapshots, journal tapes and
+replay containers of 1.17 with `m3_errorVersion`. A game that keeps snapshots as saves meets that
+too: build the world anew from what the game itself knows, and save again. Code that used 1.17
+compiles as before. `m3Counters` has a new field at its end, so build the game and its bindings
+against the new headers.
+
+### Added
+
+- **`m3Counters.touchingDropped`** counts the contact pairs that were dropped in steps whose table
+  was full of pairs that touch or reach ground. That is when bodies sink into each other, and when
+  to raise `m3WorldDef.pairCapacity`; `pairsDropped` also counts pairs that were only near.
+  ([#769](https://github.com/Rawframe-Project/maul3d/pull/769))
+
+### Fixed
+
+- **A rod or a blade that struck a rough wall could come off it with up to a million times its
+  energy**, in every release so far. Of 240 throws of a rod of 1 m, 2 cm thick, at 15 to 40 m/s,
+  53 ended with more than twice the energy they had. A needle that turned on ice lost up to a
+  third of its turn within a second. An impulse now meets a body's inertia as the body has turned
+  within the step, and not as the step began: on ice a needle keeps all of its turn. What is left:
+  a blade that the strike itself sets tumbling, and a rod 500 times as long as it is thick, can
+  still gain up to 0.9 times their energy.
+  ([#767](https://github.com/Rawframe-Project/maul3d/pull/767))
+- **Boxes that fell on each other's edges went deep into each other.** Two hulls that meet edge to
+  edge are held at up to four points now, and not at one they can turn about. Of 400 columns of
+  eight falling boxes, 13 are ever more than 10 cm in each other instead of 258.
+  ([#761](https://github.com/Rawframe-Project/maul3d/pull/761))
+- **A ray could fall through a floor of boxes where two of them meet**, in every release so far,
+  once the floor was turned, and through the floor at the foot of a wall. Of 200,000 rays aimed at
+  such lines 11,765 fell through a floor turned by quarters, 18,087 at any angle and 23,893 through
+  a tilted one; now none does. It holds for `m3World_CastRayClosest`, `m3World_CastRayAll` and the
+  rays of wheels and characters, between boxes and hulls. A real gap closes as well when it is no
+  wider than the rounding: about 0.01 mm from 10 m away, and 1 mm from 1 km. Between a box and a
+  mesh or a voxel chunk a ray can still fall through
+  ([#773](https://github.com/Rawframe-Project/maul3d/issues/773)), and so can one straight down a
+  wall of 17 boxes or more on each other
+  ([#776](https://github.com/Rawframe-Project/maul3d/issues/776)).
+  ([#771](https://github.com/Rawframe-Project/maul3d/pull/771))
+- **A heap of thin bodies sank into itself when the world ran out of contact pairs.** A full table
+  kept the pairs of the lowest shape numbers and dropped the rest, whether they touched or not. It
+  keeps what touched in the last step now, then what is nearest. 2,000 plates with the default
+  table lie 1.23 m high, as with room for all, and not 0.30. 2,000 cubes asleep on a mesh of
+  50,000 vertices took 333 ms a step with a full table and take 1.7.
+  ([#769](https://github.com/Rawframe-Project/maul3d/pull/769))
+- **A character that a game moves itself could come out on top of a wall that closed on it, under
+  a floor, or hundreds of meters up**, and could stand still for good where four tiles meet.
+  `m3World_CollideMover` gives one way out for the whole capsule now, to the nearest clear place,
+  and through no wall. `m3SolveMover` takes the move with the least overlaps where none is clear.
+  Of 23,920 movers sunk or pressed at random 943 went wrong, and now none does. A mover that is
+  deep in something costs more: 3 microseconds for 1 cm in a floor, and up to 160 where there is
+  no way out. ([#765](https://github.com/Rawframe-Project/maul3d/pull/765),
+  [#770](https://github.com/Rawframe-Project/maul3d/pull/770))
+
+### Changed
+
+- **Shape casts take 15 to 33 % fewer instructions**, and walking characters 3 to 15 % fewer, with
+  the same answers. A heap of 10,000 falling boxes takes about 11 % fewer a step, since it has
+  fewer deep contacts. ([#762](https://github.com/Rawframe-Project/maul3d/pull/762),
+  [#761](https://github.com/Rawframe-Project/maul3d/pull/761))
+- **Thin bodies that tumble cost more**, since their contacts follow the turn: 300 ragdolls down a
+  flight of stairs take 2.4 % more instructions than in 1.17.2, and 2,000 capsules that fall about
+  a fifth more. Cubes pay nothing.
+  ([#767](https://github.com/Rawframe-Project/maul3d/pull/767))
+- **A ray that passes many boxes by less than a hair costs more**: along the tops of a floor of
+  boxes 2.1 to 2.4 microseconds instead of about half of one. Other rays take 4 to 10 % longer,
+  the most at hulls with many corners.
+  ([#771](https://github.com/Rawframe-Project/maul3d/pull/771))
+
+### What to look at
+
+- If you raised `pairCapacity` because `pairsDropped` grew, go by `touchingDropped` instead. In a
+  dense heap of thin bodies some 18 pairs a body are near and 5 touch.
+- If you move characters with `m3World_CollideMover` and `m3SolveMover`, a capsule that overlaps
+  something by more than 1 mm gets other planes than before, and planes that contradict each other
+  or hardly differ give another move. Meet a fast wall with a cast first: one whose middle has
+  passed the capsule's still lets it out behind.
+
+### Changed results
+
+- Contacts of boxes and hulls with each other and with voxels, where edges meet; contacts of every
+  body that is not as wide as it is high and turns by more than about 3 degrees in a step; worlds
+  whose pair table was full; and worlds in which the ray of a wheel or a character fell between
+  two boxes.
+- `M3_SOLVER_REV` rises to 56. Of the hashes that the tests pin, `STACK`, `VEHICLES`, `ROLLBACK`,
+  `JOURNAL` and `ROLLBACK_SNAPSHOT` move, and of the bench `HULLJAM`, `MESHFIELD`, `MESHGRAND`,
+  `JOINTRIG`, `RAGDOLLS`, `CITYBLOCK` and `SMOKE10K`. `MOVER` is new.
+
 ## [1.17.2](https://github.com/Rawframe-Project/maul3d/compare/v1.17.1...v1.17.2) (2026-12-31)
 
 Joints and stacks hold still when a world takes fewer than 240 substeps a second: at 30 Hz with
