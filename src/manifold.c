@@ -51,7 +51,29 @@ static float TurnAlong(m3Vec3 a, m3Vec3 b, m3Vec3 c, m3Vec3 n)
 
 // Keeping the deepest four points of a large contact patch can leave
 // them all on one side, a support too narrow to rest on; spreading the
-// four out keeps the widest patch the points can span.
+// four out keeps the widest patch the points can span. But a point that
+// does not touch carries nothing, and one picked before one that does
+// takes a leg from under a body at rest: as long as one that touches is
+// left, only those are asked.
+static float DepthFor(int32_t pick, int32_t touching)
+{
+    return touching > pick ? 0.0f : FLT_MAX;
+}
+
+// The picks in ascending order, each once.
+static int32_t KeepInOrder(const int32_t picks[4], int32_t count, int32_t* out)
+{
+    int32_t n = 0;
+    for (int32_t i = 0; i < count; ++i)
+    {
+        if (picks[0] == i || picks[1] == i || picks[2] == i || picks[3] == i)
+        {
+            out[n++] = i;
+        }
+    }
+    return n;
+}
+
 int32_t m3ReduceContactPoints(const m3Vec3* points, const float* separations, int32_t count,
                               m3Vec3 normal, int32_t out[M3_MANIFOLD_MAX_POINTS])
 {
@@ -64,9 +86,11 @@ int32_t m3ReduceContactPoints(const m3Vec3* points, const float* separations, in
         return count;
     }
     int32_t a = 0;
-    for (int32_t i = 1; i < count; ++i)
+    int32_t touching = 0;
+    for (int32_t i = 0; i < count; ++i)
     {
         a = separations[i] < separations[a] ? i : a;
+        touching += separations[i] <= 0.0f ? 1 : 0;
     }
     // Every pick starts at the deepest point, so each names a point of
     // the patch even when no comparison below picks another; the picks
@@ -78,7 +102,7 @@ int32_t m3ReduceContactPoints(const m3Vec3* points, const float* separations, in
         m3Vec3 d = m3Sub3(points[i], points[a]);
         float along = m3Dot3(d, normal);
         float flat = m3Dot3(d, d) - along * along;
-        if (flat > far)
+        if (flat > far && separations[i] <= DepthFor(1, touching))
         {
             far = flat;
             b = i;
@@ -90,7 +114,7 @@ int32_t m3ReduceContactPoints(const m3Vec3* points, const float* separations, in
     {
         float turn = TurnAlong(points[a], points[b], points[i], normal);
         turn = turn < 0.0f ? -turn : turn;
-        if (turn > area)
+        if (turn > area && separations[i] <= DepthFor(2, touching))
         {
             area = turn;
             c = i;
@@ -111,26 +135,13 @@ int32_t m3ReduceContactPoints(const m3Vec3* points, const float* separations, in
         float reach = TurnAlong(points[a], points[b], points[i], normal);
         reach = m3MinF(reach, TurnAlong(points[b], points[c], points[i], normal));
         reach = m3MinF(reach, TurnAlong(points[c], points[a], points[i], normal));
-        if (reach < outside)
+        if (reach < outside && separations[i] <= DepthFor(3, touching))
         {
             outside = reach;
             d = i;
         }
     }
-    int32_t n = 0;
-    int32_t chosen[4] = {a, b, c, d};
-    for (int32_t i = 0; i < count; ++i)
-    {
-        for (int32_t k = 0; k < 4; ++k)
-        {
-            if (chosen[k] == i)
-            {
-                out[n++] = i;
-                break;
-            }
-        }
-    }
-    return n;
+    return KeepInOrder((const int32_t[4]){a, b, c, d}, count, out);
 }
 
 m3Manifold m3CollideSpheres(m3Vec3 d, float radiusA, float radiusB)

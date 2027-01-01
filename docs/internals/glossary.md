@@ -58,4 +58,4 @@
 
 **Vehicle.** A chassis body with raycast wheels, a suspension spring per wheel and an optional drivetrain.
 
-**Warm start.** Starting a constraint's solve from the impulse it ended the last step with, kept per contact point and joint row.
+**Warm start.** Starting a constraint's solve from the impulse it ended the last step with, kept per contact point and joint row. A contact that is tested anew hands it on by place.

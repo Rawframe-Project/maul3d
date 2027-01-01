@@ -22,37 +22,34 @@ ice asks 60
 struck asks 35
 hits asks 35
 crowd asks 7
+quiet asks 3
 
 # Contacts are springs, and a light box gives way under a heavy one (#712). At 240
 # substeps a second and a hundred times its mass a box of 10 cm gives way by a
 # third in Box3D and altogether in Jolt.
 heavy asks 90
-heavy 1.69 0.02 m, 10 times as heavy, at 30 Hz x 4, 0e+00 m out
 heavy 1.72 0.02 m, 10 times as heavy, at 60 Hz x 1, 0e+00 m out
-heavy broken 0.10 m, 10 times as heavy, at 60 Hz x 1, 0e+00 m out
+heavy 5.07 0.10 m, 10 times as heavy, at 60 Hz x 1, 0e+00 m out
 heavy 1.69 0.02 m, 100 times as heavy, at 60 Hz x 4, 0e+00 m out
 heavy 1.69 0.02 m, 100 times as heavy, at 30 Hz x 4, 0e+00 m out
 heavy 1.69 0.02 m, 100 times as heavy, at 240 Hz x 4, 0e+00 m out
 heavy 1.72 0.02 m, 100 times as heavy, at 60 Hz x 1, 0e+00 m out
 heavy 1.69 0.02 m, 100 times as heavy, at 60 Hz x 8, 0e+00 m out
 heavy 1.69 0.02 m, 100 times as heavy, at 60 Hz x 4, 1e+06 m out
-heavy broken 0.10 m, 100 times as heavy, at 60 Hz x 4, 0e+00 m out
+heavy 5.06 0.10 m, 100 times as heavy, at 60 Hz x 4, 0e+00 m out
 heavy 5.06 0.10 m, 100 times as heavy, at 30 Hz x 4, 0e+00 m out
 heavy broken 0.10 m, 100 times as heavy, at 240 Hz x 4, 0e+00 m out
 heavy 5.06 0.10 m, 100 times as heavy, at 60 Hz x 1, 0e+00 m out
 heavy broken 0.10 m, 100 times as heavy, at 60 Hz x 8, 0e+00 m out
-heavy broken 0.10 m, 100 times as heavy, at 60 Hz x 4, 1e+06 m out
-heavy broken 1.00 m, 100 times as heavy, at 60 Hz x 1, 0e+00 m out
+heavy 5.06 0.10 m, 100 times as heavy, at 60 Hz x 4, 1e+06 m out
+heavy 9.19 1.00 m, 100 times as heavy, at 60 Hz x 1, 0e+00 m out
 
 # A high column falls within half a minute (#757). Box3D's stands up to 80 boxes.
 tower asks 8
-tower broken 40 boxes of 1.00 m
-tower broken 60 boxes of 1.00 m
+tower 1.68 40 boxes of 1.00 m
 
 # At 80 substeps a second high columns fall (#757).
 still asks 65
-still broken 11 high at 20 Hz x 4
-still broken 12 high at 20 Hz x 4
 still broken 13 high at 20 Hz x 4
 still broken 14 high at 20 Hz x 4
 

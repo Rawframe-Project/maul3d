@@ -9,7 +9,7 @@
 #include "world_internal.h"
 
 // Rebuilds the manifolds of the current pairs in pair order, carrying warm-start impulses forward
-// by feature id from those of the last step.
+// from those of the last step to the places where they pushed.
 m3Result m3UpdateContacts(m3World* world, m3PairChanges* changes, float dt);
 
 // The scratch m3UpdateContacts takes, for m3StepScratchBytes.

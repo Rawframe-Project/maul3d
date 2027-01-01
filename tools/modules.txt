@@ -15,10 +15,11 @@ contact_kernel: contact_constraint contact_mass fpenv lanes simd world_internal
 contact_mass: contact_constraint solver_math world_internal
 contact_meet: manifold narrowphase pair_motion shape_state world_internal
 contact_prepare: contact_ahead contact_mass contact_seams contact_solver contact_surface further manifold parallel shape_state solver_math world_internal
+contact_push: world_internal
 contact_seams: contact_constraint contact_surface further manifold narrowphase parallel shape_state world_internal
 contact_surface: raycast world_internal
 contact_solver: contact_constraint contact_kernel contact_mass further parallel solver_math world_internal
-contact_update: allocator contact_meet further kept_contact moving narrowphase parallel world_internal
+contact_update: allocator contact_meet contact_push further kept_contact moving narrowphase parallel world_internal
 continuous: contact_constraint distance fast_bodies further integrate manifold moving pair_search query raycast shape_state world_internal
 core:
 cpu:

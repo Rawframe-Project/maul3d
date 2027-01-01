@@ -365,3 +365,72 @@ void LawHeap(Law* law)
     HeapOfBoxes(law);
     HeapOfDolls(law);
 }
+
+// Whether a heap of 500 in a shaft falls asleep within the seconds.
+static bool HeapSleeps(m3Vec3 halves, uint64_t state, int32_t seconds)
+{
+    enum
+    {
+        BODIES = 500,
+        WIDE = 7
+    };
+    m3WorldDef def = m3DefaultWorldDef();
+    def.pairCapacity = 32 * BODIES;
+    m3World* world = LawNewWorld(&def);
+    (void)LawBox(world, m3_staticBody, (m3Pos3){0.0, -1.0, 0.0}, (m3Vec3){6.0f, 1.0f, 6.0f}, 0.6f);
+    for (int32_t side = -1; side <= 1; side += 2)
+    {
+        (void)LawBox(world, m3_staticBody, (m3Pos3){4.1 * side, 15.0, 0.0},
+                     (m3Vec3){0.5f, 15.0f, 5.0f}, 0.6f);
+        (void)LawBox(world, m3_staticBody, (m3Pos3){0.0, 15.0, 4.1 * side},
+                     (m3Vec3){5.0f, 15.0f, 0.5f}, 0.6f);
+    }
+    static m3BodyId ids[BODIES];
+    for (int32_t i = 0; i < BODIES; ++i)
+    {
+        int32_t row = i / WIDE % WIDE;
+        int32_t layer = i / (WIDE * WIDE);
+        m3Pos3 at = {0.95 * (i % WIDE) - 2.9 + 0.1 * Next(&state), 0.8 + 0.9 * layer,
+                     0.95 * row - 2.9 + 0.1 * Next(&state)};
+        ids[i] = LawBox(world, m3_dynamicBody, at, halves, 0.6f);
+        m3Quat turn = {(float)Next(&state) - 0.5f, (float)Next(&state) - 0.5f,
+                       (float)Next(&state) - 0.5f, (float)Next(&state) - 0.5f};
+        m3Body_SetTransform(world, ids[i], at, m3NormalizeQuat(turn));
+    }
+    bool awake = true;
+    for (int32_t step = 0; step < 60 * seconds && awake; ++step)
+    {
+        LawMust(m3World_Step(world, 1.0f / 60.0f, 4), "a step of a heap");
+        awake = false;
+        for (int32_t i = 0; i < BODIES && !awake; ++i)
+        {
+            awake = m3Body_IsAwake(world, ids[i]);
+        }
+    }
+    LawHasRoom(world);
+    m3DestroyWorld(world);
+    return !awake;
+}
+
+// A heap comes to rest: all its bodies at once are under the speed that lets them sleep, for
+// half a second. One that trembles between its neighbors keeps the whole heap awake. Which
+// heap has such a one is chance, so eight of each kind are asked.
+void LawQuiet(Law* law)
+{
+    enum
+    {
+        HEAPS = 8
+    };
+    static const char* const names[3] = {"cubes", "long boxes", "plates"};
+    static const m3Vec3 halves[3] = {
+        {0.25f, 0.25f, 0.25f}, {0.08f, 0.4f, 0.08f}, {0.35f, 0.04f, 0.35f}};
+    for (int32_t kind = 0; kind < 3; ++kind)
+    {
+        int32_t awake = 0;
+        for (int32_t heap = 0; heap < HEAPS; ++heap)
+        {
+            awake += HeapSleeps(halves[kind], (uint64_t)heap + 5u, 10) ? 0 : 1;
+        }
+        AskOfHeap(law, (double)awake / HEAPS, 0.4, names[kind]);
+    }
+}

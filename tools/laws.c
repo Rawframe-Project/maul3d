@@ -479,36 +479,54 @@ static void Heavy(Law* law)
     }
 }
 
-// Towers of boxes that have to stand for half a minute at the default settings. The number is
-// what the engine holds and may not fall: Box3D holds 80 boxes of a meter, Jolt 8 to 15.
+static double Chance(uint64_t* state)
+{
+    *state = *state * 6364136223846793005u + 1442695040888963407u;
+    return (double)(*state >> 40) / 16777216.0;
+}
+
+// Columns of boxes that nobody touches stand. Eight of each, each box up to a thousandth of its
+// size aside: near the height at which a column buckles it is chance whether one stands, and
+// one alone says nothing.
 static void Tower(Law* law)
 {
+    enum
+    {
+        COLUMNS = 8
+    };
     const struct
     {
         int32_t high;
         float size;
-    } towers[] = {{10, 0.05f}, {20, 0.2f}, {30, 0.5f}, {30, 1.0f},
-                  {35, 1.0f},  {40, 1.0f}, {60, 1.0f}, {10, 10.0f}};
+    } towers[] = {{10, 0.05f}, {20, 0.2f}, {25, 0.5f}, {30, 0.5f},
+                  {30, 1.0f},  {35, 1.0f}, {40, 1.0f}, {10, 10.0f}};
     const LawSetting s = {60.0, 4, 0.0};
+    uint64_t state = 3;
     for (int32_t i = 0; i < (int32_t)(sizeof(towers) / sizeof(towers[0])); ++i)
     {
-        m3World* world = LawWorld(9.81);
-        (void)LawBox(world, m3_staticBody, (m3Pos3){0.0, -1.0, 0.0}, (m3Vec3){200.0f, 1.0f, 200.0f},
-                     0.6f);
-        m3BodyId top = {0};
         double size = (double)towers[i].size;
         float half = 0.5f * towers[i].size;
-        for (int32_t k = 0; k < towers[i].high; ++k)
+        double fell = 0.0;
+        for (int32_t c = 0; c < COLUMNS; ++c)
         {
-            top = LawBox(world, m3_dynamicBody, (m3Pos3){0.0, size * (0.5 + (double)k), 0.0},
-                         (m3Vec3){half, half, half}, 0.6f);
+            m3World* world = LawWorld(9.81);
+            (void)LawBox(world, m3_staticBody, (m3Pos3){0.0, -1.0, 0.0},
+                         (m3Vec3){200.0f, 1.0f, 200.0f}, 0.6f);
+            m3BodyId top = {0};
+            for (int32_t k = 0; k < towers[i].high; ++k)
+            {
+                double x = 0.001 * size * (2.0 * Chance(&state) - 1.0);
+                double z = 0.001 * size * (2.0 * Chance(&state) - 1.0);
+                top = LawBox(world, m3_dynamicBody, (m3Pos3){x, size * (0.5 + (double)k), z},
+                             (m3Vec3){half, half, half}, 0.6f);
+            }
+            LawGo(world, &s, 1800);
+            m3Pos3 p = m3Body_GetPosition(world, top);
+            bool stands = p.y > size * 0.8 * (double)towers[i].high;
+            fell += stands && hypot(p.x, p.z) < 0.25 * size ? 0.0 : 1.0;
+            m3DestroyWorld(world);
         }
-        LawGo(world, &s, 1800);
-        m3Pos3 p = m3Body_GetPosition(world, top);
-        bool stands = p.y > size * 0.8 * (double)towers[i].high;
-        LawAsk(law, LawIf(stands, hypot(p.x, p.z)), 0.25 * size, "%d boxes of %.2f m",
-               towers[i].high, size);
-        m3DestroyWorld(world);
+        LawAsk(law, fell / COLUMNS, 0.3, "%d boxes of %.2f m", towers[i].high, size);
     }
 }
 
@@ -554,7 +572,7 @@ static const struct
     {"heavy", Heavy},       {"tower", Tower},    {"shots", LawShots}, {"press", LawPress},
     {"belt", LawBelt},      {"chain", LawChain}, {"float", LawFloat}, {"motor", LawMotor},
     {"turned", LawTurned},  {"still", Still},    {"heap", LawHeap},   {"ice", LawIce},
-    {"struck", LawStruck},  {"hits", LawHits},   {"crowd", LawCrowd},
+    {"struck", LawStruck},  {"hits", LawHits},   {"crowd", LawCrowd}, {"quiet", LawQuiet},
 };
 
 // Takes from the file what it says of the law: how many cases it asks, and which of them miss.

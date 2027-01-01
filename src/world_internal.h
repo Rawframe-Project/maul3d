@@ -564,8 +564,8 @@ typedef struct m3ManifoldPoint
 _Static_assert(sizeof(m3ManifoldPoint) == 36, "manifold point must be padding-free");
 
 // Up to four contact points: a hull face on a plane or a face
-// pair needs four; spheres use one. Feature ids identify points across
-// rebuilds for the warm-start carry.
+// pair needs four; spheres use one. What a point pushed goes on by its place
+// and not by its feature id (HandOver in contact_update.c).
 #define M3_MANIFOLD_MAX_POINTS 4
 
 typedef struct m3Manifold

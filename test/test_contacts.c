@@ -8,6 +8,7 @@
 
 #include "broad_phase.h"
 #include "contact_kernel.h"
+#include "contact_push.h"
 #include "contact_update.h"
 #include "helpers.h"
 #include "manifold.h"
@@ -87,7 +88,7 @@ static void TestTangentBasis(void)
 static void TestWarmStartCarry(void)
 {
     // A sphere resting near a plane: build contacts, inject an
-    // impulse, rebuild, and the impulse must persist by feature id;
+    // impulse, rebuild, and the impulse must persist;
     // separate the pair and rebuild, and it must vanish.
     m3WorldDef def = m3DefaultWorldDef();
     def.bodyCapacity = 4;
@@ -122,7 +123,7 @@ static void TestWarmStartCarry(void)
     CHECK(m3FindStepPairs(w, 1.0f / 60.0f, &changes), "the pairs are found");
     CHECK(m3UpdateContacts(w, &changes, 1.0f / 60.0f) == m3_success, "rebuild");
     CHECK(NearF(w->contacts.manifolds[0].points[0].normalImpulse, 3.5f, 1.0e-6f),
-          "the warm-start impulse carries by feature id");
+          "the warm-start impulse carries");
     CHECK((w->contacts.manifolds[0].points[0].flags & 1) == 1,
           "the carried point is marked persisted");
 
@@ -140,6 +141,43 @@ static void TestWarmStartCarry(void)
     CHECK(contacts == 0, "a separated pair carries nothing");
 
     m3DestroyWorld(world);
+}
+
+// A new test of a contact finds other points, and the pushes of the old ones are shared among
+// them: the force stays, and its moment wherever the new points lie around an old one.
+static void TestPushesAreShared(void)
+{
+    const float places[2][4][2] = {{{-1.0f, -1.0f}, {1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, 1.0f}},
+                                   {{0.2f, -0.9f}, {0.9f, 0.1f}, {0.7f, 0.6f}, {-0.5f, 0.3f}}};
+    m3Manifold was;
+    m3Manifold now;
+    memset(&was, 0, sizeof(was));
+    memset(&now, 0, sizeof(now));
+    was.normal = now.normal = (m3Vec3){0.0f, 1.0f, 0.0f};
+    was.pointCount = now.pointCount = 4;
+    for (int32_t k = 0; k < 4; ++k)
+    {
+        m3Vec3 to = {places[0][k][0], 0.5f, places[0][k][1]};
+        m3Vec3 from = {places[1][k][0], 0.5f, places[1][k][1]};
+        now.points[k].anchorA = now.points[k].anchorB = to;
+        was.points[k].anchorA = was.points[k].anchorB = from;
+        now.points[k].separation = was.points[k].separation = -0.001f;
+        now.points[k].id = (uint16_t)k;
+        was.points[k].id = (uint16_t)k; // the same ids at other places
+        was.points[k].normalImpulse = 1.0f + (float)k;
+    }
+    m3HandOverPushes(&now, &was);
+    m3Vec3 before = {0.0f, 0.0f, 0.0f}; // x and z moments, and the sum in y
+    m3Vec3 after = {0.0f, 0.0f, 0.0f};
+    for (int32_t k = 0; k < 4; ++k)
+    {
+        m3Vec3 p = was.points[k].anchorA;
+        m3Vec3 q = now.points[k].anchorA;
+        before = m3Add3(before, m3MulSV3(was.points[k].normalImpulse, (m3Vec3){p.x, 1.0f, p.z}));
+        after = m3Add3(after, m3MulSV3(now.points[k].normalImpulse, (m3Vec3){q.x, 1.0f, q.z}));
+    }
+    CHECK(m3Length3(m3Sub3(before, after)) < 1.0e-5f,
+          "a new test's points push as hard as the old ones and about the same axis");
 }
 
 // The solver's small solves fall back when a determinant leaves the
@@ -317,6 +355,11 @@ static void TestReducePicks(void)
     int32_t n = CheckPicks(points, separations, 8, up, out);
     CHECK(n == 4 && out[0] == 0 && out[1] == 2 && out[2] == 4 && out[3] == 6,
           "a square's ring reduces to its corners");
+    // One corner does not touch. It is the widest pick, but carries nothing.
+    separations[4] = 0.001f;
+    n = CheckPicks(points, separations, 8, up, out);
+    CHECK(n == 4 && out[0] != 4 && out[1] != 4 && out[2] != 4 && out[3] != 4,
+          "a point that touches goes before one that does not");
 
     // Patches that span less than a quad: points on one spot, and points
     // on one line.
@@ -588,6 +631,7 @@ int main(void)
     TestSphereKernels();
     TestTangentBasis();
     TestWarmStartCarry();
+    TestPushesAreShared();
     TestFallbackSolves();
     TestReducePicks();
     TestReducePicksNotFinite();

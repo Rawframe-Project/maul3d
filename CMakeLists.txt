@@ -77,6 +77,7 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/contact_mass.c
     src/contact_meet.c
     src/contact_prepare.c
+    src/contact_push.c
     src/contact_ahead.c
     src/contact_seams.c
     src/contact_surface.c

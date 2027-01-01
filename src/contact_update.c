@@ -12,6 +12,7 @@
 
 #include "allocator.h"
 #include "contact_meet.h"
+#include "contact_push.h"
 #include "further.h"
 #include "kept_contact.h"
 #include "moving.h"
@@ -90,50 +91,29 @@ static int32_t NearestWay(const Ways* ways, m3Vec3 normal)
     return nearest;
 }
 
-// The push a point had in the last step, by its feature id: in the manifold
-// nearest to its own, then in the others.
-static void CarryPoint(m3ManifoldPoint* point, const Ways* old, int32_t nearest)
-{
-    for (int32_t w = 0; w < old->count; ++w)
-    {
-        int32_t at = w == 0 ? nearest : (w <= nearest ? w - 1 : w);
-        const m3Manifold* from = old->way[at];
-        for (int32_t o = 0; o < from->pointCount; ++o)
-        {
-            if (from->points[o].id == point->id)
-            {
-                point->normalImpulse = from->points[o].normalImpulse;
-                point->flags |= 1; // persisted
-                return;
-            }
-        }
-    }
-}
-
 // Two normals this near each other push the same way.
 static const float k_sameWay = 0.98f;
 
-// Carries impulses forward. The friction goes with a manifold and not with
-// its points: each old one hands it to the nearest new one, once. Between a
-// pair's only manifolds it goes over whichever way they push.
+// Carries impulses forward. Each old manifold hands them to the nearest new one, if that
+// pushes the same way. Between a pair's only manifolds they go over whichever way those push.
+// The friction goes with a manifold and not with its points, to one of them.
 static void CarryWays(const Ways* now, const Ways* old)
 {
-    for (int32_t w = 0; w < now->count && old->count > 0; ++w)
+    bool only = now->count == 1 && old->count == 1;
+    for (int32_t o = 0; o < old->count; ++o)
     {
-        m3Manifold* m = now->way[w];
-        int32_t nearest = old->count > 1 ? NearestWay(old, m->normal) : 0;
-        for (int32_t k = 0; k < m->pointCount; ++k)
+        const m3Manifold* was = old->way[o];
+        m3Manifold* to = now->way[NearestWay(now, was->normal)];
+        if (!only && !(m3Dot3(was->normal, to->normal) > k_sameWay))
         {
-            CarryPoint(&m->points[k], old, nearest);
+            continue;
         }
-        const m3Manifold* from = old->way[nearest];
-        bool only = now->count == 1 && old->count == 1;
-        if (only ||
-            (NearestWay(now, from->normal) == w && m3Dot3(from->normal, m->normal) > k_sameWay))
+        m3HandOverPushes(to, was);
+        if (old->way[NearestWay(old, to->normal)] == was)
         {
-            m->frictionImpulse = from->frictionImpulse;
-            m->twistImpulse = from->twistImpulse;
-            m->rollingImpulse = from->rollingImpulse;
+            to->frictionImpulse = was->frictionImpulse;
+            to->twistImpulse = was->twistImpulse;
+            to->rollingImpulse = was->rollingImpulse;
         }
     }
 }

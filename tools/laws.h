@@ -93,8 +93,9 @@ void LawStruck(Law* law);
 void LawHits(Law* law);
 void LawCrowd(Law* law);
 
-// The law of tools/laws_heaps.c.
+// The laws of tools/laws_heaps.c.
 void LawHeap(Law* law);
+void LawQuiet(Law* law);
 
 // What a body has of energy by its velocities.
 double LawEnergyOf(const m3World* world, m3BodyId body);
