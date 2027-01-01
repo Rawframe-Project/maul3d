@@ -222,11 +222,10 @@ static void TestWayOutIntoAnother(void)
         for (int32_t k = 0; k < (i == 2 ? 1 : 2); ++k)
         {
             m3BodyDef bd = m3DefaultBodyDef();
-            bd.type = i == 1 ? m3_kinematicBody : m3_staticBody;
             bd.position = (m3Pos3){i == 2 ? 0.0 : (double)k - 0.5, -0.5, 0.0};
             if (i == 1 && k == 1)
             {
-                sd.localPosition.x = 1.0f; // a lift whose floor is two boxes of one body
+                sd.localPosition.x = 1.0f; // two boxes of one body
             }
             else
             {
@@ -273,6 +272,165 @@ static void TestACeilingHolds(void)
         at.y += (double)move.translation.y;
     }
     CHECK(at.y > 0.5 && at.y < 0.8, "a mover between ground and ceiling stays there");
+    m3DestroyWorld(world);
+}
+
+enum
+{
+    GROUNDS = 5
+};
+
+// A slope of 20 or of 40 degrees, tiles, a slope of tiles, or a floor with a wall: a mover at the
+// origin is `gap` off each of them. Returns where it stands.
+static m3Pos3 LayGround(m3World* world, int32_t kind, float gap)
+{
+    const float turns[GROUNDS] = {20.0f, 40.0f, 0.0f, 20.0f, 0.0f};
+    float turn = turns[kind] * M3_PI / 180.0f;
+    float c = cosf(turn);
+    float s = sinf(turn);
+    bool tiles = kind == 2 || kind == 3;
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.rotation = (m3Quat){0.0f, 0.0f, sinf(0.5f * turn), cosf(0.5f * turn)};
+    for (int32_t i = 0; i < (tiles ? 25 : 1); ++i)
+    {
+        int32_t row = i / 5;
+        float x = tiles ? 0.5f * (float)(i % 5 - 2) + 0.03f : 0.0f;
+        float z = tiles ? 0.5f * (float)(row - 2) + 0.02f : 0.0f;
+        float half = tiles ? 0.25f : 5.0f;
+        bd.position = (m3Pos3){(double)(x * c + 0.5f * s), (double)(x * s - 0.5f * c), (double)z};
+        NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){half, 0.5f, half});
+    }
+    if (kind == 4)
+    {
+        bd.rotation = (m3Quat){0.0f, 0.0f, 0.0f, 1.0f};
+        bd.position = (m3Pos3){(double)(-0.8f - gap), 2.0, 0.0};
+        NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){0.5f, 2.0f, 5.0f});
+    }
+    return (m3Pos3){0.0, (double)(0.4f + (0.3f + gap) / c), 0.0};
+}
+
+typedef enum Own
+{
+    OWN_NONE,
+    OWN_KINEMATIC,
+    OWN_DYNAMIC,
+    OWN_BEHIND, // by half a radius
+    OWN_FAR,    // by nearly a radius, past which the mover is no longer in it
+    OWN_TALL,   // twice as tall, on the same feet: the mover has just crouched
+    OWN_BOX,    // a box around the mover, turned by 45 degrees
+    OWN_SHAPES, // three balls and a sword
+    OWN_KINDS
+} Own;
+
+// The body that a game gives a mover 1.4 m tall, at the same place.
+static m3BodyId GiveBody(m3World* world, m3Pos3 at, Own own)
+{
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.type = own == OWN_DYNAMIC ? m3_dynamicBody : m3_kinematicBody;
+    bd.position = at;
+    bd.position.x += own == OWN_BEHIND ? 0.15 : 0.0;
+    bd.position.z += own == OWN_FAR ? 0.29 : 0.0;
+    bd.rotation = own == OWN_BOX ? (m3Quat){0.0f, 0.38268343f, 0.0f, 0.92387953f} : bd.rotation;
+    m3BodyId body = NewBody(world, &bd);
+    if (own == OWN_BOX)
+    {
+        NewBoxShape(world, body, &sd, (m3Vec3){0.3f, 0.7f, 0.3f});
+    }
+    else if (own == OWN_SHAPES)
+    {
+        for (int32_t i = -1; i < 2; ++i)
+        {
+            m3Sphere ball = {{0.0f, 0.4f * (float)i, 0.0f}, 0.3f};
+            NewSphereShape(world, body, &sd, &ball);
+        }
+        sd.localPosition = (m3Vec3){0.6f, 0.2f, 0.0f};
+        NewBoxShape(world, body, &sd, (m3Vec3){0.35f, 0.02f, 0.02f});
+    }
+    else
+    {
+        m3Capsule capsule = {
+            {0.0f, -0.4f, 0.0f}, {0.0f, own == OWN_TALL ? 1.8f : 0.4f, 0.0f}, 0.3f};
+        NewCapsuleShape(world, body, &sd, &capsule);
+    }
+    return body;
+}
+
+enum
+{
+    OWN_PLANES = 16
+};
+
+// The planes of a mover without those of the body of its own that it may have.
+static int32_t PlanesBesideItsOwn(int32_t ground, float gap, Own own, m3MoverPlane* planes)
+{
+    m3WorldDef wd = m3DefaultWorldDef();
+    m3World* world = NewWorld(&wd);
+    m3Pos3 at = LayGround(world, ground, gap);
+    m3BodyId self = own == OWN_NONE ? m3_nullBodyId : GiveBody(world, at, own);
+    int32_t count = m3World_CollideMover(world, at, 0.4f, 0.3f, 0.02f, planes, OWN_PLANES);
+    int32_t kept = 0;
+    for (int32_t i = 0; i < count && i < OWN_PLANES; ++i)
+    {
+        if (own == OWN_NONE || m3Shape_GetBody(world, planes[i].shapeId).index1 != self.index1)
+        {
+            planes[kept] = planes[i];
+            kept += 1;
+        }
+    }
+    CHECK(own == OWN_NONE || kept < count, "the mover's own body gives a plane as well");
+    m3DestroyWorld(world);
+    return kept;
+}
+
+// A game gives its character a body of its own, so that the world feels it, and leaves that out
+// of the planes. The character then stands on everything as one without a body does, to the bit:
+// what moves must not decide where the way out is.
+static void TestABodyOfItsOwn(void)
+{
+    const float gaps[4] = {0.004f, -0.0005f, -0.002f, -0.05f};
+    for (int32_t i = 0; i < GROUNDS * 4; ++i)
+    {
+        int32_t ground = i / 4;
+        m3MoverPlane alone[OWN_PLANES];
+        int32_t want = PlanesBesideItsOwn(ground, gaps[i % 4], OWN_NONE, alone);
+        for (Own own = OWN_KINEMATIC; own < OWN_KINDS; own = (Own)(own + 1))
+        {
+            m3MoverPlane planes[OWN_PLANES];
+            int32_t count = PlanesBesideItsOwn(ground, gaps[i % 4], own, planes);
+            bool same = want > 0 && count == want;
+            for (int32_t k = 0; k < want && same; ++k)
+            {
+                m3Vec3 off = m3Sub3(planes[k].normal, alone[k].normal);
+                same = planes[k].shapeId.index1 == alone[k].shapeId.index1 &&
+                       m3Dot3(off, off) == 0.0f && planes[k].separation == alone[k].separation;
+            }
+            CHECK(same, "a mover with a body of its own stands as one without");
+        }
+    }
+}
+
+// A door that moves presses a mover against a wall. Each gives its own plane, and the solver finds
+// a place between them: the mover goes through neither.
+static void TestADoorAndAWall(void)
+{
+    m3WorldDef wd = m3DefaultWorldDef();
+    m3World* world = NewWorld(&wd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.position = (m3Pos3){-1.25, 0.0, 0.0};
+    NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){1.0f, 2.0f, 2.0f});
+    bd.type = m3_kinematicBody;
+    bd.position = (m3Pos3){0.22, 0.0, 0.0};
+    NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){0.02f, 1.0f, 0.5f});
+    m3MoverPlane planes[4];
+    int32_t count =
+        m3World_CollideMover(world, (m3Pos3){0.0, 0.0, 0.0}, 0.4f, 0.3f, 0.02f, planes, 4);
+    CHECK(count == 2 && planes[0].normal.x > 0.999f && planes[1].normal.x < -0.999f,
+          "the wall and the door push against each other");
+    m3MoverMove move = m3SolveMover((m3Vec3){0.0f, 0.0f, 0.0f}, planes, count);
+    CHECK(m3Length3(move.translation) < 0.11f, "and the mover goes through neither");
     m3DestroyWorld(world);
 }
 
@@ -345,6 +503,8 @@ int main(void)
     TestPlanesThatContradict();
     TestWayOutIntoAnother();
     TestPlanesFromEverySurface();
+    TestABodyOfItsOwn();
+    TestADoorAndAWall();
     m3WorldDef wd = m3DefaultWorldDef();
     wd.bodyCapacity = 8;
     wd.shapeCapacity = 8;

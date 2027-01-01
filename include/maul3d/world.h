@@ -985,13 +985,25 @@ extern "C"
     /// that it is outside of. Where the line is in something, no side is known
     /// to be the right one, so it may pass what the capsule overlaps, but not
     /// a ceiling above, which the capsule does not touch. One whose whole line
-    /// is in something may pass anything. Static bodies shape the way, and of moving ones
-    /// those that the middle line is in; any other one pushes with its nearest
-    /// side. Where no such place is within twice the capsule's length, or only
-    /// one further than sixty times the overlap, each shape pushes for itself,
-    /// and a mesh, a height field and a voxel chunk push up where the line is
-    /// in them. The side a capsule came from is not known: a wall whose middle
-    /// has passed the line lets it out behind. Meet a fast one with a cast.
+    /// is in something may pass anything. Where no such place is within twice the capsule's length,
+    /// or only one further than sixty times the overlap, each shape pushes for itself, and a mesh,
+    /// a height field and a voxel chunk push up where the line is in them. The side a capsule came
+    /// from is not known: a wall whose middle has passed the line lets it out behind. Meet a fast
+    /// one with a cast.
+    ///
+    /// Static bodies shape that way together. A kinematic or a dynamic body does
+    /// not: each of its shapes gives its own plane, whatever else there is. So a
+    /// host may leave out the planes of its character's own body by their
+    /// shapeId, and the others stay right. A static shape that is left out
+    /// afterwards has still shaped the way.
+    ///
+    /// A moving shape whose inside the middle line is in pushes straight up, and
+    /// not to its nearest side: a door that the capsule stands in, or a lift that
+    /// has come down past its middle. Of a ball or a capsule that is so only where
+    /// the line meets its middle. And a capsule that is sunk by more than its
+    /// radius into a moving platform of several shapes may be pushed from one into
+    /// the next.
+    ///
     /// A capsule with no way out looks for one in every call, which takes a
     /// hundred times as long as the call for one that stands on the ground.
     ///

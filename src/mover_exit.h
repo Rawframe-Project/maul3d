@@ -11,7 +11,6 @@
 
 enum
 {
-    M3_EXIT_BODIES = 8,
     M3_EXIT_PLANES = 8
 };
 
@@ -21,12 +20,11 @@ typedef struct m3MoverExit
     // What it leaves on the way, seen from where it is.
     m3MoverPlane planes[M3_EXIT_PLANES];
     int32_t planeCount;
-    int32_t bodies[M3_EXIT_BODIES]; // the moving bodies that its middle line is in, ascending
-    int32_t bodyCount;
 } m3MoverExit;
 
 // Looks for the nearest place where a mover that overlaps what holds it is clear of it.
-// Static bodies hold, and a moving one that the mover's middle line is in. False where
+// Only static bodies hold: a game gives its character a body of its own, which moves, and
+// leaves that out of the answer, so what moves must not decide the way. False where
 // nothing is overlapped by more than 1 mm, and where no place is within twice the mover's
 // length, or none that is no further than sixty times the overlap. Its middle line goes
 // through nothing on the way that it is not in where it is; only where it is in something,
@@ -34,7 +32,7 @@ typedef struct m3MoverExit
 // and where the whole line is in something, through anything.
 M3_NODISCARD bool m3FindMoverExit(const m3World* world, const m3MoverProbe* at, m3MoverExit* out);
 
-// Whether a shape's body holds the mover that the exit is for.
-M3_NODISCARD bool m3MoverIsHeldBy(const m3World* world, int32_t shape, const m3MoverExit* out);
+// Whether a shape's body holds movers.
+M3_NODISCARD bool m3MoverIsHeldBy(const m3World* world, int32_t shape);
 
 #endif // MAUL3D_SRC_MOVER_EXIT_H
