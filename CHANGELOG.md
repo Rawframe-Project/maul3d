@@ -9,9 +9,9 @@ API, and an entry says what each changed result changes.
 
 ## [1.19.0](https://github.com/Rawframe-Project/maul3d/compare/v1.18.1...v1.19.0) (2027-01-01)
 
-A game can say what a character that it moves itself collides with, so a trigger, an ignored door
-or its own body no longer decides the way out. A slider leaves its bodies turned as they are, and
-worlds full of falling boxes step faster.
+A game can say what a character that it moves itself collides with, so a door it ignores, the mesh
+of a lake or its own body no longer decides the way out. A slider leaves its bodies turned as they
+are, and worlds full of falling boxes step faster.
 
 **Update all players of a session together.** 1.19.0 refuses the snapshots, journal tapes and
 replay containers of 1.18 with `m3_errorVersion`. A game that keeps snapshots as saves meets that
