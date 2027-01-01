@@ -7,6 +7,35 @@ the project uses [Semantic Versioning](https://semver.org/). Before
 snapshot and journal formats. From 1.0.0 every 1.x release keeps the
 API, and an entry says what each changed result changes.
 
+## [1.18.1](https://github.com/Rawframe-Project/maul3d/compare/v1.18.0...v1.18.1) (2027-01-01)
+
+A character that a game moves itself has its floor again on slopes. Update from 1.18.0 if you call
+`m3World_CollideMover` for a mover that has a body of its own in the world. A mover that is inside
+something that moves gets other planes than in 1.18.0, see below. Nothing else changes: snapshots,
+journal tapes and replay containers of 1.18.0 are read, and every world steps to the same bits.
+
+### Fixed
+
+- **A mover lost its floor when it had a body of its own.** 1.18.0 leads a mover that overlaps
+  something out by one way, and `m3World_CollideMover` gives the planes of that way. The
+  character's own body, which the game leaves out after the call, decided the way too. On a slope
+  it led out of that body sideways, and the floor gave no plane. Now only static bodies shape the
+  way, together. Each shape of a kinematic or a dynamic body gives its own plane, as in 1.17, so a
+  game may leave those of its character out and the others stay right.
+  ([#779](https://github.com/Rawframe-Project/maul3d/issues/779),
+  [#780](https://github.com/Rawframe-Project/maul3d/pull/780))
+
+  Two answers of 1.18.0 go back to those of 1.17.2 with it:
+  - A mover whose middle line is inside a moving box is pushed straight up, not out at the nearest
+    side: in a door, or under a lift that has come down past its middle. One that is only pressed
+    from outside is pushed as before. Meet a fast door or lift with `m3World_CastMover`, so that the
+    mover does not get that deep.
+  - A mover that is sunk by more than its radius into a moving platform of many boxes may be pushed
+    from one box into the next: 735 of some 40,000 in our search, where 1.18.0 had none.
+
+  A static shape that a game leaves out after the call still shapes the way. A call that takes a
+  filter is to come.
+
 ## [1.18.0](https://github.com/Rawframe-Project/maul3d/compare/v1.17.2...v1.18.0) (2027-01-01)
 
 Boxes that fall in heaps stay out of each other, a thin body that hits something comes away with
