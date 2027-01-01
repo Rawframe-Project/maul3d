@@ -66,6 +66,10 @@
 #define M3_GOLDEN_JOURNAL_TAPE 0
 #endif
 
+#ifndef M3_GOLDEN_MOVER
+#define M3_GOLDEN_MOVER 0
+#endif
+
 #define DT        (1.0f / 60.0f)
 #define VOXEL_DIM 16
 
@@ -1662,6 +1666,72 @@ static void UnderHost(TestFloatSetting start, const uint8_t* tape, int64_t bytes
     CHECK(TestFloatSame(after, host), "the host's setting is as it left it");
 }
 
+static float RandomSigned(uint32_t* state)
+{
+    *state = *state * 1664525u + 1013904223u;
+    return (float)(*state >> 8) / 8388608.0f - 1.0f;
+}
+
+// The moves of movers that stand, touch or are sunk among tiles, a wall, a ball and a rod, and
+// those that planes which hardly lean leave. A mover is no state of the world, so no other
+// scene holds its bits, and it chooses between ways by small differences.
+static uint64_t SceneMover(void)
+{
+    m3World* world = MakeWorld(0);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    for (int32_t i = 0; i < 36; ++i)
+    {
+        m3BodyDef bd = m3DefaultBodyDef();
+        bd.position = (m3Pos3){(double)(i % 6) - 2.5, -0.5, (double)(i / 6) - 2.5};
+        NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){0.5f, 0.5f, 0.5f});
+    }
+    m3BodyDef bd = m3DefaultBodyDef();
+    bd.position = (m3Pos3){1.5, 1.0, 0.0};
+    bd.rotation = m3NormalizeQuat((m3Quat){0.0f, 0.3f, 0.1f, 1.0f});
+    NewBoxShape(world, NewBody(world, &bd), &sd, (m3Vec3){0.1f, 1.5f, 2.0f});
+    bd.position = (m3Pos3){-1.5, 0.3, 1.0};
+    const m3Sphere ball = {{0.0f, 0.0f, 0.0f}, 0.6f};
+    NewSphereShape(world, NewBody(world, &bd), &sd, &ball);
+    bd.position = (m3Pos3){-1.0, 0.4, -1.5};
+    const m3Capsule rod = {{-1.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, 0.25f};
+    NewCapsuleShape(world, NewBody(world, &bd), &sd, &rod);
+
+    uint32_t state = 11;
+    uint64_t hash = M3_HASH_INIT;
+    for (int32_t i = 0; i < 2000; ++i)
+    {
+        m3MoverPlane planes[M3_MAX_MOVER_PLANES];
+        int32_t count = 4;
+        if (i % 2 == 0)
+        {
+            m3Pos3 at = {2.5 * (double)RandomSigned(&state),
+                         0.4 + 0.5 * (double)RandomSigned(&state),
+                         2.5 * (double)RandomSigned(&state)};
+            count = m3World_CollideMover(world, at, 0.4f, 0.3f, 0.02f, planes, M3_MAX_MOVER_PLANES);
+            count = count < M3_MAX_MOVER_PLANES ? count : M3_MAX_MOVER_PLANES;
+        }
+        for (int32_t k = 0; k < count && i % 2 != 0; ++k)
+        {
+            float x = 0.15f * RandomSigned(&state);
+            float z = 0.15f * RandomSigned(&state);
+            planes[k].shapeId = m3_nullShapeId;
+            planes[k].normal = m3Normalize3((m3Vec3){x, 1.0f, z});
+            planes[k].separation = 0.005f * RandomSigned(&state);
+        }
+        float x = 0.05f * RandomSigned(&state);
+        m3Vec3 wish = {x, -0.05f, 0.05f * RandomSigned(&state)};
+        m3MoverMove move = {wish, 0};
+        if (count > 0)
+        {
+            move = m3SolveMover(wish, planes, count);
+        }
+        hash = m3Hash64(hash, &count, (int64_t)sizeof(count));
+        hash = m3Hash64(hash, &move.translation, (int64_t)sizeof(move.translation));
+    }
+    m3DestroyWorld(world);
+    return hash;
+}
+
 static int HostileMain(void)
 {
     enum
@@ -1707,6 +1777,7 @@ int main(int argc, char** argv)
     Expect("JOURNAL", SceneJournal(), M3_GOLDEN_JOURNAL);
     Expect("ROLLBACK_SNAPSHOT", s_snapshotBytesHash, M3_GOLDEN_ROLLBACK_SNAPSHOT);
     Expect("JOURNAL_TAPE", s_tapeBytesHash, M3_GOLDEN_JOURNAL_TAPE);
+    Expect("MOVER", SceneMover(), M3_GOLDEN_MOVER);
     if (s_failures == 0)
     {
         printf("test_golden: all checks passed\n");

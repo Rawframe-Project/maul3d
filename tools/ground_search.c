@@ -48,12 +48,18 @@
 //             should is not known there. A fault is a world whose snapshot,
 //             taken after every step, another world refuses, writes back with
 //             other bytes or steps on from to another hash.
+//   movers    capsules that a game moves itself by the planes around them, sunk
+//             by a hair to past their radius in a level floor of 100 boxes of
+//             0.5 to 4 m, which meet, overlap or leave a gap. They stand or go at
+//             up to 8 m/s and have to be on top a second later. As many again are
+//             in levels of rugs, tiles, panels, fences, corners, shelves and
+//             stairs, and between a lift, a ceiling or a door and what it goes to.
 //
 // What none of them asks yet: whether a body comes to rest on one tile without
 // a seam (resting and lines ask only those that do), what a true step takes
 // and how high it throws, crates and hulls on tiles, slopes, turned or moving
 // ground, filters between a body and one of the shapes below it, sensors,
-// bodies on bodies, joints, soft bodies, characters and wheels. A fault that a
+// bodies on bodies, joints, soft bodies, the built-in character and wheels. A fault that a
 // reader finds and no group does belongs in a group first.
 //
 //   ground_search list                 the groups
@@ -954,7 +960,7 @@ static const Group s_groups[] = {
     {"balls", FastBalls, 60},    {"borders", Borders, 150},      {"cavities", SearchCavities, 90},
     {"edges", SearchEdges, 180}, {"sliding", SearchSliding, 90}, {"pits", SearchPits, 90},
     {"buried", SearchBuried, 5}, {"rough", SearchRough, 240},    {"deep", SearchDeep, 240},
-    {"long", SearchLong, 240},
+    {"long", SearchLong, 240},   {"movers", SearchMovers, 200},
 };
 
 #define GROUPS ((int32_t)(sizeof(s_groups) / sizeof(s_groups[0])))

@@ -147,12 +147,14 @@ change; nothing runs it there.
 
 ## The ground search
 
-`tools/ground_search` puts some 98,000 random bodies on ground of many
+`tools/ground_search` puts some 122,000 random bodies on ground of many
 makes and asks of each whether it lies where it has to and goes as it
 should: over the seams of tiles, beside belts, and on voxel floors, in
 pits and in whole ground. On rough ground it asks whether every step's
 snapshot restores, and whether a step brings a slow body deeper into the
-ground than it was. A test of one scene does not see a rule that is
+ground than it was. Movers that are sunk in floors, stairs, walls and corners,
+or pressed by a lift, a ceiling or a door, have to come out at the nearest side
+and go on. A test of one scene does not see a rule that is
 wrong for one pose in a thousand. The head of `tools/ground_search.c` says
 what each group varies, and what none asks yet.
 

@@ -138,6 +138,9 @@ add_library(maul3d ${MAUL_LIBRARY_KIND}
     src/misuse.c
     src/motor_joint_params.c
     src/mover.c
+    src/mover_exit.c
+    src/mover_plane.c
+    src/mover_solve.c
     src/moving.c
     src/narrowphase.c
     src/pair_list.c
