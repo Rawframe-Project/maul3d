@@ -66,6 +66,14 @@ and 1.18.1 what you leave out afterwards can take the slope under the character 
   ([#759](https://github.com/Rawframe-Project/maul3d/issues/759),
   [#787](https://github.com/Rawframe-Project/maul3d/pull/787))
 
+### Known
+
+- **A capsule that slides over the seams of a level floor can rarely leave its way**, as in 1.17 and
+  1.18. In our search over 2.4 million balls and capsules, 1.17.2 and 1.19.0 have the same seven:
+  three are lifted by 3 to 5 mm at more than 8 m/s, two go 3 % aside, and two are turned back or
+  away at about 2 m/s. All seven lie flat.
+  ([#789](https://github.com/Rawframe-Project/maul3d/issues/789))
+
 ## [1.18.1](https://github.com/Rawframe-Project/maul3d/compare/v1.18.0...v1.18.1) (2027-01-01)
 
 A character that a game moves itself has its floor again on slopes. Update from 1.18.0 if you call
