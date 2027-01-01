@@ -21,7 +21,8 @@
 
 enum
 {
-    k_hulls = 24,
+    k_shards = 12,
+    k_hulls = 24 + k_shards,
     k_pairs = 40000
 };
 
@@ -175,8 +176,21 @@ static void LayPoints(m3Vec3* points, int32_t count, bool drum, uint32_t* state)
     }
 }
 
-// Boxes, drums of 8 to 64 corners, a tetrahedron and hulls of more random
-// points.
+// A splinter or a flake of five corners, whose faces may all lie steep to the
+// axis of two of its edges.
+static void LayShard(m3Vec3 points[5], uint32_t* state)
+{
+    m3Vec3 size = {1.0f, Between(state, 0.05f, 0.3f), Between(state, 0.05f, 1.0f)};
+    for (int32_t k = 0; k < 5; ++k)
+    {
+        points[k] =
+            (m3Vec3){size.x * Between(state, -1.0f, 1.0f), size.y * Between(state, -1.0f, 1.0f),
+                     size.z * Between(state, -1.0f, 1.0f)};
+    }
+}
+
+// Boxes, drums of 8 to 64 corners, a tetrahedron, hulls of more random points
+// and shards.
 static void MakeHulls(m3HullData hulls[k_hulls], uint32_t* state)
 {
     m3WorldDef def = m3DefaultWorldDef();
@@ -187,7 +201,14 @@ static void MakeHulls(m3HullData hulls[k_hulls], uint32_t* state)
     for (int32_t i = 0; i < k_hulls; ++i)
     {
         m3ShapeId shape;
-        if (i % 3 == 0)
+        if (i >= k_hulls - k_shards)
+        {
+            m3Vec3 points[5];
+            LayShard(points, state);
+            CHECK(m3CreateHullShape(world, body, &sd, points, 5, &shape) == m3_success,
+                  "a shard is made");
+        }
+        else if (i % 3 == 0)
         {
             m3Vec3 half = {Between(state, 0.2f, 1.0f), Between(state, 0.2f, 1.0f),
                            Between(state, 0.2f, 1.0f)};
@@ -204,6 +225,42 @@ static void MakeHulls(m3HullData hulls[k_hulls], uint32_t* state)
         hulls[i] = *m3ShapeHull(world, (int32_t)shape.index1 - 1);
     }
     m3DestroyWorld(world);
+}
+
+// How far a point of a hull's own frame lies outside it.
+static float Outside(const m3HullData* hull, m3Vec3 at)
+{
+    float most = -FLT_MAX;
+    for (int32_t f = 0; f < hull->faceCount; ++f)
+    {
+        most = m3MaxF(most, m3Dot3(hull->faceNormals[f], at) - hull->faceOffsets[f]);
+    }
+    return most;
+}
+
+// The contact along the axis of two edges: the edges give the first point, and
+// the faces across the axis the others. Both ends of each lie on the hulls,
+// none is deeper than the edges and none is at their place again. In hulls that
+// overlap the ends are as far apart as the point says; before that the edges'
+// lines may meet past their ends.
+M3_NODISCARD static bool EdgeContactIsSound(const m3HullData* a, const m3HullData* b, m3Quat q,
+                                            m3Vec3 p, const m3Manifold* m)
+{
+    const float slack = 1.0e-4f;
+    bool sound = true;
+    for (int32_t k = 0; k < m->pointCount; ++k)
+    {
+        const m3ManifoldPoint* point = &m->points[k];
+        m3Vec3 apart = m3Sub3(point->anchorB, point->anchorA);
+        m3Vec3 onB = m3RotateVec3((m3Quat){-q.x, -q.y, -q.z, q.w}, m3Sub3(point->anchorB, p));
+        sound = sound && Outside(a, point->anchorA) < slack && Outside(b, onB) < slack &&
+                (m->points[0].separation >= 0.0f ||
+                 m3Length3(m3Sub3(apart, m3MulSV3(point->separation, m->normal))) < slack) &&
+                point->separation >= m->points[0].separation;
+        m3Vec3 off = m3Sub3(point->anchorA, m->points[0].anchorA);
+        sound = sound && (k == 0 || m3Length3(off) > 1.0e-5f); // no spot is held twice
+    }
+    return sound;
 }
 
 // A turn about the upright axis, a small tilt, any turn, or none.
@@ -227,6 +284,7 @@ static void TestTheAxisIsTheOneByOnes(void)
     uint32_t state = 20261225u;
     MakeHulls(hulls, &state);
     int32_t wrong = 0;
+    int32_t more = 0;
     int32_t seen[3] = {0, 0, 0}; // apart, by a face, by edges
     for (int32_t i = 0; i < k_pairs; ++i)
     {
@@ -259,10 +317,64 @@ static void TestTheAxisIsTheOneByOnes(void)
         bool same = SameBits(m.normal.x, axis.normal.x) && SameBits(m.normal.y, axis.normal.y) &&
                     SameBits(m.normal.z, axis.normal.z);
         same = same && (!axis.edges || SameBits(m.points[0].separation, axis.separation));
+        same = same && (!axis.edges || EdgeContactIsSound(a, b, q, p, &m));
+        more += axis.edges && m.pointCount > 1 ? 1 : 0;
         wrong += same && axis.separation <= M3_SPECULATIVE_DISTANCE ? 0 : 1;
     }
     CHECK(wrong == 0, "the search four at a time picks the axis one by one picks");
     CHECK(seen[0] > 1000 && seen[1] > 1000 && seen[2] > 1000, "and has seen every kind");
+    CHECK(more > seen[2] / 2, "faces that are deep in hold at more than the edges' point");
+}
+
+// Two blades that cross edge on edge, from as thin as 2 degrees to as blunt as a
+// roof. The faces of the thin ones lie all but along the axis: a point carried
+// along it to such a face would land far away.
+static void TestCrossedBlades(void)
+{
+    static const float degrees[7] = {2.0f, 10.0f, 22.0f, 25.0f, 45.0f, 90.0f, 150.0f};
+    m3WorldDef def = m3DefaultWorldDef();
+    m3World* world = NewWorld(&def);
+    m3BodyDef bd = m3DefaultBodyDef();
+    m3BodyId body = NewBody(world, &bd);
+    m3ShapeDef sd = m3DefaultShapeDef();
+    for (int32_t i = 0; i < 7; ++i)
+    {
+        float half = tanf(degrees[i] * M3_PI / 360.0f);
+        m3Vec3 points[6];
+        for (int32_t k = 0; k < 2; ++k)
+        {
+            float x = k == 0 ? -1.0f : 1.0f;
+            points[3 * k] = (m3Vec3){x, 1.0f, 0.0f}; // the edge
+            points[3 * k + 1] = (m3Vec3){x, 0.0f, -half};
+            points[3 * k + 2] = (m3Vec3){x, 0.0f, half};
+        }
+        m3ShapeId shape;
+        CHECK(m3CreateHullShape(world, body, &sd, points, 6, &shape) == m3_success,
+              "a blade is made");
+        const m3HullData* blade = m3ShapeHull(world, (int32_t)shape.index1 - 1);
+        // Upside down, and a quarter about the upright axis.
+        m3Quat q = {0.70710678f, 0.0f, 0.70710678f, 0.0f};
+        float deep = 0.2f * half;
+        m3Vec3 p = {0.0f, 2.0f - deep, 0.0f};
+        m3Manifold m = m3CollideHulls(blade, blade, q, p, M3_SPECULATIVE_DISTANCE);
+        CHECK(m.pointCount >= 1 && m.normal.y > 0.9999f, "crossed blades meet at their edges");
+        CHECK(fabsf(m.points[0].separation + deep) < 1.0e-4f, "as deep as they cross");
+        CHECK(EdgeContactIsSound(blade, blade, q, p, &m), "and hold on both of them");
+        // Their faces lie alike to the axis. A hair's turn about either edge sets one blade
+        // squarer to it than the other, and A's face stays the one that the points are named by.
+        m3Quat aboutA = m3MulQuat((m3Quat){0.001f, 0.0f, 0.0f, 1.0f}, q);
+        m3Quat aboutB = m3MulQuat((m3Quat){0.0f, 0.0f, 0.001f, 1.0f}, q);
+        m = m3CollideHulls(blade, blade, aboutA, p, M3_SPECULATIVE_DISTANCE);
+        m3Manifold other = m3CollideHulls(blade, blade, aboutB, p, M3_SPECULATIVE_DISTANCE);
+        int32_t byB = 0;
+        for (int32_t k = 1; k < 4; ++k)
+        {
+            byB += ((m.points[k].id | other.points[k].id) & 0x8000u) != 0 ? 1 : 0;
+        }
+        CHECK(byB == 0, "the points of blades that are alike are named by A's face");
+        CHECK(i < 6 || (m.pointCount == 4 && other.pointCount == 4), "blunt blades hold at four");
+    }
+    m3DestroyWorld(world);
 }
 
 static void TestLaneMask(void)
@@ -284,6 +396,7 @@ int main(void)
 {
     TestLaneMask();
     TestTheAxisIsTheOneByOnes();
+    TestCrossedBlades();
     if (s_failures == 0)
     {
         printf("test_hullsat: all checks passed\n");

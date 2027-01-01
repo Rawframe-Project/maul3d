@@ -215,7 +215,8 @@ static uint32_t LeanSides(m3Vec3 n)
 }
 
 // The sides of a box where the solid goes on beside every point of a contact
-// that leans to them, and is no edge there.
+// that leans to them, and is no edge there. Where two edges cross, their point
+// alone tells: it is on the box's edge, and the others are on a face beside it.
 static uint32_t SolidSides(const m3World* world, int32_t slot, const m3Manifold* m, m3Vec3 lo,
                            m3Vec3 hi, int32_t otherShape)
 {
@@ -225,7 +226,9 @@ static uint32_t SolidSides(const m3World* world, int32_t slot, const m3Manifold*
     {
         return 0; // straight on one face
     }
-    for (int32_t k = 0; k < m->pointCount && sides != 0; ++k)
+    bool crossed = (m->points[0].id & M3_POINT_OF_EDGES) == M3_POINT_OF_EDGES;
+    int32_t asked = crossed ? 1 : m->pointCount;
+    for (int32_t k = 0; k < asked && sides != 0; ++k)
     {
         m3Vec3 p = m->points[k].anchorA;
         m3Vec3 in = {m3ClampF(p.x, lo.x + margin, hi.x - margin),

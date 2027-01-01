@@ -435,7 +435,8 @@ static void TestFlatBoxesOnAWideFloor(void)
 }
 
 // Two beams that stand on their edges, one on the other, and cross at angles
-// down to a thousandth: the edges do touch there, and give the contact.
+// down to a thousandth: the edges do touch there, and give the contact its axis
+// and its first point.
 static void TestBeamsCrossOnTheirEdges(void)
 {
     static const float angles[6] = {0.3f, 0.03f, 0.01f, 0.004f, 0.002f, 0.001f};
@@ -451,7 +452,7 @@ static void TestBeamsCrossOnTheirEdges(void)
         m3Vec3 p = m3MulSV3(2.0f * diagonal - 0.005f, up);
         BoxPose pose = {{10.0f, half, half}, {10.0f, half, half}, q, p};
         m3Manifold m = CollideBoxes(&pose);
-        CHECK(m.pointCount == 1, "beams that cross on their edges touch in a point");
+        CHECK(m.pointCount >= 1, "beams that cross on their edges touch");
         CHECK(m3Dot3(m.normal, up) > 0.9999f, "square to both edges");
         CHECK(fabsf(m.points[0].separation + 0.005f) < 2.0e-4f, "as deep as they cross");
     }

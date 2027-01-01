@@ -17,6 +17,10 @@
 // approaches speculatively.
 #define M3_SPECULATIVE_DISTANCE M3_AABB_MARGIN
 
+// The bits of the feature id of the point at which two edges of hulls cross. No
+// other point has all three.
+#define M3_POINT_OF_EDGES 0xE000u
+
 void m3SphereWorldCenter(const m3World* world, int32_t shape, double* cx, double* cy, double* cz);
 m3Vec3 m3AnchorFromCom(const m3World* world, int32_t body, double px, double py, double pz);
 void m3DeepPointInHull(const m3HullData* hull, m3Vec3 q, m3Vec3* normalOut, float* coreSepOut,
