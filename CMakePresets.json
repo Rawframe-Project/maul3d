@@ -72,6 +72,7 @@
       ],
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_FLAGS_DEBUG": "-O1 -g",
         "MAUL3D_SANITIZE": "ON",
         "MAUL3D_SIMD": "scalar"
       }
@@ -100,6 +101,7 @@
       ],
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_FLAGS_DEBUG": "-O1 -g",
         "MAUL3D_TSAN": "ON"
       }
     },
