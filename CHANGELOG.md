@@ -10,9 +10,9 @@ API, and an entry says what each changed result changes.
 ## [1.18.1](https://github.com/Rawframe-Project/maul3d/compare/v1.18.0...v1.18.1) (2027-01-01)
 
 A character that a game moves itself has its floor again on slopes. Update from 1.18.0 if you call
-`m3World_CollideMover` for a mover that has a body of its own in the world, or that can stand
-inside something that moves. Nothing else changes: snapshots, journal tapes and replay containers
-of 1.18.0 are read, and every world steps to the same bits.
+`m3World_CollideMover` for a mover that has a body of its own in the world. A mover that is inside
+something that moves gets other planes than in 1.18.0, see below. Nothing else changes: snapshots,
+journal tapes and replay containers of 1.18.0 are read, and every world steps to the same bits.
 
 ### Fixed
 
