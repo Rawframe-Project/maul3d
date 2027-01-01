@@ -992,12 +992,17 @@ extern "C"
     /// has passed the line lets it out behind. Meet a fast one with a cast.
     ///
     /// Static bodies shape that way together. A kinematic or a dynamic body does
-    /// not: each of its shapes gives its own plane, whatever else there is, and
-    /// pushes up where the line is in it. So a host may leave out the planes of
-    /// its character's own body by their shapeId, and the others stay right. A
-    /// static shape that is left out afterwards has still shaped the way. And a
-    /// capsule that is sunk by more than its radius into a moving platform of
-    /// several shapes may be pushed from one into the next.
+    /// not: each of its shapes gives its own plane, whatever else there is. So a
+    /// host may leave out the planes of its character's own body by their
+    /// shapeId, and the others stay right. A static shape that is left out
+    /// afterwards has still shaped the way.
+    ///
+    /// A moving shape whose inside the middle line is in pushes straight up, and
+    /// not to its nearest side: a door that the capsule stands in, or a lift that
+    /// has come down past its middle. Of a ball or a capsule that is so only where
+    /// the line meets its middle. And a capsule that is sunk by more than its
+    /// radius into a moving platform of several shapes may be pushed from one into
+    /// the next.
     ///
     /// A capsule with no way out looks for one in every call, which takes a
     /// hundred times as long as the call for one that stands on the ground.
