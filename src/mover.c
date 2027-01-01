@@ -239,11 +239,13 @@ static M3_NOINLINE int32_t WorldCollideMoverWorker(const m3World* world, m3Pos3 
     ctx.halfHeight = halfHeight;
     ctx.radius = radius;
     ctx.skin = skin;
-    ctx.planes = planesOut;
-    ctx.capacity = capacity;
-    GatherPlanes(&ctx);
     // Most movers stand clear. One that is in something looks for where it comes out, and
-    // takes the planes anew.
+    // takes the planes anew. So the first look goes into an array of its own: the caller's
+    // keeps what it held behind the planes that count.
+    m3MoverPlane first[M3_MAX_MOVER_PLANES];
+    ctx.planes = first;
+    ctx.capacity = capacity < M3_MAX_MOVER_PLANES ? capacity : M3_MAX_MOVER_PLANES;
+    GatherPlanes(&ctx);
     const float least = 0.001f;
     m3MoverExit exit;
     if (ctx.deepest < -least)
@@ -256,8 +258,18 @@ static M3_NOINLINE int32_t WorldCollideMoverWorker(const m3World* world, m3Pos3 
         if (m3FindMoverExit(world, &at, &exit))
         {
             ctx.exit = &exit;
-            GatherPlanes(&ctx);
         }
+    }
+    bool all = ctx.total <= M3_MAX_MOVER_PLANES || capacity <= M3_MAX_MOVER_PLANES;
+    ctx.planes = planesOut;
+    ctx.capacity = capacity;
+    if (ctx.exit != NULL || !all)
+    {
+        GatherPlanes(&ctx);
+    }
+    else if (ctx.count > 0)
+    {
+        memcpy(planesOut, first, (size_t)ctx.count * sizeof(first[0]));
     }
     // Ascending shape order keeps the plane list canonical.
     for (int32_t end = ctx.count - 1; end > 0; --end)
