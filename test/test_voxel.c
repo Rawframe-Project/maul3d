@@ -737,7 +737,7 @@ static void TestSeamWeldingCoverage(void)
 }
 
 // An edit wakes what touches the cells, and not what lies 5 cm beside them:
-// the tree's box for a crate stands out by up to 10 cm.
+// the tree's box for a crate stands out by 5 cm, and further ahead of it.
 static void TestAnEditWakesWhatItTouches(void)
 {
     m3World* world = SmallWorld();
