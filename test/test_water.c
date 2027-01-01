@@ -130,7 +130,7 @@ static void TestTideWakesSleepers(void)
 }
 
 // Water wakes what it reaches and not what lies beside it, however far the
-// tree's box for a crate stands out: by up to 10 cm, from where it once was.
+// tree's box for a crate stands out: by 5 cm and further ahead, from where it once was.
 static void TestWaterWakesWhatItReaches(void)
 {
     m3WorldDef wd = m3DefaultWorldDef();
