@@ -147,6 +147,7 @@ typedef struct m3HullBox
     float axisZ[4];
     float half[4];
     m3Vec3 center;
+    float largest; // the largest coordinate of a corner, which sets how it was rounded
     uint8_t direction[M3_BOX_EDGES]; // the axis that each edge runs along
     int32_t isBox;                   // 0 for any other hull, which has nothing else here
 } m3HullBox;

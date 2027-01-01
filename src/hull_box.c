@@ -18,6 +18,11 @@
 #include <math.h>
 #include <string.h>
 
+static float LargestOf(m3Vec3 v)
+{
+    return m3MaxF(m3AbsF(v.x), m3MaxF(m3AbsF(v.y), m3AbsF(v.z)));
+}
+
 // The axes of a box are its first three faces that do not face alike. False
 // for a hull whose faces are not square to each other.
 M3_NODISCARD static bool FindAxes(const m3HullData* hull, m3Vec3 axes[3])
@@ -93,6 +98,10 @@ void m3MeasureHullBox(const m3HullData* hull, m3HullBox* out)
         out->half[i] = 0.5f * (hi - lo);
         out->center = m3Add3(out->center, m3MulSV3(0.5f * (hi + lo), axes[i]));
     }
+    for (int32_t v = 0; v < hull->vertexCount; ++v)
+    {
+        out->largest = m3MaxF(out->largest, LargestOf(hull->vertices[v]));
+    }
     for (int32_t e = 0; e < M3_BOX_EDGES; ++e)
     {
         out->direction[e] = DirectionOf(hull, e, axes);
@@ -162,7 +171,10 @@ float m3PlaceBoxes(const m3HullBox* a, const m3HullBox* b, m3Quat q, m3Vec3 p, m
     float lanes[4];
     m3F4Store(lanes, m3F4Sub(Abs4(along), reach));
     most = m3MaxF(most, m3MaxF(lanes[0], m3MaxF(lanes[1], lanes[2])));
-    out->margin = 5.0e-5f * size;
+    // A share of the sizes, and the rounding of the largest coordinates: a level's blocks may
+    // all be shapes of one body, kilometers from its origin.
+    const float rounding = 32.0f * FLT_EPSILON;
+    out->margin = 5.0e-5f * size + rounding * (a->largest + b->largest + LargestOf(p));
     return most;
 }
 

@@ -328,14 +328,15 @@ static void TestTheAxisIsTheOneByOnes(void)
 
 // Two boxes are looked at along their axes before the full test, which then leaves out what
 // cannot win. The contact is the same to the bit: for boxes of any size that lie on each other,
-// stand beside each other or cross at an edge, near to square or not, and for a box that was
-// made as a hull of its corners, turned in its own frame.
+// stand beside each other or cross at an edge, near to square or not, for a box that was made
+// as a hull of its corners, turned in its own frame, and for blocks of a level that are shapes of
+// one body, kilometers from its origin.
 static void TestBoxesAreTestedAlike(void)
 {
     enum
     {
-        BOXES = 12,
-        PAIRS = 60000
+        BOXES = 18,
+        PAIRS = 90000
     };
     m3WorldDef def = m3DefaultWorldDef();
     m3World* world = NewWorld(&def);
@@ -345,22 +346,31 @@ static void TestBoxesAreTestedAlike(void)
     uint32_t state = 20270101u;
     int32_t shapes[BOXES];
     m3Vec3 halves[BOXES];
+    m3Vec3 centers[BOXES];
+    const m3Vec3 off[3] = {{1000.0f, 0.0f, 1000.0f}, {4000.0f, 1.0f, 0.0f}, {0.0f, 2.0f, 4000.0f}};
     for (int32_t i = 0; i < BOXES; ++i)
     {
         float size = i == 0 ? 50.0f : Between(&state, 0.02f, 1.5f);
         m3Vec3 half = {size, size * Between(&state, 0.05f, 1.0f),
                        size * Between(&state, 0.3f, 1.0f)};
+        bool away = i >= 12;
+        if (away) // in sixteenths, which are still there at 4 km
+        {
+            half = (m3Vec3){0.25f * (float)(i - 11), 0.5f, 0.0625f * (float)i};
+        }
+        bool points = i % 3 == 2 || away;
+        centers[i] = away ? off[i % 3] : (m3Vec3){points ? 0.2f : 0.0f, 0.0f, 0.0f};
         m3Vec3 corners[8];
-        m3Quat turn = TurnOf(3, &state);
+        m3Quat turn = away ? m3MakeIdentityQuat() : TurnOf(3, &state);
         for (int32_t k = 0; k < 8; ++k)
         {
             m3Vec3 corner = {(k & 1) != 0 ? half.x : -half.x, (k & 2) != 0 ? half.y : -half.y,
                              (k & 4) != 0 ? half.z : -half.z};
-            corners[k] = m3Add3(m3RotateVec3(turn, corner), (m3Vec3){0.2f, 0.0f, -0.1f});
+            corners[k] = m3Add3(m3RotateVec3(turn, corner), centers[i]);
         }
         m3ShapeId shape;
-        CHECK((i % 3 == 2 ? m3CreateHullShape(world, body, &sd, corners, 8, &shape)
-                          : m3CreateBoxShape(world, body, &sd, half, &shape)) == m3_success,
+        CHECK((points ? m3CreateHullShape(world, body, &sd, corners, 8, &shape)
+                      : m3CreateBoxShape(world, body, &sd, half, &shape)) == m3_success,
               "a box is made");
         shapes[i] = (int32_t)shape.index1 - 1;
         halves[i] = half;
@@ -380,6 +390,7 @@ static void TestBoxesAreTestedAlike(void)
                     Between(&state, -1.1f, 1.1f) * room.z};
         p.y = i % 3 == 0 ? room.y + Between(&state, -0.02f, 0.03f) : p.y;
         p.x = i % 3 == 1 ? room.x + Between(&state, -0.02f, 0.03f) : p.x;
+        p = m3Sub3(m3Add3(p, centers[a]), m3RotateVec3(q, centers[b]));
         m3Manifold m = m3CollideShapeHulls(world, shapes[a], shapes[b], q, p, reach);
         m3Manifold full = m3CollideHulls(m3ShapeHull(world, shapes[a]),
                                          m3ShapeHull(world, shapes[b]), q, p, reach);
