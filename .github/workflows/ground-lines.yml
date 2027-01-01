@@ -1,0 +1,25 @@
+# Measures lines of tools/ground-search.txt anew. Of a trial branch only.
+name: ground-lines
+on:
+  push:
+    branches: [trial/ground-lines]
+permissions: {}
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [crossing, steps, landing, resting, lines, belts, balls, borders, cavities, edges, sliding, pits, buried, rough, deep, long]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cmake --preset linux-gcc-14 && cmake --build --preset linux-gcc-14 -j 4 --target ground_search
+      - env:
+          GROUP: ${{ matrix.group }}
+        run: out/linux-gcc-14/ground_search "$GROUP" measure
