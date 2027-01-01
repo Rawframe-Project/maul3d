@@ -400,6 +400,7 @@ const m3StateArray m3_stateTable[] = {
     M3_STATE_ARRAY(broadphase.candidateKeys, uint64_t[M3_CANDIDATES_PER_PAIR], pair, 0),
     M3_STATE_ARRAY(broadphase.moved, uint8_t, shape, 0),
     M3_STATE_ARRAY(hulls.hullData, m3HullData*, hull, 0),
+    M3_STATE_ARRAY(hulls.hullBoxes, m3HullBox, hull, 0),
     M3_STATE_ARRAY(heightFields.hfData, m3HeightFieldData, heightField, 0),
     M3_STATE_ARRAY(meshes.meshData, m3MeshData, mesh, 0),
     M3_STATE_ARRAY(meshes.meshBvh, m3MeshBvh, mesh, 0),

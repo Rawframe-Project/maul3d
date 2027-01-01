@@ -260,8 +260,7 @@ static void HullHullWithin(const m3World* world, m3Manifold* fresh, int32_t shap
     m3Vec3 dp = {(float)(xfB->p.x - xfA->p.x), (float)(xfB->p.y - xfA->p.y),
                  (float)(xfB->p.z - xfA->p.z)};
     m3Vec3 pRel = m3InvRotateVec3(xfA->q, dp);
-    *fresh =
-        m3CollideHulls(m3ShapeHull(world, shapeA), m3ShapeHull(world, shapeB), qRel, pRel, reach);
+    *fresh = m3CollideShapeHulls(world, shapeA, shapeB, qRel, pRel, reach);
     if (fresh->pointCount > 0)
     {
         fresh->normal = m3RotateVec3(xfA->q, fresh->normal);
