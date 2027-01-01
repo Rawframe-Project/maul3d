@@ -88,6 +88,37 @@ static m3Quat QuatFromAxisZ(m3Vec3 axis)
     return QuatFromBasis(t1, t2, axis);
 }
 
+// Whether the joint holds the turn about its own axis, which its two axes say nothing of.
+M3_NODISCARD static bool HoldsTwist(const m3JointDef* def)
+{
+    return def->type == m3_prismaticJoint ||
+           (def->type == m3_genericJoint && def->genericAngular[2] == m3_axisLocked);
+}
+
+// B's frame about the given axis, turned so that it lies beside A's frame as the bodies are now:
+// the joint then holds the turn that they have against each other, and not one that the tangent
+// basis rule chose. Where the rule's own frame lies there already it is kept to the bit, as for
+// two bodies at one rotation.
+static m3Quat FrameBeside(m3Quat frameA, m3Quat rotationA, m3Quat rotationB, m3Vec3 axisB)
+{
+    m3Quat made = QuatFromAxisZ(axisB);
+    m3Vec3 inWorld = m3RotateVec3(rotationA, m3FrameAxis(frameA, 0));
+    m3Vec3 x = m3InvRotateVec3(rotationB, inWorld);
+    x = m3Sub3(x, m3MulSV3(m3Dot3(x, axisB), axisB));
+    float length2 = m3Dot3(x, x);
+    // A's x along B's axis: the two axes stand across each other, and no turn is meant.
+    if (length2 < 1.0e-6f)
+    {
+        return made;
+    }
+    x = m3MulSV3(1.0f / sqrtf(length2), x);
+    if (m3Dot3(x, m3FrameAxis(made, 0)) > 1.0f - 1.0e-6f)
+    {
+        return made;
+    }
+    return QuatFromBasis(x, m3Cross3(axisB, x), axisB);
+}
+
 int32_t m3JointSlot(const m3World* world, m3JointId jointId)
 {
     int32_t index = jointId.index1 - 1;
@@ -445,7 +476,8 @@ static m3Result BakeJointDef(const m3World* world, const m3JointDef* def, int32_
 // The joint frames. A weld or servo stores frames that coincide at the
 // create pose (frameA identity, frameB = conj(qB0) * qA0), so the
 // rotation lock drives the live relative rotation back to identity.
-// Distance, pulley and filter joints use no frames and keep identity.
+// Distance, pulley and filter joints use no frames and keep identity. A
+// joint that holds the turn about its axis holds the one of the create pose.
 static void InitJointFrames(m3World* world, int32_t index, const m3JointDef* def,
                             const JointBake* bake)
 {
@@ -474,9 +506,16 @@ static void InitJointFrames(m3World* world, int32_t index, const m3JointDef* def
         j->jointFrameQB[index] = bake->wheelQB;
         break;
     default:
+    {
+        m3Vec3 axisB = m3Normalize3(def->localAxisB);
         j->jointFrameQA[index] = QuatFromAxisZ(m3Normalize3(def->localAxisA));
-        j->jointFrameQB[index] = QuatFromAxisZ(m3Normalize3(def->localAxisB));
+        j->jointFrameQB[index] =
+            HoldsTwist(def) ? FrameBeside(j->jointFrameQA[index],
+                                          world->bodies.transforms[j->jointBodyA[index]].q,
+                                          world->bodies.transforms[j->jointBodyB[index]].q, axisB)
+                            : QuatFromAxisZ(axisB);
         break;
+    }
     }
 }
 

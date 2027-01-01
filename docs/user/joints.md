@@ -43,8 +43,8 @@ m3Result result = m3CreateRevoluteJoint(world, &def, &hinge);
 | Type | Holds | Parts |
 |---|---|---|
 | Spherical | Two anchors together, a ball joint. | Twist limit about the A frame's axis, a swing cone around it, a spring toward a target rotation. |
-| Revolute | One rotation axis, a hinge. | Limit, motor, spring toward a target angle. |
-| Prismatic | One translation axis, a slider. | Limit, motor, spring toward a target translation. |
+| Revolute | One rotation axis, a hinge. Its angle is zero at equal rotations if both bodies name the same local axis, else where the two axes put it: read it after creation. | Limit, motor, spring toward a target angle. |
+| Prismatic | One translation axis, a slider. The turn about it stays what it was when the slider was created. | Limit, motor, spring toward a target translation. |
 | Weld | Everything, at the pose the bodies had when it was created. | |
 | Distance | The anchors' distance within `[minLength, maxLength]`: a rod when the two are equal, a rope when they differ. | A spring toward `length`, which the range still bounds. |
 | Generic | Each of six axes of the joint frame locked, free or limited, a limit rigid or soft. | One motor on a free or limited axis, and a spring toward a target on each free or limited axis. At most one angular axis may be limited or carry a spring, and the other two must then be both locked or both free. |

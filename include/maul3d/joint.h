@@ -79,7 +79,12 @@ extern "C"
         int32_t internalValue; // the cookie m3DefaultSphericalJointDef sets
     } m3SphericalJointDef;
 
-    /// A hinge: one rotation axis, with a limit, a motor and a spring.
+    /// A hinge: one rotation axis, with a limit, a motor and a spring. Limits,
+    /// target and m3Joint_GetAngle count the turn of B against A about the axis.
+    /// With the same local axis in both bodies it is zero where the two have
+    /// the same rotation. With different ones it is zero at a turn that follows
+    /// from the two axes alone: read m3Joint_GetAngle once the hinge is made,
+    /// and count from there.
     typedef struct m3RevoluteJointDef
     {
         m3BodyId bodyIdA;
@@ -105,6 +110,8 @@ extern "C"
     } m3RevoluteJointDef;
 
     /// A slider: one translation axis, with a limit, a motor and a spring.
+    /// It holds the turn about that axis at which the bodies stand when it is
+    /// created, and turns them until the two axes are parallel.
     typedef struct m3PrismaticJointDef
     {
         m3BodyId bodyIdA;
