@@ -107,6 +107,9 @@ the same step always reports the same events in the same order.
   hit threshold (`m3World_SetHitEventThreshold`), at most once per
   contact per step, with the point, the normal and the approach speed. Hits past the
   stream's capacity still happen; `hitsDropped` counts the events lost.
+  Take the force of a landing from this speed and not from the body's
+  velocity: a fast body is stopped where it lands in one step, and its
+  velocity changes in the next.
 - **Sensors.** `m3World_GetSensorEvents` gives the shapes that entered
   and left each sensor, each event marked with the step it belongs to.
   Contact events stay silent for sensors, and a sleeping body inside a
