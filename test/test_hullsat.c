@@ -239,22 +239,26 @@ static float Outside(const m3HullData* hull, m3Vec3 at)
 }
 
 // The contact along the axis of two edges: the edges give the first point, and
-// the faces across the axis the others. Both ends of each lie on the hulls, as
-// far apart as the point says, and none is deeper than the edges. Asked of
-// hulls that overlap: before that the edges' lines may meet past their ends.
+// the faces across the axis the others. Both ends of each lie on the hulls,
+// none is deeper than the edges and none is at their place again. In hulls that
+// overlap the ends are as far apart as the point says; before that the edges'
+// lines may meet past their ends.
 M3_NODISCARD static bool EdgeContactIsSound(const m3HullData* a, const m3HullData* b, m3Quat q,
                                             m3Vec3 p, const m3Manifold* m)
 {
     const float slack = 1.0e-4f;
     bool sound = true;
-    for (int32_t k = 0; k < m->pointCount && m->points[0].separation < 0.0f; ++k)
+    for (int32_t k = 0; k < m->pointCount; ++k)
     {
         const m3ManifoldPoint* point = &m->points[k];
         m3Vec3 apart = m3Sub3(point->anchorB, point->anchorA);
         m3Vec3 onB = m3RotateVec3((m3Quat){-q.x, -q.y, -q.z, q.w}, m3Sub3(point->anchorB, p));
         sound = sound && Outside(a, point->anchorA) < slack && Outside(b, onB) < slack &&
-                m3Length3(m3Sub3(apart, m3MulSV3(point->separation, m->normal))) < slack &&
+                (m->points[0].separation >= 0.0f ||
+                 m3Length3(m3Sub3(apart, m3MulSV3(point->separation, m->normal))) < slack) &&
                 point->separation >= m->points[0].separation;
+        m3Vec3 off = m3Sub3(point->anchorA, m->points[0].anchorA);
+        sound = sound && (k == 0 || m3Length3(off) > 1.0e-5f); // no spot is held twice
     }
     return sound;
 }
@@ -322,18 +326,18 @@ static void TestTheAxisIsTheOneByOnes(void)
     CHECK(more > seen[2] / 2, "faces that are deep in hold at more than the edges' point");
 }
 
-// Two blades that cross edge on edge, from as thin as 2 degrees to a right
-// angle. The faces of the thin ones lie all but along the axis: a point carried
+// Two blades that cross edge on edge, from as thin as 2 degrees to as blunt as a
+// roof. The faces of the thin ones lie all but along the axis: a point carried
 // along it to such a face would land far away.
 static void TestCrossedBlades(void)
 {
-    static const float degrees[6] = {2.0f, 10.0f, 22.0f, 25.0f, 45.0f, 90.0f};
+    static const float degrees[7] = {2.0f, 10.0f, 22.0f, 25.0f, 45.0f, 90.0f, 150.0f};
     m3WorldDef def = m3DefaultWorldDef();
     m3World* world = NewWorld(&def);
     m3BodyDef bd = m3DefaultBodyDef();
     m3BodyId body = NewBody(world, &bd);
     m3ShapeDef sd = m3DefaultShapeDef();
-    for (int32_t i = 0; i < 6; ++i)
+    for (int32_t i = 0; i < 7; ++i)
     {
         float half = tanf(degrees[i] * M3_PI / 360.0f);
         m3Vec3 points[6];
@@ -356,6 +360,19 @@ static void TestCrossedBlades(void)
         CHECK(m.pointCount >= 1 && m.normal.y > 0.9999f, "crossed blades meet at their edges");
         CHECK(fabsf(m.points[0].separation + deep) < 1.0e-4f, "as deep as they cross");
         CHECK(EdgeContactIsSound(blade, blade, q, p, &m), "and hold on both of them");
+        // Their faces lie alike to the axis. A hair's turn about either edge sets one blade
+        // squarer to it than the other, and A's face stays the one that the points are named by.
+        m3Quat aboutA = m3MulQuat((m3Quat){0.001f, 0.0f, 0.0f, 1.0f}, q);
+        m3Quat aboutB = m3MulQuat((m3Quat){0.0f, 0.0f, 0.001f, 1.0f}, q);
+        m = m3CollideHulls(blade, blade, aboutA, p, M3_SPECULATIVE_DISTANCE);
+        m3Manifold other = m3CollideHulls(blade, blade, aboutB, p, M3_SPECULATIVE_DISTANCE);
+        int32_t byB = 0;
+        for (int32_t k = 1; k < 4; ++k)
+        {
+            byB += ((m.points[k].id | other.points[k].id) & 0x8000u) != 0 ? 1 : 0;
+        }
+        CHECK(byB == 0, "the points of blades that are alike are named by A's face");
+        CHECK(i < 6 || (m.pointCount == 4 && other.pointCount == 4), "blunt blades hold at four");
     }
     m3DestroyWorld(world);
 }
