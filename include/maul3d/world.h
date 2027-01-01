@@ -985,22 +985,22 @@ extern "C"
     /// that it is outside of. Where the line is in something, no side is known
     /// to be the right one, so it may pass what the capsule overlaps, but not
     /// a ceiling above, which the capsule does not touch. One whose whole line
-    /// is in something may pass anything. Static bodies shape the way, and of moving ones
-    /// those that the middle line is in; any other one pushes with its nearest
-    /// side. Where no such place is within twice the capsule's length, or only
+    /// is in something may pass anything. Where no such place is within twice the capsule's length, or only
     /// one further than sixty times the overlap, each shape pushes for itself,
     /// and a mesh, a height field and a voxel chunk push up where the line is
     /// in them. The side a capsule came from is not known: a wall whose middle
     /// has passed the line lets it out behind. Meet a fast one with a cast.
+    ///
+    /// Static bodies shape that way together. A kinematic or a dynamic body does
+    /// not: each of its shapes gives its own plane, whatever else there is, and
+    /// pushes up where the line is in it. So a host may leave out the planes of
+    /// its character's own body by their shapeId, and the others stay right. A
+    /// static shape that is left out afterwards has still shaped the way. And a
+    /// capsule that is sunk by more than its radius into a moving platform of
+    /// several shapes may be pushed from one into the next.
+    ///
     /// A capsule with no way out looks for one in every call, which takes a
     /// hundred times as long as the call for one that stands on the ground.
-    ///
-    /// The mover's own body counts as well, and its plane is among them: leave
-    /// it out by the plane's shapeId. It does not shape the way. Nothing says
-    /// which body that is, so a moving one that stands where the capsule does
-    /// and is about as large is taken for it. Anything else that the capsule
-    /// is in does shape the way, and leaving out its plane afterwards leaves
-    /// the others as they are, or missing where they are out of reach from there.
     ///
     /// @param world       The world.
     /// @param center      The capsule's center.

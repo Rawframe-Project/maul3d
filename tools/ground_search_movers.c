@@ -26,7 +26,8 @@ typedef struct Floor
     double size;
     double high;
     double joint; // how far two boxes overlap, or the gap between them where it is negative
-    bool oneBody; // the boxes are shapes of one body, which could move
+    bool oneBody; // the boxes are shapes of one body
+    bool moves;   // and that could move: a platform
 } Floor;
 
 static m3World* LayFloor(const Floor* f)
@@ -50,7 +51,7 @@ static m3World* LayFloor(const Floor* f)
         else
         {
             body =
-                i == 0 ? SearchBody(world, m3_kinematicBody, (m3Pos3){0.0, 0.0, 0.0}, level) : body;
+                i == 0 ? SearchBody(world, f->moves ? m3_kinematicBody : m3_staticBody, (m3Pos3){0.0, 0.0, 0.0}, level) : body;
             shape.localPosition = (m3Vec3){(float)at.x, (float)at.y, (float)at.z};
         }
         float half = (float)(0.5 * (f->size + f->joint));
@@ -63,14 +64,15 @@ static m3World* LayFloor(const Floor* f)
 
 // Sinks a capsule into the floor, by a hair to half its radius or in every third
 // by more, so that its middle line is inside, and lets it stand, walk or run for
-// a second. A harm is one that is not on top then, or was thrown.
+// a second. A harm is one that is not on top then, or was thrown. Each shape of a body that
+// moves pushes for itself, so into a platform of many boxes none is sunk with its middle line.
 static void SinkMover(SearchTally* tally, SearchRandom* random, const m3World* world,
                       const Floor* f, int32_t scene)
 {
     double radius = SearchBetween(random, 0.1, 0.5);
     double half = SearchChance(random, 0.1) ? 0.0 : SearchBetween(random, 0.1, 0.8);
     double low = 0.5 * radius;
-    bool deep = SearchPick(random, 3) == 0;
+    bool deep = SearchPick(random, 3) == 0 && !f->moves;
     double sunk = deep ? radius + SearchBetween(random, 0.0, 0.4) * fmin(f->high, 2.0 * half + 0.1)
                        : pow(10.0, SearchBetween(random, -4.0, log10(low)));
     double speed = SearchChance(random, 0.3) ? 0.0 : SearchBetween(random, 0.5, 8.0);
@@ -107,7 +109,9 @@ static void SinkMover(SearchTally* tally, SearchRandom* random, const m3World* w
         "scene %d: under %.0f mm, over %.0f, aside %.0f; radius %.2f half %.2f sunk %.4f at "
         "%.2f %.2f, %.1f m/s; boxes of %.1f x %.1f, joint %.3f%s",
         scene, 1e3 * under, 1e3 * highest, 1e3 * aside, radius, half, sunk, from.x, from.z, speed,
-        f->size, f->high, f->joint, f->oneBody ? ", one body" : "");
+        f->size, f->high, f->joint, f->moves     ? ", a platform"
+                                         : f->oneBody ? ", one body"
+                                                      : "");
     tally->highest = fmax(tally->highest, highest);
 }
 
@@ -470,6 +474,7 @@ void SearchMovers(SearchTally* tally, uint64_t seed, int32_t scene)
     f.high = SearchBetween(&random, 0.2, 2.0);
     f.joint = joints[SearchPick(&random, 3)];
     f.oneBody = SearchChance(&random, 0.5);
+    f.moves = f.oneBody && scene % 2 == 0;
     m3World* world = LayFloor(&f);
     SearchSteps(world, 1);
     for (int32_t i = 0; i < MOVERS; ++i)

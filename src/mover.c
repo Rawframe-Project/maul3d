@@ -129,7 +129,7 @@ M3_NODISCARD static bool MoverGatherCallback(int32_t shape, void* userContext)
             return true;
         }
     }
-    bool held = ctx->exit != NULL && m3MoverIsHeldBy(ctx->world, shape, ctx->exit);
+    bool held = ctx->exit != NULL && m3MoverIsHeldBy(ctx->world, shape);
     m3Vec3 way = held ? ctx->exit->way : (m3Vec3){0.0f, 0.0f, 0.0f};
     m3Pos3 c = ctx->center;
     m3Pos3 from = {c.x + (double)way.x, c.y + (double)way.y, c.z + (double)way.z};
